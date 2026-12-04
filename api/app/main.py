@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import admin, asistente, biblioteca, cuenta, editor_datos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
+from .rutas import admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
 from . import mcp_servidor
 from .seguridad import usuario_opcional, verificado
 
@@ -32,9 +32,13 @@ async def vida(_app):
             logging.getLogger("biblioteca").info("biblioteca: %d assets del sistema", n)
     except Exception:
         logging.getLogger("biblioteca").exception("no se pudo sincronizar la biblioteca del sistema")
-    async with mcp_servidor.mcp.session_manager.run():   # servidor MCP en /mcp
-        yield
-    await db.cerrar()
+    encargos.arrancar()      # trabajador del asistente: los encargos corren en el servidor
+    try:
+        async with mcp_servidor.mcp.session_manager.run():   # servidor MCP en /mcp
+            yield
+    finally:
+        await encargos.parar()
+        await db.cerrar()
 
 
 app = FastAPI(title="Map Creator", version="1.0.0", lifespan=vida, docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
@@ -84,6 +88,7 @@ app.include_router(proyectos.router)
 app.include_router(editor_datos.router)
 app.include_router(asistente.router)
 app.include_router(asistente.panel)
+app.include_router(encargos.router)
 app.include_router(sesiones_asistente.router)
 app.include_router(biblioteca.router)
 app.include_router(tokens.router)

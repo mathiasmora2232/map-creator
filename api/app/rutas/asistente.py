@@ -1,8 +1,8 @@
-"""Asistente del editor: Claude con herramientas que se ejecutan en el editor del usuario (generar terreno, colocar objetos…).
+"""Asistente: prompts del sistema, herramientas y llamada a la API de Claude (editor, panel y creador de assets).
 
-El bucle lo lleva el navegador (`editor/src/nucleo/asistente.ts`): manda el mensaje nuevo, este endpoint carga la sesión, llama a la API de Claude con
-el prompt del sistema y las herramientas, y devuelve la respuesta tal cual. Si Claude pide herramientas, el editor las ejecuta y vuelve
-a llamar con los resultados. Así la API key se queda en el servidor y el estado del mapa en el editor.
+El trabajo de cada mensaje (llamar a Claude, ejecutar herramientas y volver a llamar) corre en el servidor como un encargo: rutas/encargos.py.
+Las herramientas del panel se ejecutan aquí (las del MCP); las del editor y las del creador, en la pestaña que tiene el mapa o el modelo.
+Así la API key se queda en el servidor y el estado del mapa en el editor.
 
 - Desactivado sin ANTHROPIC_API_KEY (config.ASISTENTE_ACTIVO).
 - Solo para quien puede editar el proyecto. Límite de llamadas por usuario y hora (en memoria).
@@ -16,7 +16,6 @@ import time
 from collections import defaultdict, deque
 
 import anthropic
-import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -142,6 +141,7 @@ HERRAMIENTAS = [
 
 _cliente: anthropic.AsyncAnthropic | None = None
 _llamadas: dict[str, deque] = defaultdict(deque)
+_tareas: set = set()
 
 
 def cliente() -> anthropic.AsyncAnthropic:
@@ -162,77 +162,20 @@ def _limitar(uid: str):
     cola.append(ahora)
 
 
-# ───────────── un turno de conversación ─────────────
-# El historial vive en la base (rutas/sesiones_asistente.py) y solo crece. El navegador manda el id de la sesión, cuántos mensajes tiene
-# («desde», para detectar que otra pestaña siguió) y el mensaje nuevo; el servidor añade, llama a Claude y guarda la respuesta.
-# Un texto del usuario se guarda junto con la respuesta (si Claude falla, no queda a medias); los resultados de herramientas, antes de
-# llamar, porque ya se ejecutaron.
-
-# Conversaciones con un turno en marcha (en este proceso): id → evento que se avisa al terminar. Una petición que llega mientras otra
-# trabaja ESPERA a que termine (con latidos) en vez de fallar: así un reenvío del navegador o de la red no da «ocupada».
-_ocupadas: dict = {}
-_tareas: set = set()
-MAX_ESPERA = 300
-
-
-def _tomar(sid) -> bool:
-    if sid in _ocupadas:
-        return False
-    _ocupadas[sid] = asyncio.Event()
-    return True
-
-
-def _soltar(sid) -> None:
-    ev = _ocupadas.pop(sid, None)
-    if ev:
-        ev.set()
-
-
-async def _esperar_libre(sid) -> None:
-    fin = time.monotonic() + MAX_ESPERA
-    while sid in _ocupadas:
-        resta = fin - time.monotonic()
-        if resta <= 0:
-            raise HTTPException(409, {"error": "Esta conversación lleva mucho rato trabajando. Espera a que termine y recarga.", "code": "ocupada"})
-        try:
-            await asyncio.wait_for(_ocupadas[sid].wait(), resta)
-        except asyncio.TimeoutError:
-            pass
-
-
-def _repeticion(mensajes: list, desde, bloques, f) -> dict | None:
-    """La misma petición ya la atendió otra copia (el navegador o la red la reenviaron). Devuelve lo que quedó guardado, igual que si
-    esta copia lo hubiera hecho, en vez de un 409. Solo si lo guardado desde «desde» empieza justo por lo que pide esta petición."""
-    if not isinstance(desde, int) or not 0 <= desde < len(mensajes):
-        return None
-    resto = mensajes[desde:]
-    if bloques:      # texto o resultados: el primer mensaje guardado tiene que ser el de esta petición
-        primero = resto[0]["content"] if resto[0]["role"] == "user" and isinstance(resto[0]["content"], list) else []
-        if not all(b in primero for b in bloques):
-            return None
-        resto = resto[1:]
-    if not resto or resto[0]["role"] != "assistant" or len(resto) > 2:
-        return None
-    contenido = resto[0]["content"] if isinstance(resto[0]["content"], list) else [{"type": "text", "text": resto[0]["content"]}]
-    resultados = resto[1]["content"] if len(resto) == 2 and isinstance(resto[1]["content"], list) else []
-    pide = any(b.get("type") == "tool_use" for b in contenido)
-    return {"content": contenido, "stop_reason": "tool_use" if pide else "end_turn", "resultados": resultados, "acciones": [],
-            "n": len(mensajes), "titulo": f["titulo"], "revision": "", "repetida": True}
+# ───────────── piezas de un turno ─────────────
+# El historial vive en la base (rutas/sesiones_asistente.py) y solo crece. El trabajo de cada mensaje (llamar a Claude, ejecutar
+# herramientas y volver a llamar) lo hace un encargo en el servidor: rutas/encargos.py. Aquí quedan las piezas que usa.
 MAX_TEXTO = 20_000
 
 
 def _mensaje_nuevo(m) -> list | None:
-    """Los bloques del mensaje del usuario, o None si solo hay que continuar."""
+    """Los bloques del texto del usuario, o None si solo hay que continuar. Los resultados de herramientas llegan por su propia ruta."""
     if m is None:
         return None
     if isinstance(m, str):
         if not m.strip() or len(m) > MAX_TEXTO:
             raise HTTPException(400, {"error": "Mensaje vacío o demasiado largo.", "code": "invalid_argument"})
         return [{"type": "text", "text": m.strip()}]
-    if isinstance(m, list) and m and all(isinstance(b, dict) and b.get("type") == "tool_result" and isinstance(b.get("tool_use_id"), str)
-                                         and isinstance(b.get("content"), str) for b in m):
-        return [{"type": "tool_result", "tool_use_id": b["tool_use_id"], "content": b["content"], **({"is_error": True} if b.get("is_error") else {})}
-                for b in m]
     raise HTTPException(400, {"error": "Mensaje con formato no válido.", "code": "invalid_argument"})
 
 
@@ -252,121 +195,31 @@ def _contexto(f) -> str:
     return "Esta conversación es sobre: " + " y ".join(partes) + "." if partes else ""
 
 
-async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingResponse:
-    cuerpo = await _cuerpo(request)
-    if not isinstance(cuerpo, dict) or "sesion" not in cuerpo:
-        raise HTTPException(400, {"error": "El asistente se actualizó: recarga la página.", "code": "invalid_argument"})
-    bloques = _mensaje_nuevo(cuerpo.get("mensaje"))
-    sid = parsear_uuid(cuerpo["sesion"])
-    if sid not in _ocupadas:
-        return _con_latidos(await _preparar(cuerpo, bloques, sid, usuario, origen, pid))
-
-    async def tras_esperar() -> dict:
-        while True:
-            await _esperar_libre(sid)
-            if sid not in _ocupadas:     # sin await entre la comprobación y _tomar (dentro de _preparar): nadie se cuela
-                return await (await _preparar(cuerpo, bloques, sid, usuario, origen, pid))
-    return _con_latidos(tras_esperar())
+def sistema_para(origen: str, nombre: str | None, creado) -> str:
+    """Instrucciones con las que empieza una conversación (después quedan guardadas y no cambian)."""
+    if origen == "editor":
+        return SISTEMA
+    if origen == "creador":
+        return SISTEMA_CREADOR
+    return SISTEMA_PANEL + "\n\nUsuario: %s. La conversación empezó el %s." % (nombre or "sin nombre", creado.strftime("%Y-%m-%d"))
 
 
-async def _preparar(cuerpo: dict, bloques, sid, usuario, origen: str, pid):
-    """Comprueba la petición, guarda lo que toque y devuelve la corrutina que llama a Claude (o la repetición de lo ya guardado)."""
-    uid = usuario["id"]
-    if not _tomar(sid):
-        raise HTTPException(409, {"error": "Esta conversación está trabajando en otra pestaña o dispositivo. Espera a que termine.", "code": "ocupada"})
-    try:
-        async with db.pool.acquire() as con:
-            f = await SES.ficha(con, sid, uid)
-            mensajes = await SES.mensajes_de(con, sid)
-            guardado = await con.fetchrow("SELECT sistema, contexto, revisiones FROM asistente_sesiones WHERE id = $1", sid)
-        if f["origen"] != origen or (pid and f["proyecto_id"] != pid):
-            raise HTTPException(409, {"error": "Esta conversación es de otro sitio: ábrela desde allí.", "code": "failed_precondition"})
-        if cuerpo.get("desde") != len(mensajes):
-            repetida = _repeticion(mensajes, cuerpo.get("desde"), bloques, f)
-            if repetida:
-                _soltar(sid)
+async def herramientas_de(origen: str) -> list:
+    return HERRAMIENTAS if origen == "editor" else HERRAMIENTAS_CREADOR if origen == "creador" else await herramientas_panel()
 
-                async def ya() -> dict:
-                    return repetida
-                return ya()
-            raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo. Ya está al día: vuelve a enviar tu mensaje.", "code": "desactualizada"})
-        if len(mensajes) >= MAX_MENSAJES or sum(len(json.dumps(m["content"])) for m in mensajes) > MAX_CUERPO:
-            raise HTTPException(413, {"error": "La conversación es demasiado larga: empieza una nueva.", "code": "resource_exhausted"})
-        pendientes, contexto = _sin_responder(mensajes), guardado["contexto"]
-        hay_texto = bool(bloques) and bloques[0]["type"] == "text"
-        dados = {} if hay_texto or not bloques else {b["tool_use_id"]: b for b in bloques}
-        if set(dados) - set(pendientes):
-            raise HTTPException(409, {"error": "Esos resultados no corresponden a la conversación.", "code": "desactualizada"})
-        if bloques is None and (not mensajes or pendientes):
-            raise HTTPException(400, {"error": "No hay nada que continuar.", "code": "invalid_argument"})
-        nuevo = [dados.get(i) or {"type": "tool_result", "tool_use_id": i, "is_error": True,
-                                  "content": "Se interrumpió antes de terminar. Comprueba cómo quedó antes de repetirlo."} for i in pendientes]
-        if hay_texto:
-            if origen == "panel" and _contexto(f) != contexto:
-                contexto = _contexto(f)
-                nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + (contexto or "Esta conversación ya no es sobre nada en concreto.") + "</contexto>"})
-            aviso = (json.loads(guardado["revisiones"]) or {}).get(str(len(mensajes)))
-            if aviso:
-                nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + "Al terminar tu respuesta anterior, el revisor automático dijo: " + aviso + "</contexto>"})
-            nuevo += bloques
-        sistema = guardado["sistema"] or (SISTEMA if origen == "editor" else SISTEMA_CREADOR if origen == "creador" else SISTEMA_PANEL + "\n\nUsuario: %s. La conversación empezó el %s."
-                                          % (usuario["nombre"] or "sin nombre", f["creado"].strftime("%Y-%m-%d")))
-        _limitar(str(uid))
-        n = len(mensajes)
-        nuevos = [{"role": "user", "content": nuevo}] if nuevo else []
-        if nuevos and not hay_texto:
-            async with db.pool.acquire() as con, con.transaction():
-                await SES.anadir(con, sid, n, nuevos)
-    except asyncpg.UniqueViolationError:
-        _soltar(sid)
-        raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
-    except BaseException:
-        _soltar(sid)
-        raise
 
-    async def seguir() -> dict:
-        nonlocal n
-        try:
-            r = await _llamar_claude(sistema, HERRAMIENTAS if origen == "editor" else HERRAMIENTAS_CREADOR if origen == "creador" else await herramientas_panel(), mensajes + nuevos)
-            if hay_texto:
-                guardar = nuevos
-            else:
-                guardar, n = [], n + len(nuevos)
-            if r["content"]:     # la API no acepta un mensaje vacío en el historial
-                guardar = guardar + [{"role": "assistant", "content": r["content"]}]
-            titulo = f["titulo"] or (SES.titulo_de(bloques) if hay_texto else "")
-            async with db.pool.acquire() as con, con.transaction():
-                await SES.anadir(con, sid, n, guardar)
-                await con.execute("UPDATE asistente_sesiones SET sistema = $2, contexto = $3, titulo = CASE WHEN titulo = '' THEN $4 ELSE titulo END, "
-                                  "titulo_buscar = CASE WHEN titulo = '' THEN $5 ELSE titulo_buscar END WHERE id = $1",
-                                  sid, sistema, contexto, titulo, SES.normalizar(titulo))
-            n += len(guardar)
-            resultados, acciones = [], []
-            if origen == "panel" and r.get("stop_reason") == "tool_use":
-                for b in r["content"]:
-                    if b.get("type") != "tool_use":
-                        continue
-                    texto, error = await ejecutar_herramienta(str(uid), b.get("name", ""), b.get("input") or {})
-                    resultados.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": texto, **({"is_error": True} if error else {})})
-                    acciones.append({"herramienta": b.get("name"), "ok": not error, "detalle": texto[:300] if error else ""})
-                if resultados:
-                    async with db.pool.acquire() as con, con.transaction():
-                        await SES.anadir(con, sid, n, [{"role": "user", "content": resultados}])
-                    n += 1
-            revision = ""
-            if origen == "panel" and not resultados and r.get("stop_reason") not in ("pause_turn", "refusal"):
-                try:
-                    revision = await _revisar_encargo(usuario, mensajes + nuevos)
-                    if revision:
-                        await SES.guardar_revision(sid, n, revision)
-                except Exception:      # la respuesta ya está guardada: que falle el revisor no la estropea
-                    log.exception("revisor automático")
-            return dict(r, resultados=resultados, acciones=acciones, n=n, titulo=titulo, revision=revision)
-        except asyncpg.UniqueViolationError:
-            raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
-        finally:
-            _soltar(sid)
-    return seguir()
+def unir_turnos(mensajes: list) -> list:
+    """La API pide turnos alternos: dos mensajes seguidos del usuario (p. ej. un texto que quedó sin respuesta por un error y el
+    siguiente) se mandan como uno. No cambia lo guardado y siempre da lo mismo, así no rompe las firmas de los bloques thinking."""
+    out: list = []
+    for m in mensajes:
+        if out and m["role"] == "user" == out[-1]["role"]:
+            a, b = out[-1]["content"], m["content"]
+            lista = lambda c: [{"type": "text", "text": c}] if isinstance(c, str) else list(c)
+            out[-1] = {"role": "user", "content": lista(a) + lista(b)}
+        else:
+            out.append(m)
+    return out
 
 
 async def _revisar_encargo(usuario, mensajes: list) -> str:
@@ -444,14 +297,6 @@ async def medidas_editor(pid: str, d: Espacio, usuario=Depends(usuario_actual)):
     raise HTTPException(400, {"error": "Operación no válida.", "code": "invalid_argument"})
 
 
-@router.post("/{pid}/asistente")
-async def asistente(pid: str, request: Request, usuario=Depends(usuario_actual)):
-    if not config.ASISTENTE_ACTIVO:
-        raise HTTPException(503, {"error": "El asistente no está configurado en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
-    await exigir_rol(pid, usuario, escritura=True)
-    return await _turno(request, usuario, "editor", parsear_uuid(pid))
-
-
 async def _cuerpo(request: Request) -> dict:
     crudo = await request.body()
     if len(crudo) > MAX_CUERPO:
@@ -473,9 +318,9 @@ def _sin_thinking(mensajes: list) -> list:
     return out
 
 
-async def _llamar_claude(sistema: str, herramientas: list, mensajes: list) -> dict:
+async def _llamar_claude(sistema: str, herramientas: list, mensajes: list, modelo: str | None = None) -> dict:
     try:
-        return await _llamar_una_vez(sistema, herramientas, mensajes)
+        return await _llamar_una_vez(sistema, herramientas, mensajes, modelo)
     except anthropic.BadRequestError as e:
         # Red de seguridad: si aun así la API rechaza un bloque thinking (firma, modelo distinto…), se reintenta una vez sin ninguno.
         # Se pierde ese razonamiento viejo, no la conversación, y la persona no ve el error de la API.
@@ -483,7 +328,7 @@ async def _llamar_claude(sistema: str, herramientas: list, mensajes: list) -> di
             raise _error_api(e)
         log.warning("asistente: la API rechazó un bloque thinking; reintento sin ellos (%s)", str(e.message)[:200])
         try:
-            return await _llamar_una_vez(sistema, herramientas, _sin_thinking(mensajes))
+            return await _llamar_una_vez(sistema, herramientas, _sin_thinking(mensajes), modelo)
         except anthropic.APIError as e2:
             raise _error_api(e2)
     except anthropic.APIError as e:
@@ -505,9 +350,9 @@ def _error_api(e: Exception) -> HTTPException:
     return HTTPException(502, {"error": "No se pudo conectar con la API de Claude. Prueba otra vez.", "code": "unavailable"})
 
 
-async def _llamar_una_vez(sistema: str, herramientas: list, mensajes: list) -> dict:
+async def _llamar_una_vez(sistema: str, herramientas: list, mensajes: list, modelo: str | None = None) -> dict:
     r = await cliente().beta.messages.create(
-        model=config.ASISTENTE_MODELO,
+        model=modelo or config.ASISTENTE_MODELO,
         max_tokens=16000,
         system=sistema,
         tools=herramientas,
@@ -595,15 +440,6 @@ async def ejecutar_herramienta(uid: str, nombre: str, entrada: dict) -> tuple[st
     if len(texto) > MAX_RESULTADO:
         texto = texto[:MAX_RESULTADO] + "… (recortado)"
     return texto, bool(getattr(r, "is_error", False))
-
-
-@panel.post("")
-async def asistente_panel(request: Request, usuario=Depends(usuario_actual)):
-    """Una vuelta: llama a Claude y, si pide herramientas, las ejecuta. Devuelve la respuesta y los resultados (el navegador los añade
-    a la conversación y vuelve a llamar mientras stop_reason sea tool_use)."""
-    if not config.ASISTENTE_ACTIVO:
-        raise HTTPException(503, {"error": "El asistente no está configurado en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
-    return await _turno(request, usuario, "panel")
 
 
 # ───────────── IA del creador de assets ─────────────
@@ -740,10 +576,3 @@ HERRAMIENTAS_CREADOR = [
      "input_schema": {"type": "object", "properties": {k: v for k, v in HERRAMIENTA_PIEZAS["input_schema"]["properties"].items() if k != "mensaje"},
                       "required": ["piezas"], "additionalProperties": False}},
 ]
-
-
-@panel.post("/creador")
-async def asistente_creador(request: Request, usuario=Depends(usuario_actual)):
-    if not config.ASISTENTE_ACTIVO:
-        raise HTTPException(503, {"error": "La IA no está configurada en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
-    return await _turno(request, usuario, "creador")
