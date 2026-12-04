@@ -62,6 +62,13 @@ jobs:
             BACKUP="backups/map-creator-$(date -u +%Y%m%d-%H%M%S)-$(echo "$DEPLOY_SHA" | cut -c1-7).dump"
             $COMPOSE exec -T db pg_dump -U mapcreator -d mapcreator -Fc > "$BACKUP"
             test -s "$BACKUP" || { echo "Respaldo vacío; deploy detenido" >&2; exit 1; }
+            # El respaldo tiene que poder leerse y llevar las tablas principales; si no, el deploy se detiene
+            $COMPOSE exec -T db pg_restore --list < "$BACKUP" > "$BACKUP.lista" || { echo "Respaldo ilegible; deploy detenido" >&2; exit 1; }
+            for t in usuarios proyectos documentos biblioteca_assets; do
+              grep -q "TABLE public $t " "$BACKUP.lista" || { echo "Al respaldo le falta la tabla $t; deploy detenido" >&2; exit 1; }
+            done
+            echo "Respaldo comprobado: $BACKUP ($(du -h "$BACKUP" | cut -f1), $(grep -c 'TABLE DATA' "$BACKUP.lista") tablas con datos)"
+            rm -f "$BACKUP.lista"
             chmod 600 "$BACKUP"
             ls -1t backups/map-creator-*.dump | tail -n +16 | xargs -r rm --
             $COMPOSE up -d --remove-orphans
