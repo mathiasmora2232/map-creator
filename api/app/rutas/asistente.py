@@ -528,7 +528,8 @@ def _con_latidos(tarea_coro) -> StreamingResponse:
         except Exception:
             res = {"error": "Falló la generación. Prueba otra vez.", "code": "internal", "status": 500}
         yield json.dumps(res, ensure_ascii=False).encode()
-    # Content-Encoding: identity → sin gzip: comprimida, los espacios se quedaban en el búfer y Cloudflare cortaba a los 100 s.
+    # Content-Encoding: identity → sin gzip (GZipMiddleware y Caddy no la tocan). Comprimida, los espacios se quedaban en el búfer del gzip,
+    # no salía nada mientras Claude trabajaba y Cloudflare cortaba el turno a los 100 s («se agotó el tiempo»).
     return StreamingResponse(flujo(), media_type="application/json",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "Content-Encoding": "identity"})
 
