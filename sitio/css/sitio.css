@@ -562,3 +562,4 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .insignia.peligro{background:color-mix(in srgb,var(--err) 15%,transparent);color:var(--err)}
 .lista-simple{margin:0;padding-left:18px;line-height:1.8}
 .aviso-form{color:var(--azul,#2a7de1);font-size:13.5px}
+.tarjeta.asset.marcado{outline:2px solid var(--acento,#e2690b);outline-offset:2px}

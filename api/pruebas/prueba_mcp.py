@@ -212,6 +212,8 @@ async def main():
         cm = await m.llamar("crear_modelo", nombre="Banca IA", piezas=piezas, proyecto=pid, categoria="pruebas")
         comprobar(cm.get("tipo_para_colocar", "").startswith("modelo:as-") and cm["asset"]["visibilidad"] == "privada"
                   and abs(cm["resumen"]["tamano_m"][1] - 2.1) < 0.01, "MCP: crear_modelo (piezas → GLB en la biblioteca y en el proyecto)")
+        comprobar(cm["asset"]["ver"].endswith("/app#assets?a=" + cm["asset"]["id"]) and "/creador?id=" + cm["asset"]["id"] in cm["asset"]["editar"]
+                  and "volver=" in cm["asset"]["editar"], "crear_modelo: enlaces a Mis assets y al creador (no a la biblioteca)")
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
         comprobar(st == 200 and d[:4] == b"glTF" and len(d) == cm["resumen"]["bytes"], "crear_modelo: el GLB se descarga")
         st, ax = Cliente().j("GET", "/api/biblioteca/assets/%s" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
