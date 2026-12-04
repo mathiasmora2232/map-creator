@@ -492,6 +492,9 @@ async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: s
     r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha)
     a = r["asset"]
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"],
+                     # enlaces para la persona: verlo en Mis assets (marcado) y abrirlo en el creador; nunca la Biblioteca
+                     "ver": "%s/app#assets?a=%s" % (base_enlaces(), a["id"]),
+                     "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), a["id"], a["id"]),
                      "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")}},
            "resumen": r["resumen"]}
     if r.get("proyecto"):
