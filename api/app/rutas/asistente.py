@@ -168,8 +168,56 @@ def _limitar(uid: str):
 # Un texto del usuario se guarda junto con la respuesta (si Claude falla, no queda a medias); los resultados de herramientas, antes de
 # llamar, porque ya se ejecutaron.
 
-_ocupadas: set = set()
+# Conversaciones con un turno en marcha (en este proceso): id → evento que se avisa al terminar. Una petición que llega mientras otra
+# trabaja ESPERA a que termine (con latidos) en vez de fallar: así un reenvío del navegador o de la red no da «ocupada».
+_ocupadas: dict = {}
 _tareas: set = set()
+MAX_ESPERA = 300
+
+
+def _tomar(sid) -> bool:
+    if sid in _ocupadas:
+        return False
+    _ocupadas[sid] = asyncio.Event()
+    return True
+
+
+def _soltar(sid) -> None:
+    ev = _ocupadas.pop(sid, None)
+    if ev:
+        ev.set()
+
+
+async def _esperar_libre(sid) -> None:
+    fin = time.monotonic() + MAX_ESPERA
+    while sid in _ocupadas:
+        resta = fin - time.monotonic()
+        if resta <= 0:
+            raise HTTPException(409, {"error": "Esta conversación lleva mucho rato trabajando. Espera a que termine y recarga.", "code": "ocupada"})
+        try:
+            await asyncio.wait_for(_ocupadas[sid].wait(), resta)
+        except asyncio.TimeoutError:
+            pass
+
+
+def _repeticion(mensajes: list, desde, bloques, f) -> dict | None:
+    """La misma petición ya la atendió otra copia (el navegador o la red la reenviaron). Devuelve lo que quedó guardado, igual que si
+    esta copia lo hubiera hecho, en vez de un 409. Solo si lo guardado desde «desde» empieza justo por lo que pide esta petición."""
+    if not isinstance(desde, int) or not 0 <= desde < len(mensajes):
+        return None
+    resto = mensajes[desde:]
+    if bloques:      # texto o resultados: el primer mensaje guardado tiene que ser el de esta petición
+        primero = resto[0]["content"] if resto[0]["role"] == "user" and isinstance(resto[0]["content"], list) else []
+        if not all(b in primero for b in bloques):
+            return None
+        resto = resto[1:]
+    if not resto or resto[0]["role"] != "assistant" or len(resto) > 2:
+        return None
+    contenido = resto[0]["content"] if isinstance(resto[0]["content"], list) else [{"type": "text", "text": resto[0]["content"]}]
+    resultados = resto[1]["content"] if len(resto) == 2 and isinstance(resto[1]["content"], list) else []
+    pide = any(b.get("type") == "tool_use" for b in contenido)
+    return {"content": contenido, "stop_reason": "tool_use" if pide else "end_turn", "resultados": resultados, "acciones": [],
+            "n": len(mensajes), "titulo": f["titulo"], "revision": "", "repetida": True}
 MAX_TEXTO = 20_000
 
 
@@ -209,10 +257,23 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
     if not isinstance(cuerpo, dict) or "sesion" not in cuerpo:
         raise HTTPException(400, {"error": "El asistente se actualizó: recarga la página.", "code": "invalid_argument"})
     bloques = _mensaje_nuevo(cuerpo.get("mensaje"))
-    sid, uid = parsear_uuid(cuerpo["sesion"]), usuario["id"]
-    if sid in _ocupadas:
+    sid = parsear_uuid(cuerpo["sesion"])
+    if sid not in _ocupadas:
+        return _con_latidos(await _preparar(cuerpo, bloques, sid, usuario, origen, pid))
+
+    async def tras_esperar() -> dict:
+        while True:
+            await _esperar_libre(sid)
+            if sid not in _ocupadas:     # sin await entre la comprobación y _tomar (dentro de _preparar): nadie se cuela
+                return await (await _preparar(cuerpo, bloques, sid, usuario, origen, pid))
+    return _con_latidos(tras_esperar())
+
+
+async def _preparar(cuerpo: dict, bloques, sid, usuario, origen: str, pid):
+    """Comprueba la petición, guarda lo que toque y devuelve la corrutina que llama a Claude (o la repetición de lo ya guardado)."""
+    uid = usuario["id"]
+    if not _tomar(sid):
         raise HTTPException(409, {"error": "Esta conversación está trabajando en otra pestaña o dispositivo. Espera a que termine.", "code": "ocupada"})
-    _ocupadas.add(sid)
     try:
         async with db.pool.acquire() as con:
             f = await SES.ficha(con, sid, uid)
@@ -221,6 +282,13 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
         if f["origen"] != origen or (pid and f["proyecto_id"] != pid):
             raise HTTPException(409, {"error": "Esta conversación es de otro sitio: ábrela desde allí.", "code": "failed_precondition"})
         if cuerpo.get("desde") != len(mensajes):
+            repetida = _repeticion(mensajes, cuerpo.get("desde"), bloques, f)
+            if repetida:
+                _soltar(sid)
+
+                async def ya() -> dict:
+                    return repetida
+                return ya()
             raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo. Ya está al día: vuelve a enviar tu mensaje.", "code": "desactualizada"})
         if len(mensajes) >= MAX_MENSAJES or sum(len(json.dumps(m["content"])) for m in mensajes) > MAX_CUERPO:
             raise HTTPException(413, {"error": "La conversación es demasiado larga: empieza una nueva.", "code": "resource_exhausted"})
@@ -250,10 +318,10 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
             async with db.pool.acquire() as con, con.transaction():
                 await SES.anadir(con, sid, n, nuevos)
     except asyncpg.UniqueViolationError:
-        _ocupadas.discard(sid)
+        _soltar(sid)
         raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
     except BaseException:
-        _ocupadas.discard(sid)
+        _soltar(sid)
         raise
 
     async def seguir() -> dict:
@@ -297,8 +365,8 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
         except asyncpg.UniqueViolationError:
             raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
         finally:
-            _ocupadas.discard(sid)
-    return _con_latidos(seguir())
+            _soltar(sid)
+    return seguir()
 
 
 async def _revisar_encargo(usuario, mensajes: list) -> str:
@@ -394,32 +462,69 @@ async def _cuerpo(request: Request) -> dict:
         raise HTTPException(400, {"error": "JSON no válido.", "code": "invalid_argument"})
 
 
+def _sin_thinking(mensajes: list) -> list:
+    """Copia del historial sin ningún bloque thinking (la API acepta quitar todos: es un tramo seguido). Solo para reintentar."""
+    out = []
+    for m in mensajes:
+        c = m["content"]
+        if m["role"] == "assistant" and isinstance(c, list):
+            c = [b for b in c if b.get("type") not in ("thinking", "redacted_thinking")] or [{"type": "text", "text": "…"}]
+        out.append({**m, "content": c})
+    return out
+
+
 async def _llamar_claude(sistema: str, herramientas: list, mensajes: list) -> dict:
     try:
-        r = await cliente().beta.messages.create(
-            model=config.ASISTENTE_MODELO,
-            max_tokens=16000,
-            system=sistema,
-            tools=herramientas,
-            messages=mensajes,
-            output_config={"effort": config.ASISTENTE_ESFUERZO},
-            cache_control={"type": "ephemeral"},
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        )
-    except anthropic.AuthenticationError:
-        raise HTTPException(503, {"error": "La API key del asistente no es válida. Revísala en la bóveda del panel.", "code": "unavailable"})
-    except anthropic.PermissionDeniedError:
-        raise HTTPException(503, {"error": "La API key del asistente no tiene permiso para este modelo.", "code": "unavailable"})
-    except anthropic.RateLimitError:
-        raise HTTPException(429, {"error": "La API de Claude está saturada o se acabó el saldo. Prueba en un momento.", "code": "resource_exhausted"})
+        return await _llamar_una_vez(sistema, herramientas, mensajes)
     except anthropic.BadRequestError as e:
-        raise HTTPException(400, {"error": "La API de Claude rechazó la petición: " + str(e.message)[:300], "code": "invalid_argument"})
-    except anthropic.APIStatusError as e:
-        raise HTTPException(502, {"error": f"Error de la API de Claude ({e.status_code}). Prueba otra vez.", "code": "unavailable"})
-    except anthropic.APIConnectionError:
-        raise HTTPException(502, {"error": "No se pudo conectar con la API de Claude.", "code": "unavailable"})
+        # Red de seguridad: si aun así la API rechaza un bloque thinking (firma, modelo distinto…), se reintenta una vez sin ninguno.
+        # Se pierde ese razonamiento viejo, no la conversación, y la persona no ve el error de la API.
+        if "thinking" not in str(e.message):
+            raise _error_api(e)
+        log.warning("asistente: la API rechazó un bloque thinking; reintento sin ellos (%s)", str(e.message)[:200])
+        try:
+            return await _llamar_una_vez(sistema, herramientas, _sin_thinking(mensajes))
+        except anthropic.APIError as e2:
+            raise _error_api(e2)
+    except anthropic.APIError as e:
+        raise _error_api(e)
+
+
+def _error_api(e: Exception) -> HTTPException:
+    if isinstance(e, anthropic.AuthenticationError):
+        return HTTPException(503, {"error": "La API key del asistente no es válida. Revísala en la bóveda del panel.", "code": "unavailable"})
+    if isinstance(e, anthropic.PermissionDeniedError):
+        return HTTPException(503, {"error": "La API key del asistente no tiene permiso para este modelo.", "code": "unavailable"})
+    if isinstance(e, anthropic.RateLimitError):
+        return HTTPException(429, {"error": "La API de Claude está saturada o se acabó el saldo. Prueba en un momento.", "code": "resource_exhausted"})
+    if isinstance(e, anthropic.BadRequestError):
+        log.warning("asistente: la API rechazó la petición: %s", str(e.message)[:300])
+        return HTTPException(400, {"error": "El asistente no pudo procesar este mensaje. Prueba a reformularlo o empieza una conversación nueva.", "code": "invalid_argument"})
+    if isinstance(e, anthropic.APIStatusError):
+        return HTTPException(502, {"error": f"Error de la API de Claude ({e.status_code}). Prueba otra vez.", "code": "unavailable"})
+    return HTTPException(502, {"error": "No se pudo conectar con la API de Claude. Prueba otra vez.", "code": "unavailable"})
+
+
+async def _llamar_una_vez(sistema: str, herramientas: list, mensajes: list) -> dict:
+    r = await cliente().beta.messages.create(
+        model=config.ASISTENTE_MODELO,
+        max_tokens=16000,
+        system=sistema,
+        tools=herramientas,
+        messages=mensajes,
+        output_config={"effort": config.ASISTENTE_ESFUERZO},
+        cache_control={"type": "ephemeral"},
+        # Cada bloque thinking va atado a lo que había antes de él (system, tools y mensajes). Si un despliegue cambia las
+        # herramientas, los bloques de conversaciones viejas dejan de valer: con drop_block la API quita solo esos bloques
+        # (se pierde ese razonamiento viejo, no la conversación) en vez de rechazar la petición con un 400.
+        thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+        betas=["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"],
+        fallbacks="default",
+    )
     d = r.model_dump(mode="json", exclude_none=True)
+    tirados = [t.get("path") for t in d.get("input_transformations") or [] if isinstance(t, dict) and t.get("type") == "thinking_dropped"]
+    if tirados:
+        log.info("asistente: la API quitó %d bloque(s) thinking de una conversación vieja (%s)", len(tirados), ", ".join(map(str, tirados[:5])))
     return {"content": d.get("content", []), "stop_reason": d.get("stop_reason"), "stop_details": d.get("stop_details"),
             "model": d.get("model"), "usage": d.get("usage")}
 

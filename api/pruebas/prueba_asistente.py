@@ -113,6 +113,19 @@ comprobar(s2 not in listar(ana) and listar(ana, "?archivadas=true") == [s2], "ar
 ana.j("PATCH", SES + "/" + s2, {"archivada": False})
 comprobar(s2 in listar(ana) and not listar(ana, "?archivadas=true"), "recuperar una archivada")
 
+# ── conversación vieja tras un despliegue (firmas de thinking atadas a otra conversación) ──
+s3 = nueva(ana, titulo="Firmas")
+st, r = turno(ana, s3, 0, "hola")
+comprobar(st == 200 and r["content"][0]["type"] == "thinking", "la respuesta trae su bloque thinking firmado")
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:18080/_cambiar_firmas", data=b"{}", method="POST"))   # como si cambiaran las herramientas
+st, r = turno(ana, s3, 2, "sigo aquí")
+comprobar(st == 200 and "Eco" in visible(r), "la conversación vieja sigue respondiendo aunque su thinking ya no valga (antes: 400 bound to a different conversation)")
+f = falso()
+comprobar("thinking-binding-controls-2026-08-01" in f["betas"] and f["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+          "la petición pide drop_block con su cabecera")
+v = ana.j("GET", SES + "/" + s3)[1]
+comprobar(v["n_mensajes"] == 4 and v["mensajes"][1]["content"][0]["type"] == "thinking", "no se borra nada de lo guardado")
+
 # ── fallos y dos pestañas ──
 st, r = turno(ana, s2, 0, "falla por favor")
 comprobar(st == 400 and ana.j("GET", SES + "/" + s2)[1]["n_mensajes"] == 0, "si Claude falla, no queda un mensaje a medias")
@@ -123,8 +136,55 @@ hilo = threading.Thread(target=lambda: res.append(turno(ana, s2, 0, "lento")))
 hilo.start(); time.sleep(1)
 st, r = turno(otro, s2, 0, "a la vez")
 hilo.join()
-comprobar(st == 409 and r["code"] == "ocupada" and res[0][0] == 200 and res[0][1]["n"] == 2, "dos envíos a la vez: uno gana y el otro recibe 409")
+comprobar(st == 409 and r["code"] == "desactualizada" and res[0][0] == 200 and res[0][1]["n"] == 2,
+          "dos pestañas con mensajes distintos: la segunda espera a la primera y luego recibe 409 (desactualizada), nunca «ocupada»")
 comprobar(turno(ana, s2, 2, "y ahora")[0] == 200, "después se puede seguir")
+
+# ── el mismo envío dos veces (el navegador o la red lo repiten): antes daba 409 «ocupada» con una sola pestaña ──
+s4 = nueva(ana, titulo="Reenvío")
+res = []
+hilo = threading.Thread(target=lambda: res.append(turno(ana, s4, 0, "lento y repetido")))
+hilo.start(); time.sleep(1)
+st, r = turno(ana, s4, 0, "lento y repetido")
+hilo.join()
+comprobar(st == 200 and res[0][0] == 200 and visible(r) == visible(res[0][1]) and r.get("repetida"),
+          "un envío repetido espera y recibe la misma respuesta, sin 409")
+comprobar(ana.j("GET", SES + "/" + s4)[1]["n_mensajes"] == 2, "y la conversación no se duplica")
+comprobar(turno(ana, s4, 2, "sigo")[0] == 200, "luego se sigue normal")
+
+
+def cortar(c, sid, desde, texto):
+    """Envía y cuelga al segundo, como una pestaña que se cierra o una conexión que se cae."""
+    req = urllib.request.Request(cliente.BASE + "/api/asistente", data=json.dumps({"sesion": sid, "desde": desde, "mensaje": texto}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    try:
+        c.op.open(req, timeout=1).read()
+    except Exception:
+        pass
+
+
+# ── conexión cortada y recarga ──
+s5 = nueva(ana, titulo="Cortada")
+cortar(ana, s5, 0, "lento tras cortar")
+st, r = turno(ana, s5, 0, "lento tras cortar")     # la página recargada reenvía lo mismo mientras el servidor sigue trabajando
+comprobar(st == 200 and r.get("repetida") and "Eco" in visible(r), "conexión cortada: al reenviar, espera y recibe lo que el servidor terminó")
+v = ana.j("GET", SES + "/" + s5)[1]
+comprobar(v["n_mensajes"] == 2 and v["mensajes"][0]["content"][0]["text"] == "lento tras cortar", "al recargar, la conversación está entera y sin duplicados")
+s6 = nueva(ana, titulo="Cortada 2")
+cortar(ana, s6, 0, "lento sin volver")
+time.sleep(3.5)
+comprobar(ana.j("GET", SES + "/" + s6)[1]["n_mensajes"] == 2 and turno(ana, s6, 2, "ya volví")[0] == 200,
+          "la respuesta se guarda aunque nadie espere, y al volver se sigue sin 409")
+
+# ── cambio de modelo u otro rechazo de thinking: se reintenta solo, sin error de la API ──
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:18080/_rechazar_thinking", data=b"{}", method="POST"))
+st, r = turno(ana, s6, 4, "y otra")
+comprobar(st == 200 and "Eco" in visible(r), "si la API rechaza un bloque thinking, se reintenta sin ellos y responde")
+comprobar(not any(b.get("type") == "thinking" for m in falso()["messages"] if isinstance(m["content"], list) for b in m["content"]),
+          "el reintento va sin bloques thinking")
+st, r = turno(ana, s6, 6, "falla otra vez")
+comprobar(st == 400 and "API" not in r["error"] and "invalid_request" not in r["error"], "un error que no se arregla se explica sin el texto crudo de la API")
+
 comprobar(turno(ana, s2, 4)[0] in (200, 400) and turno(ana, "nada", 0, "x")[0] == 404, "sesión inventada: 404")
 comprobar(ana.j("POST", "/api/asistente", {"mensajes": []})[0] == 400, "una página vieja recibe un aviso para recargar")
 
