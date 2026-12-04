@@ -20,17 +20,36 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import config, db, plataforma
+from . import config, db, espacio, plataforma
 from .rutas import biblioteca as BIB
 from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
 
-INSTRUCCIONES_MODELO = """crear_modelo arma un modelo 3D con piezas simples y lo guarda en la biblioteca (privado salvo publicar=true);
+INSTRUCCIONES_MODELO = """crear_modelo arma un modelo 3D con piezas y lo guarda en la biblioteca (privado salvo publicar=true);
 con proyecto, lo añade también al proyecto y devuelve el tipo 'modelo:<id>' para colocar_objetos. Piezas en metros, con la base del modelo
-en y = 0: cada pieza tiene forma (caja, cilindro, cono, esfera, cupula, prisma), centro [x, y, z] (el centro de la pieza, así que una caja
-de alto 1 apoyada en el suelo va en y = 0.5), tamano [ancho X, alto Y, fondo Z], giro [rx, ry, rz] en grados, color #rrggbb y opcionales
-rugosidad, metal, opacidad (vidrio ≈ 0.35), brillo (luces) y arriba (cilindro: radio de arriba / radio de abajo, para troncos de cono).
-El prisma es un tejado a dos aguas: sección triangular en XY con la cumbrera a lo largo de Z. Usa medidas reales, entre 3 y 150 piezas y
-colores con matices (no solo primarios)."""
+en y = 0: cada pieza tiene forma, centro [x, y, z] (el centro de la pieza, así que una caja de alto 1 apoyada en el suelo va en y = 0.5),
+tamano [ancho X, alto Y, fondo Z], giro [rx, ry, rz] en grados, y material o color #rrggbb, rugosidad, metal, opacidad, brillo (luces).
+Formas (los puntos van de 0 a 1 dentro del tamaño de la pieza):
+- caja, cilindro (arriba = radio de arriba / radio de abajo), cono, esfera, cupula, prisma (tejado a dos aguas, cumbrera a lo largo de Z).
+  bisel (m) redondea los bordes de caja, cilindro, cono y extrusion.
+- torno: perfil [[radio, y], …] de abajo arriba, girado alrededor de Y (copas, balaustres, ruedas, columnas, lámparas). Si el último punto
+  repite el primero, es un aro (neumático: girar 90° en Z). radio 1 = medio tamaño.
+- extrusion: perfil [[x, y], …] = contorno cerrado en orden, con el fondo en Z (soportes, cartelas, emblemas, escaleras de perfil).
+- tubo: camino [[x, y, z], …] que se recorre en curva (recto=true sin curva), radio en metros (barandillas, marcos, cables, ramas, asas).
+- loft: secciones [[z, ancho, y0, y1, estrecho, redondo], …] a lo largo de Z: carrocerías, cascos, fuselajes, cojines. estrecho = ancho de
+  arriba / abajo (1 = igual); redondo 0 = casi rectangular, 1 = elipse.
+- irregular (0–0.5) y semilla deforman esfera, cupula y torno: rocas, copas de árbol, telas.
+Para no escribir de más: repetir {"veces": n, "paso": [dx, dy, dz]} o {"veces": n, "alrededor": [x, y, z], "eje": "y", "arco": 360}, con
+variacion 0–0.5 (pequeñas diferencias de tono, tamaño y giro); espejo "x", "z" o "xz" añade la copia simétrica.
+material: madera, madera_oscura, madera_clara, corteza, acero, acero_pulido, cromo, hierro_forjado, aluminio, laton, cobre, oxido,
+pintura_coche, pintura_mate, goma, plastico, vidrio, vidrio_tintado, agua, piedra, hormigon, ladrillo, marmol, ceramica, teja, yeso, tela,
+cuero, follaje, tierra, luz (trae color, rugosidad y metal; color lo cambia).
+Realismo (salvo que pidan caricatura, entonces estilo="caricatura"): medidas y proporciones reales, bordes suaves en vez de cubos, formas
+curvas donde el objeto las tiene (loft y torno antes que cajas para coches, muebles torneados o plantas), detalle por capas (volumen
+principal, luego juntas, marcos y molduras, luego tornillos, manijas y rejillas), colores naturales y apagados, vidrio y metal de verdad,
+copias con variacion. Las piezas que se tocan se solapan un poco; nada suelto en el aire.
+detalle: basico (fondo, muchos iguales; hasta 6 000 triángulos), medio (normal, 25 000) o alto (si piden mucho detalle o es el objeto
+principal, 70 000). Si se pasa del tope, el servidor baja el detalle de lo pequeño. Entre 3 y 150 entradas de piezas (400 ya repetidas).
+El resultado trae revision: si hay algo pendiente (piezas sueltas, medidas raras), corrígelo antes de dar el modelo por terminado."""
 
 INSTRUCCIONES = """Map Creator es un editor de mapas 3D para juegos (exporta a Unity y Godot) y planos. Un proyecto tiene un mapa
 principal (`mapa_inicial`). Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; el giro es en grados alrededor de Y.
@@ -40,7 +59,7 @@ Flujo típico: listar_proyectos o crear_proyecto → ver_proyecto (límites y ob
 navegador: quedan pedidos y se hacen al abrir el mapa (enlace `editor` de ver_proyecto). La biblioteca tiene mapas (plantillas) y modelos
 GLB que se pueden añadir a un proyecto y colocar con tipo `modelo:<id>`.
 
-""" + INSTRUCCIONES_MODELO
+""" + plataforma.INSTRUCCIONES_ESPACIO + "\n\n" + INSTRUCCIONES_MODELO
 
 
 # Los errores de las herramientas son ToolError: el SDK solo pasa al cliente el mensaje de ToolError (los demás salen como
@@ -239,30 +258,96 @@ async def listar_objetos(proyecto: str, tipo: str = "", x: float | None = None, 
 
 
 @mcp.tool(description="Coloca objetos (máx. 500). Cada uno: tipo (id del catálogo o 'modelo:<id>' de un modelo del proyecto), x, z, "
-                      "y opcional (altura), giro (grados), escala (1 = normal), nombre y datos (campos propios del tipo, p. ej. color).", annotations=CREAR)
+                      "y opcional (altura; sin ella se apoya en el terreno), giro (grados), escala (1 = normal), nombre, en_alto=true (va en el aire a "
+                      "propósito) y datos (campos propios del tipo, p. ej. color). Devuelve revision con lo que quedó mal.", annotations=CREAR)
 async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
-    return await _llamar(plataforma.colocar, pid, p["mapa_inicial"], objetos, u)
+    r = await _llamar(plataforma.colocar, pid, p["mapa_inicial"], objetos, u)
+    return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
 @mcp.tool(description="Crea paredes rectas de (x1, z1) a (x2, z2). Opcional por pared: alto (m, 2.6), grosor (m, 0.15), y (base), color (#rrggbb). "
                       "Para una habitación cerrada, encadena las esquinas.", annotations=CREAR)
 async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
-    return await _llamar(plataforma.paredes, pid, p["mapa_inicial"], paredes, u)
+    r = await _llamar(plataforma.paredes, pid, p["mapa_inicial"], paredes, u)
+    return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
 @mcp.tool(description="Mueve, gira, escala, renombra o cambia datos de objetos añadidos. Cada cambio: id y lo que cambia "
-                      "(x, y, z, giro, escala multiplicativa, nombre, datos).", annotations=CAMBIAR)
+                      "(x, y, z, giro, escala multiplicativa, nombre, en_alto, datos). Devuelve revision con lo que quedó mal.", annotations=CAMBIAR)
 async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
-    return await _llamar(plataforma.editar, pid, cambios, u)
+    r = await _llamar(plataforma.editar, pid, cambios, u)
+    return dict(r, revision=await _revision(pid, p, [str(c.get("id")) for c in cambios]))
 
 
 @mcp.tool(description="Borra objetos añadidos por id (no toca el mapa base). Se puede volver atrás restaurando una versión.", annotations=CAMBIAR)
 async def borrar_objetos(proyecto: str, ids: list[str]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     return await _llamar(plataforma.borrar, pid, ids, u)
+
+
+async def _revision(pid, p, ids: list[str]) -> dict:
+    """Lo que está mal en esos objetos, sin tocar nada (para corregirlo en el mismo encargo)."""
+    if not ids:
+        return {"todo_bien": True}
+    m = await espacio.cargar(pid, p["mapa_inicial"])
+    return espacio.corto(espacio.revisar(m, ids, set()))
+
+
+@mcp.tool(description="Medidas exactas de objetos (por id): tamaño propio, caja que ocupan ya girados y escalados, esquinas en planta, altura del "
+                      "suelo debajo, en qué apoyan y a cuánto quedan de ese apoyo. Úsala en vez de calcular a ojo.", annotations=LEER)
+async def medir_objetos(proyecto: str, ids: list[str]) -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    return espacio.medir(await espacio.cargar(pid, p["mapa_inicial"]), ids[:300])
+
+
+@mcp.tool(description="Distancias exactas entre objetos, de centro a centro y de borde a borde (en planta y en 3D), y cuánto se meten si se tocan. "
+                      "pares: [[id, id], …]. Con cerca_de=<id>, además sus vecinos más próximos.", annotations=LEER)
+async def medir_distancias(proyecto: str, pares: list[list[str]] | None = None, cerca_de: str | None = None, limite: int = 10) -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    return await _espacio(espacio.distancias, await espacio.cargar(pid, p["mapa_inicial"]), pares or [], cerca_de, limite)
+
+
+@mcp.tool(description="Altura exacta del terreno (y pendiente, y si está bajo el agua o fuera del mapa) en puntos [[x, z], …].", annotations=LEER)
+async def altura_terreno(proyecto: str, puntos: list[list[float]]) -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    return await _espacio(espacio.alturas, await espacio.cargar(pid, p["mapa_inicial"]), puntos)
+
+
+@mcp.tool(description="Sitios libres para un objeto de ancho × fondo (m) lo más cerca posible de (x, z): sin chocar con nada, dentro del mapa, fuera "
+                      "del agua y sin mucha cuesta. margen = hueco alrededor; cuantos = cuántos sitios.", annotations=LEER)
+async def buscar_espacio_libre(proyecto: str, ancho: float, fondo: float, x: float = 0, z: float = 0, radio: float = 30, margen: float = 0.3,
+                               giro: float = 0, alto: float = 3, cuantos: int = 3) -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    return await _espacio(espacio.espacio_libre, await espacio.cargar(pid, p["mapa_inicial"]), ancho, fondo, x, z, radio, margen, giro, cuantos, alto)
+
+
+@mcp.tool(description="Alinea objetos con precisión. eje 'x' o 'z' = la coordenada que se iguala; modo 'centro', 'min' o 'max' (por el borde) o 'repartir' "
+                      "(mismo hueco entre bordes a lo largo del eje). separacion (m) los pone en fila con ese hueco. referencia = id que no se mueve.", annotations=CAMBIAR)
+async def alinear_objetos(proyecto: str, ids: list[str], eje: Literal["x", "z"], modo: Literal["centro", "min", "max", "repartir"] = "centro",
+                          separacion: float | None = None, referencia: str | None = None) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=True)
+    r = await _espacio(espacio.alinear, await espacio.cargar(pid, p["mapa_inicial"]), ids[:300], eje, modo, separacion, referencia)
+    if r["cambios"]:
+        await _llamar(plataforma.editar, pid, r["cambios"], u)
+    return dict(r, revision=await _revision(pid, p, ids[:300]))
+
+
+@mcp.tool(description="Revisa el mapa: objetos que flotan o están hundidos, que se meten unos en otros, fuera del mapa o con un tamaño irreal. Con "
+                      "aplicar=true apoya lo que tiene que estar apoyado, pero solo si lo creó el asistente; del resto avisa. ids: solo esos (por "
+                      "defecto, todo). Úsala al terminar un encargo.", annotations=CAMBIAR)
+async def revisar_mapa(proyecto: str, ids: list[str] | None = None, aplicar: bool = False) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=aplicar)
+    return await espacio.revisar_y_guardar(pid, p["mapa_inicial"], u, ids, None, aplicar)
+
+
+async def _espacio(f, *a):
+    try:
+        return f(*a)
+    except HTTPException as e:
+        raise ToolError(_msg(e))
 
 
 @mcp.tool(description="Pide terreno procedural alrededor del mapa: estilo 'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' y opcionales "
@@ -370,11 +455,12 @@ async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | Non
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Crea un modelo 3D (asset) con piezas simples y lo guarda en tu biblioteca. " + INSTRUCCIONES_MODELO, annotations=CREAR)
+@mcp.tool(description="Crea un modelo 3D (asset) con piezas y lo guarda en tu biblioteca. " + INSTRUCCIONES_MODELO, annotations=CREAR)
 async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: str = "", categoria: str = "general",
-                       etiquetas: list[str] | None = None, publicar: bool = False, proyecto: str | None = None) -> dict:
+                       etiquetas: list[str] | None = None, publicar: bool = False, proyecto: str | None = None,
+                       estilo: Literal["realista", "caricatura"] = "realista", detalle: Literal["basico", "medio", "alto"] = "medio") -> dict:
     u = await _usuario()
-    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "publica" if publicar else "privada", proyecto)
+    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "publica" if publicar else "privada", proyecto, estilo, detalle)
     a = r["asset"]
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"]},
            "resumen": r["resumen"]}

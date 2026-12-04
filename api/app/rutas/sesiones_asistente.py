@@ -92,6 +92,13 @@ async def anadir(con, sid, n: int, mensajes: list[dict]) -> None:
     await con.execute("UPDATE asistente_sesiones SET actualizado = now(), archivada = NULL WHERE id = $1", sid)
 
 
+async def guardar_revision(sid, n: int, texto: str) -> None:
+    """Lo que dijo el revisor tras el mensaje n (no es parte del historial: los mensajes no se tocan)."""
+    async with db.pool.acquire() as con:
+        await con.execute("UPDATE asistente_sesiones SET revisiones = revisiones || jsonb_build_object($2::text, $3::text) WHERE id = $1",
+                          sid, str(n), str(texto).replace("\x00", "")[:4000])
+
+
 async def _asociar(usuario, origen, proyecto, mapa, asset):
     """Comprueba que el usuario puede ver lo que quiere asociar. Devuelve (proyecto_id, mapa, asset_id)."""
     pid = aid = None
@@ -130,7 +137,7 @@ class Cambio(BaseModel):
 
 @router.get("")
 async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str | None = None, q: str = Query("", max_length=200),
-                archivadas: bool = False, limite: int = Query(50, ge=1, le=100), desde: int = Query(0, ge=0), usuario=Depends(usuario_actual)):
+                origen: str | None = Query(None, max_length=10), archivadas: bool = False, limite: int = Query(50, ge=1, le=100), desde: int = Query(0, ge=0), usuario=Depends(usuario_actual)):
     sql, args = _FICHA, [usuario["id"]]
 
     def arg(v):
@@ -143,6 +150,8 @@ async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str
             if not u:
                 return {"sesiones": [], "hay_mas": False}
             sql += " AND %s = %s" % (columna, arg(u))
+    if origen:
+        sql += " AND s.origen = %s" % arg(origen)
     if mapa:
         sql += " AND s.mapa = %s" % arg(mapa)
     for palabra in normalizar(q).split()[:8]:
@@ -156,7 +165,7 @@ async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str
 
 @router.post("", status_code=201)
 async def crear(d: Nueva, usuario=Depends(usuario_actual)):
-    if d.origen not in ("panel", "editor"):
+    if d.origen not in ("panel", "editor", "creador"):
         raise error(400, "Origen no válido.", "invalid_argument")
     pid, mapa, aid = await _asociar(usuario, d.origen, d.proyecto, d.mapa, d.asset)
     titulo = limpio(d.titulo, 120)
@@ -217,7 +226,8 @@ async def ver(sid: str, usuario=Depends(usuario_actual)):
     async with db.pool.acquire() as con:
         f = await ficha(con, parsear_uuid(sid), usuario["id"])
         ms = await mensajes_de(con, f["id"])
-    return dict(_ficha(f), n_mensajes=len(ms), mensajes=ms)
+        rev = json.loads(await con.fetchval("SELECT revisiones FROM asistente_sesiones WHERE id = $1", f["id"]))
+    return dict(_ficha(f), n_mensajes=len(ms), mensajes=ms, revisiones=rev)
 
 
 @router.patch("/{sid}")

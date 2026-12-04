@@ -2,8 +2,8 @@
 
     python falso_claude.py        y la app con ANTHROPIC_BASE_URL=http://127.0.0.1:18080 ANTHROPIC_API_KEY=sk-falso
 
-Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «editor …» → pide estado_mapa (la ejecuta
-el editor); «falla» → error 400; «lento» → tarda 3 s; lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
+Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
+el editor); «modelo …» → definir_modelo (la ejecuta el creador); «falla» → error 400; «lento» → tarda 3 s; lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
 """
 import json
 import time
@@ -39,8 +39,15 @@ def responder(c):
         except ValueError:
             ed = None
         return texto("Listo: [Abrir](%s)" % ed if ed else "Hecho.")
+    if "coloca " in dice:
+        pid = dice.split("coloca ")[1].split()[0]
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_objetos", "input": {"proyecto": pid, "objetos": [
+            {"tipo": "silla", "x": 0, "z": 0, "y": 2, "nombre": "Silla volante"}, {"tipo": "sedan", "x": 8, "z": 0}, {"tipo": "sedan", "x": 9, "z": 0}]}}], "tool_use"
     if "crea " in dice:
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "crear_proyecto", "input": {"nombre": "Parque falso", "ancho": 60, "largo": 40}}], "tool_use"
+    if "modelo " in dice:
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "definir_modelo", "input": {"nombre": "Buzón", "piezas": [
+            {"forma": "caja", "centro": [0, 0.5, 0], "tamano": [1, 1, 1], "color": "#c0392b"}]}}], "tool_use"
     if "editor " in dice:
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "estado_mapa", "input": {"z": 1, "a": 2}}], "tool_use"
     return texto("Eco (%d): %s" % (len(ms), dice[:80]))

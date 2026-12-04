@@ -12,7 +12,7 @@
   if (!PROYECTO) return;
   const CLAVE = 'mc-asistente-' + PROYECTO, MAX_VUELTAS = 20;
   const RUTA = '/api/asistente/sesiones';
-  let historial: any[] = [], sesion: any = null, cargada = false, importado: Promise<void> | null = null;
+  let historial: any[] = [], revisiones: Record<string, string> = {}, sesion: any = null, cargada = false, importado: Promise<void> | null = null;
   let ocupado = false;
 
   /* ───────── herramientas ───────── */
@@ -20,6 +20,39 @@
   const r1 = (v: number): number => Math.round(v * 10) / 10;
   const num = (v: any): number | null => (typeof v === 'number' && isFinite(v) ? v : null);
   const nombreCat = (c: string): string => ((A.CATEGORIAS || []).find((x: any) => x[0] === c) || [])[1] || c;
+
+  /* ───────── medidas exactas y revisor (los calcula el servidor: api/app/espacio.py) ───────── */
+  let creados: string[] = [];   /* lo que colocó el asistente desde el último mensaje del usuario */
+  const sinN = (ids: any): string[] => (Array.isArray(ids) ? ids : []).map((i: any) => String(i).replace(/^n/, ''));
+  /* lo que hay en el editor puede no haberse guardado aún: va con la petición lo que cambió en los últimos minutos */
+  function frescos(): Record<string, any> {
+    const r: Record<string, any> = {}, desde = Date.now() - 180000; let n = 0;
+    for (const o of E.nuevos().values()) {
+      const d = docDe(o); if (n < 1500 && (creados.includes('n' + o.id) || !d.actualizado || Date.parse(d.actualizado) > desde)) { r[o.id] = { tipo: o.tipo, datos: o.datos, props: o.props || {} }; n++; }
+    }
+    return r;
+  }
+  const docDe = (o: any): any => A.efectivos('cambios').get(o.docId) || {};
+  function cambioDe(o: any, datos: any, props?: any): any {
+    const antes = o.datos, p0 = o.props; o.datos = Object.assign({}, antes, datos); if (props) o.props = props;
+    const doc = A.docActualizado(o); o.datos = antes; o.props = p0;   /* lo cambia de verdad A.guardar, que también apila el deshacer */
+    if (doc && props) doc.data = Object.assign({}, doc.data, { props });
+    return doc;
+  }
+  const espacio = (op: string, datos: any, mas: any = {}): Promise<any> => pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/espacio', 'POST', { op, datos: { ...datos, mapa: A.mapa }, docs: frescos(), ...mas });
+  const conN = (p: any): any => ({ ...p, id: 'n' + p.id, ...(p.con ? { con: 'n' + p.con } : {}), ...(p.sitio_libre ? { sitio_libre: { ...p.sitio_libre, id: 'n' + p.sitio_libre.id } } : {}) });
+  async function revisarIds(ids: string[] | null): Promise<any> {
+    try { const r = await espacio('revisar', ids ? { ids: sinN(ids) } : {}); return r.pendiente.length ? { pendiente: r.pendiente.map(conN), mas: r.mas_pendientes || undefined } : { todo_bien: true }; }
+    catch (e: any) { return { aviso: 'No se pudo revisar: ' + e.message }; }
+  }
+  /** Al terminar un encargo: arregla lo seguro de lo que colocó el asistente (un paso de deshacer) y dice qué queda. */
+  async function revisionFinal(): Promise<void> {
+    if (!creados.length || !sesion) return;
+    const r = await espacio('revisar', { ids: sinN(creados), propios: true }, { sesion: sesion.id, n: historial.length });
+    const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); return o && cambioDe(o, { y: c.y }); }).filter(Boolean);
+    if (lista.length) A.guardar(lista, { etiqueta: 'Revisor: apoyar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
+    revisiones[String(historial.length)] = r.resumen; añadir('m-her ' + (r.pendiente.length ? 'av' : 'ok'), esc(r.resumen));
+  }
 
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
     estado_mapa() {
@@ -50,7 +83,7 @@
       if (!window.OOProcedural) throw new Error('El terreno procedural no está disponible en este editor.');
       return OOProcedural.generar(e);
     },
-    colocar_objetos(e) {
+    async colocar_objetos(e) {
       const objs = Array.isArray(e.objetos) ? e.objetos : []; if (!objs.length) throw new Error('No hay objetos que colocar.');
       if (objs.length > 200) throw new Error('Máximo 200 objetos por llamada.');
       const lista: any[] = [], ids: string[] = [], errores: string[] = [];
@@ -63,11 +96,34 @@
         if (f && f > 0 && f !== 1) for (const k of ['sx', 'sy', 'sz']) if (d[k] != null) d[k] = A.r3(+d[k] * f);
         if (A.tipoBase(it.tipo) === 'copia' && Array.isArray(d.d0)) { d.origen = 'centro'; d.y = A.r3(y + d.d0[1] / 2); }
         const id = A.nuevoId() + 'a' + j; ids.push('n' + id);
-        lista.push({ id, data: A.docNuevo(id, it.tipo, d, o.nombre ? { props: { nombre: String(o.nombre).slice(0, 80) } } : undefined) });
+        lista.push({ id, data: A.docNuevo(id, it.tipo, d, { props: { ia: true, ...(o.nombre ? { nombre: String(o.nombre).slice(0, 80) } : {}), ...(o.en_alto === true ? { libre: true } : {}) } }) });
       });
       if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: colocar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
-      return { colocados: ids.length, ids, errores };
+      creados.push(...ids);
+      return { colocados: ids.length, ids, errores, revision: await revisarIds(ids) };
     },
+    async editar_objetos(e) {
+      const lista: any[] = [], no: string[] = [], ids: string[] = [];
+      for (const c of Array.isArray(e.cambios) ? e.cambios : []) {
+        const o = E.nuevos().get(String(c.id).replace(/^n/, '')); if (!o) { no.push(String(c.id)); continue; }
+        const datos: any = {};
+        for (const [k, kd] of [['x', 'x'], ['y', 'y'], ['z', 'z'], ['giro', 'giroY']]) { const v = num(c[k]); if (v != null) datos[kd] = A.r3(v); }
+        const f = num(c.escala); if (f && f > 0) for (const k of ['sx', 'sy', 'sz']) if (o.datos[k] != null) datos[k] = A.r3(+o.datos[k] * f);
+        const props: any = Object.assign({}, o.props || {}); if (c.nombre) props.nombre = String(c.nombre).slice(0, 80); if (typeof c.en_alto === 'boolean') props.libre = c.en_alto;
+        const doc = cambioDe(o, datos, props); if (doc) { lista.push(doc); ids.push('n' + o.id); }
+      }
+      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: cambiar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
+      return { editados: lista.length, no_encontrados: no, revision: await revisarIds(ids) };
+    },
+    medir: (e) => espacio('medir', { ...e, objetos: sinN(e.objetos), pares: (e.pares || []).map(sinN), cerca_de: e.cerca_de ? sinN([e.cerca_de])[0] : undefined }),
+    buscar_espacio_libre: (e) => espacio('libre', e),
+    async alinear_objetos(e) {
+      const r = await espacio('alinear', { ...e, ids: sinN(e.ids), referencia: e.referencia ? sinN([e.referencia])[0] : undefined });
+      const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); const { id, ...d } = c; return o && cambioDe(o, d); }).filter(Boolean);
+      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: alinear ' + lista.length + ' objetos' });
+      return { alineados: lista.length, cambios: r.cambios.map((c: any) => ({ ...c, id: 'n' + c.id })), revision: await revisarIds(e.ids || []) };
+    },
+    async revisar_mapa(e) { return revisarIds(Array.isArray(e.ids) ? e.ids : null); },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');
       const x = num(e.x), z = num(e.z), radio = num(e.radio); if (x == null || z == null || !radio || radio <= 0) throw new Error('Faltan x, z o radio.');
@@ -88,13 +144,13 @@
     },
     async crear_modelo(e) {
       const r = await fetch('/api/biblioteca/modelos', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre: e.nombre, piezas: e.piezas, descripcion: e.descripcion || '', categoria: e.categoria || 'general', proyecto: PROYECTO }) });
+        body: JSON.stringify({ nombre: e.nombre, piezas: e.piezas, descripcion: e.descripcion || '', categoria: e.categoria || 'general', proyecto: PROYECTO, estilo: e.estilo || 'realista', detalle: e.detalle }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
       const tipo = j.proyecto && j.proyecto.tipo_para_colocar; if (!tipo) throw new Error('El modelo se creó pero no se añadió al proyecto.');
       /* el documento «assets» llega por la sincronización: espera a que el catálogo lo conozca para poder colocarlo */
       const enCatalogo = tipo.replace(/^modelo:/, 'asset:');   /* el catálogo lista los modelos importados como asset:<id> */
       for (let k = 0; k < 40 && !A.itemPorId(enCatalogo); k++) await new Promise((res) => setTimeout(res, 250));
-      return { tipo_para_colocar: tipo, listo: !!A.itemPorId(enCatalogo), tamano_m: j.resumen && j.resumen.tamano_m, biblioteca: j.asset && j.asset.id };
+      return { tipo_para_colocar: tipo, listo: !!A.itemPorId(enCatalogo), tamano_m: j.resumen && j.resumen.tamano_m, triangulos: j.resumen && j.resumen.triangulos, revision: j.resumen && j.resumen.revision, biblioteca: j.asset && j.asset.id };
     },
     deshacer(e) {
       if (e.que === 'terreno') { if (!window.OOTerreno) throw new Error('No hay terreno.'); OOTerreno.deshacer(); return { hecho: 'terreno' }; }
@@ -106,15 +162,19 @@
     generar_terreno: (e) => 'Generando terreno (' + ((window.OOProcedural && OOProcedural.ESTILOS[e.estilo]) || { n: e.estilo }).n + ')',
     colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', pintar_vegetacion: () => 'Pintando vegetación',
     borrar_objetos: (e) => 'Borrando ' + ((e.ids || []).length) + ' objetos', guardar_version: (e) => 'Guardando la versión «' + (e.nombre || '') + '»',
-    deshacer: (e) => 'Deshaciendo (' + (e.que || 'objetos') + ')', crear_modelo: (e) => 'Diseñando «' + (e.nombre || 'modelo') + '» (' + ((e.piezas || []).length) + ' piezas)'
+    editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',
+    alinear_objetos: (e) => 'Alineando ' + ((e.ids || []).length) + ' objetos', revisar_mapa: () => 'Revisando', deshacer: (e) => 'Deshaciendo (' + (e.que || 'objetos') + ')', crear_modelo: (e) => 'Diseñando «' + (e.nombre || 'modelo') + '» (' + ((e.piezas || []).length) + ' piezas)'
   };
 
   /* ───────── interfaz ───────── */
   const css = document.createElement('style');
   css.textContent = `
-  #asis{position:fixed;top:56px;right:12px;bottom:12px;width:min(400px,calc(100vw - 24px));z-index:60;display:flex;flex-direction:column;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sombra,0 12px 40px rgba(0,0,0,.35));overflow:hidden}
+  #asis{position:fixed;right:16px;bottom:84px;width:min(400px,calc(100vw - 24px));height:min(600px,calc(100vh - 150px));min-width:280px;min-height:280px;resize:both;z-index:60;display:flex;flex-direction:column;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sombra,0 12px 40px rgba(0,0,0,.35));overflow:hidden}
   #asis[hidden]{display:none}
-  #asis .asis-cab{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600}
+  #asisBurbuja{position:fixed;right:16px;bottom:20px;z-index:59;width:52px;height:52px;border-radius:50%;border:0;background:var(--acc);color:var(--acc-fg,#fff);font-size:22px;cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.4)}
+  #asisBurbuja[hidden]{display:none}#asisBurbuja:hover{filter:brightness(1.08)}
+  @media (max-width:699px){#asis{left:8px;right:8px;bottom:8px;width:auto;height:60vh;resize:none}}
+  #asis .asis-cab{cursor:move;user-select:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600}
   #asis .asis-cab span{margin-right:auto}
   #asis .asis-cab button{background:none;border:0;color:var(--fg2);cursor:pointer;padding:4px 8px;border-radius:6px;font:inherit;font-size:12.5px}
   #asis .asis-cab button:hover{background:var(--hover);color:var(--fg)}
@@ -123,7 +183,7 @@
   #asis .m-ia{align-self:flex-start;background:var(--panel2);padding:8px 11px;border-radius:12px 12px 12px 2px;max-width:92%}
   #asis .m-ia p{margin:0 0 6px}#asis .m-ia p:last-child{margin:0}#asis .m-ia ul{margin:0 0 6px;padding-left:18px}#asis .m-ia li{margin:2px 0}
   #asis .m-her{align-self:flex-start;font-size:12px;color:var(--fg2);display:flex;gap:6px;align-items:center}
-  #asis .m-her.ok::before{content:'✓';color:var(--ok)}#asis .m-her.err::before{content:'✕';color:var(--err)}#asis .m-her.va::before{content:'…'}
+  #asis .m-her.ok::before{content:'✓';color:var(--ok)}#asis .m-her.err::before{content:'✕';color:var(--err)}#asis .m-her.av::before{content:'!';color:var(--err)}#asis .m-her.va::before{content:'…'}
   #asis .m-err{align-self:stretch;color:var(--err);font-size:12.5px;border:1px solid var(--err);border-radius:8px;padding:6px 9px}
   #asis .asis-vacio{color:var(--fg2);font-size:13px}
   #asis .asis-vacio button{display:block;width:100%;text-align:left;margin-top:6px;background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:7px 9px;cursor:pointer;font:inherit;font-size:12.5px}
@@ -163,7 +223,9 @@
       msjs.innerHTML = `<div class="asis-vacio">Puedo generar terreno, colocar objetos del catálogo, diseñar objetos nuevos, pintar vegetación y guardar versiones antes de cambiar nada. Prueba:${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
       return;
     }
-    for (const m of historial) {
+    const rev = (i: number): void => { const t = revisiones[String(i)]; if (t) añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); };
+    for (const [i, m] of historial.entries()) {
+      rev(i);
       if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
       for (const b of m.content || []) {
         if (b.type === 'text' && b.text && m.role === 'user' && b.text.startsWith('<contexto>')) continue;
@@ -172,6 +234,7 @@
         else if (b.type === 'tool_use') añadir('m-her ok', esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
       }
     }
+    rev(historial.length);
   }
 
   async function pedir(ruta: string, metodo = 'GET', json?: any): Promise<any> {
@@ -184,7 +247,7 @@
   async function abrirSesion(id: string): Promise<void> {
     const s = await pedir(RUTA + '/' + encodeURIComponent(id));
     if (s.origen !== 'editor' || !s.proyecto || s.proyecto.id !== PROYECTO) throw new Error('Esa conversación no es de este proyecto.');
-    sesion = s; historial = s.mensajes || [];
+    sesion = s; historial = s.mensajes || []; revisiones = s.revisiones || {};
   }
   /* Lo que quedó en el navegador (antes vivía ahí) sube una vez; se borra solo si el servidor confirma que guardó lo mismo. */
   async function importar(): Promise<void> {
@@ -222,7 +285,7 @@
       const t = ++turno;
       try {
         const r = await consulta(inp.value.trim()); if (t !== turno) return;
-        z.innerHTML = r.sesiones.map((s: any) => `<div class="asis-fila${sesion && s.id === sesion.id ? ' on' : ''}"><button type="button" data-asis="abrir" data-sid="${esc(s.id)}" data-origen="${esc(s.origen)}"><b>${esc(s.titulo)}</b><small>${esc([s.mapa && s.mapa !== A.mapa ? 'mapa ' + s.mapa : '', s.origen === 'panel' ? 'en el panel' : '', new Date(s.actualizado).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}</small></button>
+        z.innerHTML = r.sesiones.map((s: any) => `<div class="asis-fila${sesion && s.id === sesion.id ? ' on' : ''}"><button type="button" data-asis="abrir" data-sid="${esc(s.id)}" data-origen="${esc(s.origen)}"><b>${esc(s.titulo)}</b><small>${esc([s.mapa && s.mapa !== A.mapa ? 'mapa ' + s.mapa : '', s.origen === 'panel' ? 'en el panel' : s.origen === 'creador' ? 'en el creador' : '', new Date(s.actualizado).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}</small></button>
           <button type="button" data-asis="renombrar" data-sid="${esc(s.id)}" data-titulo="${esc(s.titulo)}" title="Renombrar" aria-label="Renombrar">✎</button><button type="button" data-asis="archivar" data-sid="${esc(s.id)}" title="Archivar" aria-label="Archivar">🗄</button></div>`).join('')
           || `<p class="asis-vacio">${inp.value.trim() ? 'Nada coincide.' : 'Todavía no hay conversaciones de este proyecto.'}</p>`;
       } catch (e: any) { if (t === turno) z.innerHTML = `<p class="m-err">${esc(e.message)}</p>`; }
@@ -245,7 +308,7 @@
   /** Manda un mensaje y sigue el bucle hasta que Claude termina. */
   async function enviar(texto: string): Promise<void> {
     texto = String(texto || '').trim(); if (!texto || ocupado) return;
-    ocupado = true; bEnviar.disabled = true;
+    ocupado = true; bEnviar.disabled = true; creados = [];
     if (historial.length) pintarTodo(); else msjs.innerHTML = '';
     añadir('m-yo', esc(texto));
     let pensando: HTMLElement | null = añadir('m-her va', 'Pensando'), enviado = false, mensaje: any = texto;
@@ -262,7 +325,7 @@
         if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
         if (r.stop_reason === 'pause_turn') continue;
         if (r.stop_reason === 'max_tokens') { añadir('m-err', 'La respuesta se cortó por larga. Pídele que siga.'); break; }
-        if (r.stop_reason !== 'tool_use') break;
+        if (r.stop_reason !== 'tool_use') { await revisionFinal().catch(() => { /* la respuesta ya está */ }); break; }
         const usos = (r.content || []).filter((b: any) => b.type === 'tool_use'), resultados = [];
         for (const b of usos) resultados.push(await ejecutar(b));
         mensaje = resultados;
@@ -287,26 +350,82 @@
   });
   async function accion(q: string, a: HTMLElement): Promise<void> {
     const id = a.dataset.sid || '';
-    if (q === 'nueva') { historial = []; sesion = null; pintarTodo(); ta.focus(); }
+    if (q === 'nueva') { historial = []; revisiones = {}; sesion = null; pintarTodo(); ta.focus(); }
     else if (q === 'lista') await pintarLista();
-    else if (q === 'abrir' && a.dataset.origen === 'panel') window.open('/app#asistente?s=' + encodeURIComponent(id), '_blank', 'noopener');
+    else if (q === 'abrir' && a.dataset.origen !== 'editor') window.open('/app#asistente?s=' + encodeURIComponent(id), '_blank', 'noopener');
     else if (q === 'abrir') { await abrirSesion(id); pintarTodo(); ta.focus(); }
     else if (q === 'renombrar') { const t = prompt('Nombre de la conversación', a.dataset.titulo || ''); if (t && t.trim()) { await pedir(RUTA + '/' + id, 'PATCH', { titulo: t }); await pintarLista(); } }
-    else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { sesion = null; historial = []; } await pintarLista(); }
+    else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { sesion = null; historial = []; revisiones = {}; } await pintarLista(); }
   }
   function abrir(): void { caja.hidden = false; if (!cargada) cargarPrimera(); else pintarTodo(); ta.focus(); }
 
   importado = importar();
 
+  /* Burbuja y ventana flotante (la misma que sitio/src/flotante.ts): se arrastran y recuerdan dónde quedaron. */
+  function flotante(burbuja: HTMLElement, ventana: HTMLElement, cabecera: HTMLElement, clave: string): void {
+    const leer = (k: string): any => { try { return JSON.parse(localStorage.getItem(clave + k) || 'null'); } catch { return null; } };
+    const guardar = (k: string, v: unknown): void => { try { localStorage.setItem(clave + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+    const poner = (el: HTMLElement, x: number, y: number): void => {
+      x = Math.max(6, Math.min(innerWidth - el.offsetWidth - 6, x)); y = Math.max(6, Math.min(innerHeight - el.offsetHeight - 6, y));
+      el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = el.style.bottom = 'auto';
+    };
+    const recolocar = (): void => {
+      for (const [el, k] of [[burbuja, '-b'], [ventana, '-v']] as [HTMLElement, string][]) {
+        const p = leer(k);
+        if (el.hidden) continue;
+        if (innerWidth < 700 && el === ventana) { el.removeAttribute('style'); continue; }   // en el móvil la coloca el CSS
+        if (p && p.w && el === ventana) { el.style.width = Math.min(p.w, innerWidth - 12) + 'px'; el.style.height = Math.min(p.h, innerHeight - 12) + 'px'; }
+        if (p) poner(el, p.x, p.y);
+      }
+    };
+    function arrastrar(asa: HTMLElement, el: HTMLElement, k: string): void {
+      let ini: { x: number; y: number; px: number; py: number } | null = null, movido = false;
+      asa.style.touchAction = 'none';
+      asa.addEventListener('pointerdown', e => {
+        if (e.button || (asa !== burbuja && ((e.target as HTMLElement).closest('button') || innerWidth < 700))) return;
+        const r = el.getBoundingClientRect(); ini = { x: r.left, y: r.top, px: e.clientX, py: e.clientY }; movido = false;
+        asa.setPointerCapture(e.pointerId);
+      });
+      asa.addEventListener('pointermove', e => {
+        if (!ini || (!movido && Math.hypot(e.clientX - ini.px, e.clientY - ini.py) < 5)) return;
+        movido = true; poner(el, ini.x + e.clientX - ini.px, ini.y + e.clientY - ini.py);
+      });
+      const fin = (): void => {
+        if (!ini) return;
+        ini = null;
+        if (movido) { const r = el.getBoundingClientRect(); guardar(k, { ...(leer(k) || {}), x: r.left, y: r.top }); }
+      };
+      asa.addEventListener('pointerup', fin); asa.addEventListener('pointercancel', fin);
+      /* al soltar después de arrastrar, el clic no cuenta */
+      asa.addEventListener('click', e => { if (movido) { e.stopImmediatePropagation(); e.preventDefault(); movido = false; } }, true);
+    }
+    arrastrar(burbuja, burbuja, '-b'); arrastrar(cabecera, ventana, '-v');
+    ventana.addEventListener('pointerup', e => {
+      const r = ventana.getBoundingClientRect();
+      if (innerWidth >= 700 && r.right - e.clientX < 24 && r.bottom - e.clientY < 24) guardar('-v', { x: r.left, y: r.top, w: r.width, h: r.height });   // se estiró
+    });
+    addEventListener('resize', recolocar);
+    new MutationObserver(recolocar).observe(ventana, { attributes: true, attributeFilter: ['hidden'] });
+    new MutationObserver(recolocar).observe(burbuja, { attributes: true, attributeFilter: ['hidden'] });
+    recolocar();
+  }
+  const burbuja = document.createElement('button'); burbuja.id = 'asisBurbuja'; burbuja.type = 'button'; burbuja.hidden = true; burbuja.textContent = '✦';
+  burbuja.title = 'Asistente (se puede arrastrar)'; burbuja.setAttribute('aria-label', 'Abrir el asistente');
+  document.body.appendChild(burbuja);
+  flotante(burbuja, caja, caja.querySelector('.asis-cab') as HTMLElement, 'mc-burbuja-editor');
+  burbuja.addEventListener('click', () => (caja.hidden ? abrir() : (caja.hidden = true)));
+
   /* botón en la barra de arriba, solo si el servidor tiene el asistente configurado */
   fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
     if (!c || !c.asistente) return;
+    burbuja.hidden = false;
+    if (new URLSearchParams(location.search).get('chat')) abrir();
     const ref = document.getElementById('bAtajos'); if (!ref || !ref.parentNode) return;
     const b = document.createElement('button'); b.id = 'bAsistente'; b.title = 'Asistente: pídele que genere terreno o coloque objetos';
     b.innerHTML = '<span aria-hidden="true">✦</span><span class="lbl">Asistente</span>';
     b.addEventListener('click', () => (caja.hidden ? abrir() : (caja.hidden = true)));
     ref.parentNode.insertBefore(b, ref);
-    if (new URLSearchParams(location.search).get('chat')) abrir();
+    
   }).catch(() => { /* sin asistente */ });
 
   window.OOAsistente = { abrir, enviar, herramientas, historial: () => historial };

@@ -117,6 +117,32 @@ async def main():
         movida = next(o for o in lo2["objetos"] if o["id"] == bancas[0])
         comprobar(r.get("editados") == 1 and movida["x"] == 2 and movida["giro"] == 90 and movida["nombre"] == "Banca movida", "MCP: editar_objetos")
 
+        # medidas exactas y revisor
+        p2 = (await m.llamar("crear_proyecto", nombre="Medidas", ancho=60, largo=40))["id"]
+        r = await m.llamar("colocar_objetos", proyecto=p2, objetos=[{"tipo": "caja_madera", "x": 0, "z": 0}, {"tipo": "caja_madera", "x": 3, "z": 4}, {"tipo": "silla", "x": -5, "z": 0, "y": 1.5},
+                                                                   {"tipo": "farola", "x": 10, "z": 0, "y": 2, "en_alto": True}, {"tipo": "proc_semaforo", "x": -10, "z": 5}])
+        ca, cb, si, fa, se = r["ids"]
+        comprobar("flota" in json.dumps(r["revision"], ensure_ascii=False) and len(r["revision"]["pendiente"]) == 1, "MCP: colocar dice qué quedó flotando (y no lo marcado en_alto)")
+        d = await m.llamar("medir_distancias", proyecto=p2, pares=[[ca, cb]], cerca_de=ca, limite=2)
+        comprobar(d["distancias"][0]["centro_a_centro_m"] == 5 and len(d["vecinos"]) == 2, "MCP: medir_distancias")
+        d = await m.llamar("medir_objetos", proyecto=p2, ids=[si, se])
+        comprobar(d["objetos"][0]["separacion_del_apoyo_m"] == 1.5 and d["objetos"][1]["tamano_propio_m"][1] > 3, "MCP: medir_objetos (y el semáforo mide 3 m, no 1 cm)")
+        d = await m.llamar("altura_terreno", proyecto=p2, puntos=[[0, 0], [500, 0]])
+        comprobar(d["puntos"][0]["altura_m"] == 0 and d["puntos"][1]["fuera_del_mapa"], "MCP: altura_terreno")
+        d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
+        comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
+        d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"]}
+        comprobar(len(d["cambios"]) == 1 and o[cb]["z"] == 0, "MCP: alinear_objetos")
+        d = await m.llamar("revisar_mapa", proyecto=p2)
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"]}
+        comprobar(not d["aplicado"] and o[si]["y"] == 1.5, "MCP: revisar_mapa sin aplicar no cambia nada")
+        d = await m.llamar("revisar_mapa", proyecto=p2, aplicar=True)
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"]}
+        comprobar(d["aplicado"] and o[si]["y"] == 0 and o[fa]["y"] == 2 and not d["pendiente"], "MCP: revisar_mapa apoya la silla y respeta la farola en alto (%s)" % d["resumen"])
+        mal = await m.llamar("medir_distancias", proyecto=p2, cerca_de="nada")
+        comprobar("No encuentro" in mal.get("_error", ""), "MCP: medir algo que no existe da un error claro")
+
         ver = await m.llamar("guardar_version", proyecto=pid, nombre="Con bancas y habitación")
         comprobar(ver.get("objetos") == 6, "MCP: guardar_version")
         r = await m.llamar("borrar_objetos", proyecto=pid, ids=[bancas[1]])
@@ -178,9 +204,15 @@ async def main():
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
         comprobar(st == 200 and d[:4] == b"glTF" and len(d) == cm["resumen"]["bytes"], "crear_modelo: el GLB se descarga")
         st, ax = Cliente().j("GET", "/api/biblioteca/assets/%s" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
-        comprobar(st == 200 and str(ax.get("mini", "")).startswith("data:image/svg+xml;base64,"), "crear_modelo: miniatura SVG")
+        comprobar(st == 200 and str(ax.get("mini", "")).startswith("data:image/png;base64,"), "crear_modelo: miniatura PNG")
         r4 = await m.llamar("colocar_objetos", proyecto=pid, objetos=[{"tipo": cm["tipo_para_colocar"], "x": -10, "z": 5}])
         comprobar(r4.get("colocados") == 1, "MCP: colocar el modelo creado")
+        cm2 = await m.llamar("crear_modelo", nombre="Columna", detalle="alto", piezas=[
+            {"forma": "torno", "centro": [0, 1.5, 0], "tamano": [0.6, 3, 0.6], "perfil": [[1, 0], [0.7, 0.1], [0.6, 0.9], [1, 1]], "material": "marmol"},
+            {"forma": "caja", "centro": [0.5, 0.1, 0.5], "tamano": [0.2, 0.2, 0.2], "color": "#ff0000", "espejo": "xz"}, {"forma": "esfera", "nombre": "Bola", "centro": [0, 5, 0], "tamano": [0.3, 0.3, 0.3]}])
+        comprobar(cm2["resumen"]["piezas"] == 6 and any("Bola" in t for t in cm2["resumen"]["revision"]["pendiente"]) and cm2["resumen"]["triangulos"] <= 70000, "MCP: crear_modelo con torno, espejo y aviso de pieza suelta")
+        mal = await m.llamar("crear_modelo", nombre="x", piezas=[{"forma": "extrusion", "perfil": [[0, 0], [1, 0.6], [1, 0], [0, 0.3]]}])
+        comprobar("se cruza" in mal.get("_error", ""), "MCP: un perfil que se cruza da un error claro")
         # creador de assets: las piezas se guardan, el autor las cambia, otro solo las copia
         A, B = {"Authorization": "Bearer " + ta["token"]}, {"Authorization": "Bearer " + tb["token"]}
         st, pz = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % cm["asset"]["id"], cab=A)

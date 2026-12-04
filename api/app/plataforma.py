@@ -22,6 +22,12 @@ COLS_VERSION = ["terreno", "grupos", "zonas", "guias", "calcos", "etiquetas", "r
 MAX_EXPORTAR_ARCHIVOS = 25 * 1024 * 1024
 
 
+INSTRUCCIONES_ESPACIO = """Medidas: no calcules a ojo. medir_objetos, medir_distancias, altura_terreno, buscar_espacio_libre y alinear_objetos dan el dato exacto. Al
+colocar o mover, el resultado trae «revision»: si hay algo pendiente, corrígelo (suele venir un sitio_libre). Al terminar, el servidor revisa
+solo lo que creaste y apoya lo que quedó flotando o hundido; para lo que va en el aire a propósito pasa en_alto=true. No muevas objetos que
+no creaste sin decirlo."""
+
+
 def ahora_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -183,7 +189,11 @@ async def tipos_validos(pid) -> dict:
 async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
     if not objetos_ or len(objetos_) > 500:
         raise error("Entre 1 y 500 objetos por llamada.")
+    from . import espacio
     modelos = await tipos_validos(pid)
+    m = await espacio.cargar(pid, mapa)
+    async with db.pool.acquire() as con:
+        assets = await leer_col(con, pid, "assets")
     docs, ids, errores = [], [], []
     for j, o in enumerate(objetos_):
         tipo = str(o.get("tipo", ""))
@@ -196,8 +206,12 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
         except (KeyError, TypeError, ValueError):
             errores.append("#%d: faltan x o z" % j)
             continue
-        datos = dict(it["datos"]) if it else {"sx": 1, "sy": 1, "sz": 1}
-        datos.update({"x": x, "y": float(o.get("y") or 0), "z": z, "giroY": float(o.get("giro") or 0)})
+        datos = dict(it["datos"]) if it else {}
+        if not it:      # modelo importado: su tamaño de verdad, como lo coloca el editor
+            a = assets.get(tipo[len("modelo:"):]) or {}
+            d0, k0 = a.get("d0") or [1, 1, 1], a.get("escala") or 1
+            datos = {"sx": d0[0] * k0, "sy": d0[1] * k0, "sz": d0[2] * k0, "color": "#ffffff"}
+        datos.update({"x": x, "y": float(o["y"]) if isinstance(o.get("y"), (int, float)) else m.altura(x, z), "z": z, "giroY": float(o.get("giro") or 0)})
         f = o.get("escala")
         if isinstance(f, (int, float)) and f > 0 and f != 1:
             for k in ("sx", "sy", "sz"):
@@ -206,7 +220,7 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
         if isinstance(o.get("datos"), dict):
             datos.update({k: v for k, v in o["datos"].items() if k not in ("x", "z")})
         id_ = nuevo_id(mapa) + str(j)
-        props = {"nombre": str(o["nombre"])[:80]} if o.get("nombre") else None
+        props = dict({"ia": True}, **({"nombre": str(o["nombre"])[:80]} if o.get("nombre") else {}), **({"libre": True} if o.get("en_alto") is True else {}))
         docs.append((id_, doc_nuevo(mapa, id_, it["tipo"] if it else tipo, datos, usuario["nombre"], props)))
         ids.append(id_)
     if docs:
@@ -235,7 +249,7 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
         if t.get("color"):
             datos["color"] = str(t["color"])[:9]
         id_ = nuevo_id(mapa) + "m" + str(j)
-        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"])))
+        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"], {"ia": True})))
         ids.append(id_)
     if docs:
         await escribir(pid, {"cambios": docs}, usuario["id"])
@@ -276,7 +290,9 @@ async def editar(pid, cambios_: list[dict], usuario) -> dict:
             dd.update(c["datos"])
         nuevo = dict(d, datos=limpiar_datos(dd, d.get("tipo", "")), actualizado=ahora_iso())
         if c.get("nombre"):
-            nuevo["props"] = dict(d.get("props") or {}, nombre=str(c["nombre"])[:80])
+            nuevo["props"] = dict(nuevo.get("props") or {}, nombre=str(c["nombre"])[:80])
+        if isinstance(c.get("en_alto"), bool):
+            nuevo["props"] = dict(nuevo.get("props") or {}, libre=c["en_alto"])
         escritos.append((doc_id, nuevo))
     if escritos:
         await escribir(pid, {"cambios": escritos}, usuario["id"])

@@ -1,18 +1,19 @@
 /* Extrae el catálogo del editor (window.OO.ITEMS y CATEGORIAS) a editor/js/catalogo_items.json para el servidor (herramientas MCP:
    buscar en el catálogo y validar lo que se coloca). Ejecuta los scripts del catálogo ya compilados en un contexto aislado con
-   THREE y el DOM de mentira: solo hacen falta los datos, no la geometría.
+   el DOM de mentira.
    Uso: node scripts/catalogo.mjs (lo llama scripts/build.mjs después de compilar el editor). */
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as TRES from 'three';   // el de verdad: los objetos paramétricos miden su caja con él
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const hueco = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : hueco), apply: () => hueco, construct: () => hueco });
 const ctx = { console: { log() {}, warn() {}, error() {}, info() {} }, Math, JSON, Object, Array, Map, Set, WeakMap, String, Number, Boolean, Date, RegExp, Error, Symbol, Promise, Proxy,
   parseFloat, parseInt, isFinite, isNaN, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0,
   Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int16Array, Int32Array };
-Object.assign(ctx, { window: ctx, self: ctx, THREE: hueco, document: hueco, navigator: {}, location: { search: '', href: '', origin: '' }, localStorage: { getItem: () => null, setItem() {} }, fetch: () => new Promise(() => {}) });
+Object.assign(ctx, { window: ctx, self: ctx, THREE: TRES, document: hueco, navigator: {}, location: { search: '', href: '', origin: '' }, localStorage: { getItem: () => null, setItem() {} }, fetch: () => new Promise(() => {}) });
 vm.createContext(ctx);
 const ARCHIVOS = ['catalogo/catalogo.js', 'catalogo/catalogo_extra.js', 'catalogo/presets_muro.js', 'catalogo/prefabs_proc.js', 'catalogo/kits_edificios.js', 'catalogo/vegetacion.js'];
 const fallos = [];

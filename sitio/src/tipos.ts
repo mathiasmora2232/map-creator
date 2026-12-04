@@ -176,7 +176,8 @@ export interface AssetBiblioteca {
 }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
-export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma';
+export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft';
+export type Detalle = 'basico' | 'medio' | 'alto';
 export type V3 = [number, number, number];
 export interface Pieza {
   forma: FormaPieza;
@@ -190,6 +191,15 @@ export interface Pieza {
   brillo?: boolean;
   arriba?: number;
   nombre?: string;
+  detalle?: Detalle;
+  bisel?: number;        // m
+  irregular?: number;
+  semilla?: number;
+  perfil?: number[][];   // torno [radio, y] · extrusion [x, y]
+  camino?: number[][];   // tubo [x, y, z]
+  radio?: number;        // tubo, m
+  secciones?: number[][]; // loft [z, ancho, y0, y1, estrecho, redondo]
+  recto?: boolean;
 }
 
 /* Tokens de acceso personales (api/app/rutas/tokens.py) */
@@ -205,7 +215,7 @@ export interface TokenApi {
 /** Conversación con la IA (GET /api/asistente/sesiones). */
 export interface SesionIA {
   id: string;
-  origen: 'panel' | 'editor';
+  origen: 'panel' | 'editor' | 'creador';
   titulo: string;
   n_mensajes: number;
   archivada: boolean;
@@ -215,4 +225,5 @@ export interface SesionIA {
   mapa: string | null;
   asset: { id: string; nombre: string } | null;
   mensajes?: any[];
+  revisiones?: Record<string, string>;
 }

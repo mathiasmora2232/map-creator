@@ -9,7 +9,7 @@ import type { AssetBiblioteca, SesionIA } from '../../tipos';
 import { cargarProyectos, principal, proyectos } from '../estado';
 import { cabecera } from '../piezas';
 
-interface Vuelta { content: any[]; stop_reason: string; resultados: any[]; n: number; titulo: string }
+interface Vuelta { content: any[]; stop_reason: string; resultados: any[]; n: number; titulo: string; revision?: string }
 interface Filtro { proyecto?: string; mapa?: string; asset?: string }
 
 const RUTA = '/api/asistente/sesiones', MAX_VUELTAS = 25, CONTEXTO = '<contexto>';
@@ -43,7 +43,8 @@ const ETIQUETAS: Record<string, string> = {
   editar_objetos: 'Moviendo objetos', borrar_objetos: 'Borrando objetos', generar_terreno: 'Pidiendo el terreno', guardar_version: 'Guardando una versión',
   listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca',
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
-  publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa',
+  publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
+  altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa',
 };
 function etiqueta(b: any): string {
   const e = b.input || {}, n = Array.isArray(e.objetos) ? e.objetos.length : Array.isArray(e.paredes) ? e.paredes.length : Array.isArray(e.ids) ? e.ids.length : 0;
@@ -93,7 +94,9 @@ function pintar(): void {
   }
   const resultados = new Map<string, any>();
   for (const m of historial) if (m.role === 'user' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') resultados.set(b.tool_use_id, b);
-  for (const m of historial) {
+  const rev = (i: number): void => { const t = sesion?.revisiones?.[String(i)]; if (t) pintarRevision(t); };
+  for (const [i, m] of historial.entries()) {
+    rev(i);
     if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith(CONTEXTO))) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
@@ -104,7 +107,9 @@ function pintar(): void {
       }
     }
   }
+  rev(historial.length);
 }
+function pintarRevision(t: string): void { añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); }
 
 async function vuelta(mensaje?: string): Promise<Vuelta> {
   const r = await fetch('/api/asistente', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sesion: sesion!.id, desde: historial.length, mensaje }) });
@@ -143,11 +148,12 @@ async function enviar(texto: string): Promise<void> {
         else if (b.type === 'tool_use') {
           const res = (r.resultados || []).find(x => x.tool_use_id === b.id), el = añadir('m-her ' + (res && res.is_error ? 'err' : 'ok'), esc(etiqueta(b)));
           if (el && res && res.is_error) el.title = String(res.content || '');
-          if (res && !res.is_error && !/^(listar|ver|buscar|quien)/.test(b.name)) cambios = true;
+          if (res && !res.is_error && !/^(listar|ver|buscar|quien|medir|altura)/.test(b.name)) cambios = true;
           if (b.name === 'crear_modelo' && res && !res.is_error) tarjetaModelo(String(res.content || ''));
         }
       }
       if ((r.resultados || []).length) historial.push({ role: 'user', content: r.resultados });
+      if (r.revision) { sesion.revisiones = { ...sesion.revisiones, [String(r.n)]: r.revision }; pintarRevision(r.revision); }
       if (historial.length !== r.n) await releer();
       if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
       if (r.stop_reason === 'max_tokens') { añadir('m-err', 'La respuesta se cortó por larga. Pídele que siga.'); break; }
@@ -189,7 +195,7 @@ export async function refrescarLista(mas = false): Promise<void> {
     lista = mas ? lista.concat(r.sesiones) : r.sesiones; hayMas = r.hay_mas;
   } catch (e: any) { if (t === turnoLista) z.innerHTML = `<p class="ayuda">${esc(e.message)}</p>`; return; }
   z.innerHTML = lista.map(s => `<button type="button" data-chat="abrir" data-sid="${esc(s.id)}"${sesion && s.id === sesion.id ? ' class="on" aria-current="true"' : ''}>
-      <b>${esc(s.titulo)}</b><small>${esc([deQue(s), s.origen === 'editor' ? 'en el editor' : '', fechaRel(s.actualizado)].filter(Boolean).join(' · '))}</small></button>`).join('')
+      <b>${esc(s.titulo)}</b><small>${esc([deQue(s), s.origen === 'editor' ? 'en el editor' : s.origen === 'creador' ? 'en el creador' : '', fechaRel(s.actualizado)].filter(Boolean).join(' · '))}</small></button>`).join('')
     + (hayMas ? '<button type="button" class="chat-mas" data-chat="mas">Ver más</button>' : '')
     || `<p class="ayuda">${buscar ? 'Nada coincide.' : verArchivadas ? 'No hay archivadas.' : 'Todavía no hay conversaciones aquí.'}</p>`;
 }
@@ -259,8 +265,8 @@ async function accionChat(a: string, el: HTMLElement): Promise<void> {
   }
 }
 
-/* Las del editor usan sus herramientas: aquí se leen y se siguen allí. */
-const soloLeer = (): boolean => !!sesion && sesion.origen === 'editor';
+/* Las del editor y las del creador usan sus herramientas: aquí se leen y se siguen allí. */
+const soloLeer = (): boolean => !!sesion && sesion.origen !== 'panel';
 function estadoForm(): void {
   const b = $('#chatEnviar') as HTMLButtonElement | null;
   const l = $('#chatForm'); if (l) l.hidden = soloLeer();
@@ -296,7 +302,9 @@ export async function vistaAsistente(): Promise<void> {
     catch (e: any) { if (t !== turnoVista) return; sesion = null; historial = []; aviso(e.message, 'err'); }
   }
   const z = $('#chatZona'); if (!z || t !== turnoVista) return;
-  const s = sesion, irEditor = s && soloLeer() && s.proyecto && s.proyecto.rol !== 'lector'
+  const s = sesion, delCreador = !!s && s.origen === 'creador';
+  const irEditor = s && delCreador ? `/creador?${s.asset ? 'id=' + encodeURIComponent(s.asset.id) + '&' : ''}chat=${encodeURIComponent(s.id)}`
+    : s && soloLeer() && s.proyecto && s.proyecto.rol !== 'lector'
     ? `/editor/?p=${encodeURIComponent(s.proyecto.id)}&m=${encodeURIComponent(s.proyecto.mapa)}&chat=${encodeURIComponent(s.id)}` : '';
   z.innerHTML = `<div class="chat-marco">
     <aside class="chat-lado" aria-label="Conversaciones">
@@ -307,7 +315,7 @@ export async function vistaAsistente(): Promise<void> {
     </aside>
     <div class="chat"><div class="chat-cab" id="chatCab"></div>
       ${activo ? `<div class="chat-msjs" id="chatMsjs" aria-live="polite"></div>
-      ${s && soloLeer() ? `<p class="chat-editor">Esta conversación es del editor. ${irEditor ? `<a class="btn prim peq" href="${irEditor}">Seguirla en el editor</a>` : 'Ya no puedes editar su mapa, así que solo se puede leer.'}</p>` : ''}
+      ${s && soloLeer() ? `<p class="chat-editor">Esta conversación es del ${delCreador ? 'creador de assets' : 'editor'}. ${irEditor ? `<a class="btn prim peq" href="${irEditor}">Seguirla allí</a>` : 'Ya no puedes editar su mapa, así que solo se puede leer.'}</p>` : ''}
       <form id="chatForm" class="chat-form"><textarea id="chatTexto" rows="2" placeholder="Por ejemplo: «crea un parque con un lago y diseña una banca de madera para ponerla alrededor»" aria-label="Mensaje para el asistente"></textarea>
         <button class="btn prim" id="chatEnviar" type="submit">Enviar</button></form>
       <p class="ayuda chat-pie">Usa Claude (Anthropic). Cada mensaje puede hacer varias llamadas; hay un límite por hora. Las conversaciones se guardan en tu cuenta y solo las ves tú.</p>`

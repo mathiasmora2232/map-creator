@@ -172,6 +172,42 @@ comprobar(turno(ana, se, r["n"], "x")[0] == 409 and turno(ana, s1, 4, "x", ruta=
 comprobar(turno(beto, se, 0, "x", ruta=E)[0] == 404, "editor: un ajeno no entra")
 comprobar(turno(ana, se, r["n"], [{"type": "tool_result", "tool_use_id": "inventado", "content": "x"}], ruta=E)[0] == 409, "resultados inventados: 409")
 
+# ── creador de assets ──
+sc = nueva(ana, origen="creador")
+st, r = turno(ana, sc, 0, "modelo de buzón", ruta="/api/asistente/creador")
+comprobar(st == 200 and r["content"][0]["name"] == "definir_modelo" and r["n"] == 2 and not r["resultados"], "creador: pide cambiar el modelo y lo ejecuta la página")
+st, v = ana.j("POST", "/api/biblioteca/modelos/validar", {"piezas": r["content"][0]["input"]["piezas"]})
+comprobar(st == 200 and v["piezas"][0]["color"] == "#c0392b", "creador: el servidor valida las piezas")
+comprobar(ana.j("POST", "/api/biblioteca/modelos/validar", {"piezas": [{"forma": "toro"}]})[0] == 400, "creador: piezas no válidas dan 400")
+st, r = turno(ana, sc, 2, [{"type": "tool_result", "tool_use_id": r["content"][0]["id"], "content": "{}"}], ruta="/api/asistente/creador")
+comprobar(st == 200 and r["n"] == 4, "creador: sigue con el resultado")
+comprobar(turno(ana, sc, 4, "x")[0] == 409 and turno(beto, sc, 4, "x", ruta="/api/asistente/creador")[0] == 404, "creador: ni desde el panel ni otro usuario")
+st, r = ana.j("PATCH", SES + "/" + sc, {"asset": aid})
+comprobar(st == 200 and r["asset"]["id"] == aid and listar(ana, "?origen=creador&asset=" + aid) == [sc], "creador: al guardar el modelo, la conversación queda unida a él")
+
+# ── revisor automático (sin llamar más veces a Claude) ──
+st, pr = ana.j("POST", "/api/proyectos", {"nombre": "Para revisar", "plantilla": "vacio", "ancho": 60, "largo": 40})
+sr = nueva(ana)
+st, r = turno(ana, sr, 0, "coloca %s cosas" % pr["id"])
+st, r = turno(ana, sr, r["n"])
+comprobar(st == 200 and r["stop_reason"] == "end_turn" and "Corregido: «Silla volante» flota" in r["revision"] and "Queda por mirar" in r["revision"] and "se meten" in r["revision"],
+          "revisor: al terminar apoya la silla y avisa de los coches (%s)" % r.get("revision"))
+st, guardada = ana.j("GET", SES + "/" + sr)
+comprobar(guardada["revisiones"].get(str(r["n"])) == r["revision"] and len(guardada["mensajes"]) == r["n"], "revisor: queda guardado con la conversación, sin tocar el historial")
+st, r2 = turno(ana, sr, r["n"], "gracias")
+comprobar(st == 200 and not r2["revision"] and "revisor automático" in json.dumps(falso()["messages"][-1], ensure_ascii=False), "revisor: Claude se entera en el mensaje siguiente; y sin cosas nuevas no revisa")
+E = "/api/proyectos/%s/espacio" % pr["id"]
+doc = {"tipo": "objeto:silla", "datos": {"x": -5, "y": 1, "z": 0, "giroY": 0, "origen": "base", "sx": .66, "sy": .98, "sz": .67}, "props": {}}
+st, r = ana.j("POST", E, {"op": "revisar", "datos": {"ids": ["zz"], "propios": True}, "docs": {"zz": doc}})
+comprobar(st == 200 and r["cambios"] == [{"id": "zz", "y": 0}], "editor: revisa lo que aún no se guardó y devuelve el cambio")
+st, r = ana.j("POST", E, {"op": "medir", "datos": {"objetos": ["zz"], "puntos": [[0, 0]]}, "docs": {"zz": doc}})
+comprobar(st == 200 and r["objetos"][0]["separacion_del_apoyo_m"] == 1 and r["puntos"][0]["altura_m"] == 0, "editor: medir")
+comprobar(ana.j("POST", E, {"op": "libre", "datos": {"ancho": "x"}})[0] == 400 and ana.j("POST", E, {"op": "borrar"})[0] == 400, "editor: datos u operación no válidos: 400")
+comprobar(beto.j("POST", E, {"op": "revisar"})[0] in (403, 404), "editor: otro usuario no puede")
+st, r = ana.j("POST", "/api/biblioteca/modelos/validar", {"nombre": "Caja", "estilo": "realista", "piezas": [{"forma": "caja", "centro": [0, .5, 0], "tamano": [1, 1, 1], "color": "#ff0000"}]})
+comprobar(st == 200 and r["piezas"][0]["bisel"] > 0 and "Todo bien" in r["resumen"], "creador: piezas con estilo y revisadas")
+
+
 # ── importar del navegador ──
 ms = [{"role": "user", "content": "hola vieja canción"}, {"role": "assistant", "content": [{"type": "text", "text": "[Abrir](http://localhost:8000/editor/?p=1)\u0000"}]}]
 st, i1 = ana.j("POST", SES + "/importar", {"origen": "panel", "mensajes": ms})
