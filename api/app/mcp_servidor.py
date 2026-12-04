@@ -274,6 +274,18 @@ async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
+@mcp.tool(description="Crea pisos, techos y escaleras de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
+                      "no lo imites con piezas. piso/techo: x, z (centro), ancho, fondo, o puntos [[x, z], …]; y (techo: altura de los aleros), grosor, color, nombre; "
+                      "techo.forma: plano, una_pendiente, dos_aguas, cuatro_aguas, galpon, industrial; inclinacion. escalera: x, z (pie), giro (grados, 0 = sube hacia +X, "
+                      "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), ancho, forma (recta, L, U, caracol), lado (izq, der), barandas (ninguna, izq, der, ambas), y.",
+          annotations=CREAR)
+async def construir(proyecto: str, pisos: list[dict[str, Any]] | None = None, techos: list[dict[str, Any]] | None = None,
+                    escaleras: list[dict[str, Any]] | None = None) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=True)
+    r = await _llamar(plataforma.construir, pid, p["mapa_inicial"], pisos or [], techos or [], escaleras or [], u)
+    return dict(r, revision=await _revision(pid, p, r["ids"]))
+
+
 @mcp.tool(description="Mueve, gira, escala, renombra o cambia datos de objetos añadidos. Cada cambio: id y lo que cambia "
                       "(x, y, z, giro, escala multiplicativa, nombre, en_alto, datos). Devuelve revision con lo que quedó mal.", annotations=CAMBIAR)
 async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:

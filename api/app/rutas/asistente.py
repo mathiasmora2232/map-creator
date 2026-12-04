@@ -51,6 +51,9 @@ pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usua
 
 N = {"type": "number"}
 PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
+_LOSA = {"type": "object", "properties": {
+    "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
+    "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
 HERRAMIENTAS = [
     {"name": "estado_mapa", "description": "Resumen del mapa abierto: nombre, límites del suelo base, cuántos objetos hay por tipo, el terreno (área, agua, zonas) y la selección.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
@@ -80,6 +83,16 @@ HERRAMIENTAS = [
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
+    {"name": "construir", "description": "Crea paredes, pisos, techos y escaleras con el mismo sistema que la construcción a mano: cada pieza se edita por separado y donde una escalera llega a un piso o techo se abre solo el hueco. No los imites con cajas.",
+     "input_schema": {"type": "object", "properties": {
+         "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"}}, "required": ["x1", "z1", "x2", "z2"]}},
+         "pisos": {"type": "array", "items": _LOSA},
+         "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
+         "escaleras": {"type": "array", "items": {"type": "object", "properties": {
+             "x": {**N, "description": "pie"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
+             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA)}, "lado": {"type": "string", "enum": ["izq", "der"]},
+             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"]}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
+         "additionalProperties": False}},
     {"name": "pintar_vegetacion", "description": "Pinta vegetación en un círculo (un objeto «vegetación» con todas las plantas).",
      "input_schema": {"type": "object", "properties": {"x": N, "z": N, "radio": N,
          "tipo": {"type": "string", "enum": ["arbol", "arbusto", "palmera", "mezcla"]}, "densidad": {**N, "description": "plantas por 100 m²"}},
@@ -298,7 +311,7 @@ async def _revisar_encargo(usuario, mensajes: list) -> str:
                 usos[b["id"]] = (b.get("name"), b.get("input") or {})
             elif b.get("type") == "tool_result" and not b.get("is_error"):
                 nombre, ent = usos.get(b["tool_use_id"], ("", {}))
-                if nombre in ("colocar_objetos", "crear_paredes"):
+                if nombre in ("colocar_objetos", "crear_paredes", "construir"):
                     creados.setdefault(str(ent.get("proyecto")), []).extend(espacio.ids_de(b.get("content") or ""))
     frases = []
     for proy, ids in list(creados.items())[:5]:

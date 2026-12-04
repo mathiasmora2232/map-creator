@@ -52,6 +52,14 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `sitio/src/creador/mallas.ts`. Pruebas sin servidor: `prueba_espacio.py` y `prueba_mallas.py`. Cada regla nueva del revisor lleva un caso malo
   y uno bueno (que no avise de más).
 
+## Construcción (editor)
+
+- Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
+  recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
+- El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
+  repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
+- Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
+
 ## Producción
 
 - Stack `map-creator` en el VPS, publicado en https://map-creator.stellarcodestudio.com (Cloudflare Tunnel).

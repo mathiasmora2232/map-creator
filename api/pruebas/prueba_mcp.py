@@ -129,6 +129,11 @@ async def main():
         comprobar(d["objetos"][0]["separacion_del_apoyo_m"] == 1.5 and d["objetos"][1]["tamano_propio_m"][1] > 3, "MCP: medir_objetos (y el semáforo mide 3 m, no 1 cm)")
         d = await m.llamar("altura_terreno", proyecto=p2, puntos=[[0, 0], [500, 0]])
         comprobar(d["puntos"][0]["altura_m"] == 0 and d["puntos"][1]["fuera_del_mapa"], "MCP: altura_terreno")
+        r = await m.llamar("construir", proyecto=p2, pisos=[{"x": 20, "z": 10, "ancho": 6, "fondo": 6}, {"x": 20, "z": 10, "ancho": 6, "fondo": 6, "y": 2.8, "grosor": 0.2}], techos=[{"x": 20, "z": 10, "ancho": 6, "fondo": 6, "y": 5.4, "forma": "dos_aguas"}], escaleras=[{"x": 18, "z": 10, "alto": 2.8}])
+        o = [q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r["ids"]]
+        comprobar(r["creados"] == 4 and sorted(q["tipo"] for q in o) == ["escalera", "habitacion", "habitacion", "techo"] and not r["revision"].get("pendiente"), "MCP: construir pisos, techo y escalera, cada uno por separado (%s)" % r.get("revision"))
+        mal = await m.llamar("construir", proyecto=p2, pisos=[{"x": 1}])
+        comprobar("faltan medidas" in mal.get("_error", ""), "MCP: construir sin medidas da un error claro")
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")

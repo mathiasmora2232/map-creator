@@ -6,7 +6,8 @@
    ni de una forma: cada escalón va donde lo pongas (curvas, caracoles a mano, giros en cualquier ángulo).
    Herramienta Construir → «Escalón por escalón»: clic en el punto de partida; cada clic añade escalones hacia el ratón (cerca: uno;
    lejos: todos los que quepan hasta el punto), girando hacia él (imán cada 15°, con Mayús libre). Ctrl+clic: descanso plano. Retroceso quita el
-   último. Enter o doble clic termina; Esc descarta. Inspector: altura y fondo de los escalones, «Seguir añadiendo», quitar el último.
+   último. Enter, Esc, doble clic, clic derecho o el botón
+   Terminar acaban y guardan lo hecho (cambiar de herramienta también). Inspector: altura y fondo de los escalones, «Seguir añadiendo», quitar el último.
    Usa los estilos de peldaño y de baranda de escaleras.js y abre solo los huecos de pisos y techos. */
 (function () {
   'use strict';
@@ -103,11 +104,20 @@
     const ult = cand ? cand[cand.length - 1] : lista[lista.length - 1], q = ult.p;
     A.etqVivas = [{ p: new V3(q.x, q.y + 0.6, q.z), t: (lista.length + (cand ? cand.length : 0)) + ' escalones · sube ' + A.fmt(d.alto) + ' m' + (cand && !ult.sube ? ' · descanso' : cand && cand.length > 1 ? ' · +' + cand.length + ' en este clic' : '') }];
   }
-  function terminar() {
-    const d = datosDe(lista), id = editId; pie = null; lista = []; editId = null; A.limpiarPrevia(); A.etqVivas = []; A.ocultarInferencia();
-    if (!d) { A.pista('Pon al menos un escalón: clic en el punto de partida y clic para cada escalón.'); return; }
-    if (id && E.nuevos().get(id)) { ES.cambiar(id, { pasos: d.pasos, paso: d.paso }, 'Añadir escalones'); A.seleccionar(['n' + id], { sinTab: true }); return; }
-    const nid = ES.crear(d, 'Crear escalera escalón por escalón'); if (nid) A.seleccionar(['n' + nid], { sinTab: true });
+  function limpiar() { pie = null; lista = []; editId = null; ultimoClic = 0; A.limpiarPrevia(); A.etqVivas = []; A.ocultarInferencia(); OOEnCurso.ocultar(); }
+  function descartar() { limpiar(); A.ponerHerramienta('sel'); A.pista('Escalera descartada.'); }
+  function quitar() { if (lista.length) lista.pop(); else { limpiar(); return; } previa(ultimoE); avisoCurso(); }
+  function avisoCurso() {
+    if (!pie) { OOEnCurso.ocultar(); return; }
+    OOEnCurso.poner(lista.length ? 'Escalera: ' + lista.length + (lista.length > 1 ? ' escalones' : ' escalón') + '. Clic para añadir más.' : 'Escalera: haz clic hacia donde sube.', { terminar: lista.length ? terminar : null, quitar, descartar });
+  }
+  function terminar(sinSalir?) {
+    const d = datosDe(lista), id = editId; limpiar();
+    if (sinSalir !== true) A.ponerHerramienta('sel');
+    if (!d) { A.pista('La escalera no tenía escalones: no se creó nada.'); return; }
+    if (id && E.nuevos().get(id)) { ES.cambiar(id, { pasos: d.pasos, paso: d.paso }, 'Añadir escalones'); if (sinSalir !== true) A.seleccionar(['n' + id], { sinTab: true }); return; }
+    const nid = ES.crear(d, 'Crear escalera escalón por escalón'); if (nid && sinSalir !== true) A.seleccionar(['n' + nid], { sinTab: true });
+    A.pista('Escalera terminada.');
   }
   function continuar(id?) {
     const o = E.nuevos().get(id); if (!o || !maneja(o.datos)) return;
@@ -116,22 +126,23 @@
     A.ponerHerramienta('escalera_pasos'); /* puede limpiar el estado: se fija después */
     editId = id; pie = new V3(px, y0, pz);
     lista = P.es.map((e?) => ({ p: new V3(px + e.x * cg + e.z * sg, y0 + e.y, pz - e.x * sg + e.z * cg), r: g + e.r * DEG, sube: e.sube, fondo: e.fondo, y: y0 + e.y }));
-    A.pista('Sigue añadiendo escalones desde el último. Enter o doble clic para terminar.');
+    A.pista('Sigue añadiendo escalones desde el último. Enter, Esc, doble clic o clic derecho para terminar.'); avisoCurso();
   }
   const num = (k?, l?, v?, st?) => `<label class="campo"><span>${l}</span><input type="number" step="${st || 0.01}" data-epp="${k}" value="${r3(+v || 0)}"></label>`;
   E.agregarHerramientaPropia('escalera_pasos', {
     n: 'Escalón por escalón', ic: 'escalera_pasos',
-    pista: 'Clic en el punto de partida. Clic cerca = un escalón más; clic lejos = todos los escalones hasta ese punto. Cada uno sube un peldaño hacia donde apuntes (giro imantado cada 15°, Mayús: libre). Ctrl+clic: descanso plano. Retroceso quita el último escalón. Enter o doble clic termina; Esc descarta.',
-    opciones: () => { pie = null; lista = []; },
+    pista: 'Clic en el punto de partida. Clic cerca = un escalón más; clic lejos = todos los escalones hasta ese punto. Cada uno sube un peldaño hacia donde apuntes (giro imantado cada 15°, Mayús: libre). Ctrl+clic: descanso plano. Retroceso quita el último. Para terminar: Enter, Esc, doble clic, clic derecho o el botón Terminar.',
+    opciones: () => { if (pie) terminar(true); },
+    terminar: (doble?) => { if (!pie) return false; if (!doble || lista.length > ultimoClic) terminar(); return true; /* doble clic al empezar: solo pone el pie */ },
     move: (e?) => { ultimoE = e; if (pie) previa(e); else A.inferir(e, null); },
     up: (e?, mov?) => {
       if (mov > 6) return; const inf = A.inferir(e, lista.length ? lista[lista.length - 1].p : pie); if (!inf) return;
-      const ahora = Date.now(), dobl = ahora - tClic < 350 && Math.hypot(e.clientX - xyClic[0], e.clientY - xyClic[1]) < 6; tClic = ahora; xyClic = [e.clientX, e.clientY];
-      if (!pie) { pie = inf.p.clone(); A.punto3D(pie); return; }
-      if (dobl && lista.length) { lista = lista.slice(0, Math.max(0, lista.length - (ultimoClic || 1))); terminar(); return; }
-      const nuevos = siguientes(inf.p, e.ctrlKey, e.shiftKey); ultimoClic = nuevos.length; lista.push(...nuevos); previa(e);
+      const ahora = Date.now(), dobl = ahora - tClic < 400 && Math.hypot(e.clientX - xyClic[0], e.clientY - xyClic[1]) < 10; tClic = ahora; xyClic = [e.clientX, e.clientY];
+      if (!pie) { pie = inf.p.clone(); A.punto3D(pie); avisoCurso(); return; }
+      if (dobl && lista.length) { terminar(); return; } /* el primer clic del doble ya puso sus escalones */
+      const nuevos = siguientes(inf.p, e.ctrlKey, e.shiftKey); ultimoClic = nuevos.length; lista.push(...nuevos); previa(e); avisoCurso();
     },
-    fin: () => { pie = null; lista = []; editId = null; A.limpiarPrevia(); A.etqVivas = []; },
+    fin: () => { if (pie && lista.length) terminar(true); else limpiar(); }, /* cambiar de herramienta no pierde lo hecho */
     panel: () => {
       const PE = ES.params;
       return `<div class="campos">${num('c', 'Altura de cada escalón (m)', PP.c)}${num('h', 'Fondo de cada escalón (m)', PP.h)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.opc('ep', 'barandas', 'Barandas', PE.barandas, H.BAR)}${H.opc('ep', 'estiloBaranda', 'Tipo de baranda', PE.estiloBaranda || 'tubo', H.ESTILOS_BARANDA)}</div>
@@ -142,7 +153,7 @@
   document.addEventListener('keydown', (e?) => {
     if (A.herramienta !== 'escalera_pasos' || !pie || /input|textarea|select/i.test((e.target && e.target.tagName) || '')) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); terminar(); }
-    else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); if (lista.length) lista.pop(); else { pie = null; A.limpiarPrevia(); A.etqVivas = []; return; } previa(ultimoE); }
+    else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); quitar(); }
     else if (e.key === 'Control' || e.key === 'Shift') previa(ultimoE);
   }, true);
   document.addEventListener('change', (e?) => { const el = e.target; if (el && el.dataset && el.dataset.epp) { const v = parseFloat(el.value); if (isFinite(v) && v > 0) PP[el.dataset.epp] = v; } });

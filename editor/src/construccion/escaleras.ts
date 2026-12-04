@@ -165,23 +165,47 @@
     return [rect(0, s.sx, -W / 2, W / 2)];
   }
   const aLocalPiso = (H, [x, z]) => { const g = (+H.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g), dx = x - (+H.x || 0), dz = z - (+H.z || 0); return [r3(dx * c - dz * s), r3(dx * s + dz * c)]; };
-  function solapa(pol?, pts?) { /* algún vértice dentro del otro o centro dentro */ if (pol.some(([x, z]) => A.dentroPoligono(x, z, pts))) return true; if (pts.some(([x, z]) => A.dentroPoligono(x, z, pol))) return true; const cx = pol.reduce((s?, p?) => s + p[0], 0) / pol.length, cz = pol.reduce((s?, p?) => s + p[1], 0) / pol.length; return A.dentroPoligono(cx, cz, pts); }
+  function solapa(pol?, pts?) { if (window.OORecorte) return OORecorte.seTocan(pol, pts); /* algún vértice dentro del otro o centro dentro */ if (pol.some(([x, z]) => A.dentroPoligono(x, z, pts))) return true; if (pts.some(([x, z]) => A.dentroPoligono(x, z, pol))) return true; const cx = pol.reduce((s?, p?) => s + p[0], 0) / pol.length, cz = pol.reduce((s?, p?) => s + p[1], 0) / pol.length; return A.dentroPoligono(cx, cz, pts); }
 
   /* ---------- regla: abrir y cerrar los huecos de los pisos y techos que atraviesa (como en los Sims) ----------
      Una losa (piso de habitación, losa de planta o techo plano) se abre si la escalera llega a ella o la atraviesa: su altura está entre
      el pie + 0,5 m y lo alto de la escalera + 0,16 m, y su contorno se solapa con la huella. Funciona en los dos sentidos: al poner o mover la
      escalera y al construir o mover la losa después. `sinHueco` en la escalera lo desactiva. */
-  function losaPlana(H?) { const b = tb(H.tipo); if (b === 'habitacion') return true; if (b !== 'techo') return false; const f = H.datos.forma; return !f || f === 'plano'; }
+  function losaPlana(H?) { const b = tb(H.tipo); return b === 'habitacion' || (b === 'techo' && !['pergola', 'toldo'].includes(H.datos.forma)); }
+  const inclinado = (H?) => tb(H.tipo) === 'techo' && !!H.datos.forma && H.datos.forma !== 'plano';
   function alturaLosa(H?) { return tb(H.tipo) === 'habitacion' ? (window.OOAnclajes ? OOAnclajes.tope(H.tipo, H.datos) : +H.datos.y || 0) : +H.datos.y || 0; }
-  function cruza(dEsc?, H?) { const y0 = +dEsc.y || 0, top = y0 + (+dEsc.alto || 0), yl = alturaLosa(H); return yl > y0 + 0.5 && yl < top + 0.16; }
+  /* ¿la escalera llega a esta losa? En un techo inclinado se mira su altura justo encima de la huella, no la del alero. */
+  function cruza(dEsc?, H?, hs?) {
+    const y0 = +dEsc.y || 0, top = y0 + (+dEsc.alto || 0), dentroDe = (yl?) => yl > y0 + 0.5 && yl < top + 0.16;
+    if (!inclinado(H) || !window.OOTechos || !OOTechos.alturaEn) return dentroDe(alturaLosa(H));
+    for (const hh of hs || []) {
+      const c = [hh.reduce((s?, p?) => s + p[0], 0) / hh.length, hh.reduce((s?, p?) => s + p[1], 0) / hh.length];
+      for (const p of hh.concat([c])) { const [x, z] = aLocalPiso(H.datos, p), y = OOTechos.alturaEn(H.datos, x, z); if (y !== null && dentroDe((+H.datos.y || 0) + y)) return true; }
+    }
+    return false;
+  }
   function huecosPara(H?, ctx?, excluir?) {
     const aa = {}, pts = A.puntosMundoHab({ datos: H.datos });
     for (const [, S] of ctx.todos()) {
-      if (!ctx.esAgr(S) || tb(S.tipo) !== 'escalera' || S.datos.sinHueco || S.id_objeto === excluir || !cruza(S.datos, H)) continue;
-      const hs = huellas(S.tipo, S.datos); if (!hs.some((hh?) => solapa(hh, pts))) continue;
+      if (!ctx.esAgr(S) || tb(S.tipo) !== 'escalera' || S.datos.sinHueco || S.id_objeto === excluir) continue;
+      const hs = huellas(S.tipo, S.datos); if (!cruza(S.datos, H, hs) || !hs.some((hh?) => solapa(hh, pts))) continue;
       hs.forEach((hh?, k?) => { aa[k ? S.id_objeto + '#' + k : S.id_objeto] = hh.map((p?) => aLocalPiso(H.datos, p)); });
     }
     return aa;
+  }
+  /* repaso de todo lo que hay en el mapa (editor.ts lo llama al armarlo): así valen también las losas y escaleras que no pasaron por
+     aquí (asistente y MCP en el servidor, otra persona, mapas viejos). Cambia o.datos y devuelve los objetos tocados. */
+  function abrirHuecos(objs?) {
+    const todos = [...objs.values()], esc = todos.filter((o?) => tb(o.tipo) === 'escalera'), tocados = [];
+    const ctx = { esAgr: () => true, todos: () => esc.map((o?) => [o.docId, { tipo: o.tipo, datos: o.datos, id_objeto: o.id }]) };
+    for (const o of todos) {
+      if (!losaPlana(o) || (!esc.length && !o.datos.agujeros_auto)) continue;
+      let aa; try { aa = huecosPara(o, ctx); } catch (err) { console.warn('huecos de escalera', err); continue; }
+      const n = Object.keys(aa).length; if (JSON.stringify(n ? aa : null) === JSON.stringify(o.datos.agujeros_auto || null)) continue;
+      const limpio = o._datos === o.datos, d = Object.assign({}, o.datos); if (n) d.agujeros_auto = aa; else delete d.agujeros_auto;
+      o.datos = d; if (limpio) o._datos = d; tocados.push(o);
+    }
+    return tocados;
   }
   function ajustarAgujeros(id?, d?, ctx?, borrar?) {
     const oid = d.id_objeto, b = tb(d.tipo); const hs = borrar ? [] : huellas(d.tipo, d.datos);
@@ -189,7 +213,7 @@
       if (!ctx.esAgr(H) || !losaPlana(H) || H.id_objeto === oid) continue;
       const tieneYa = H.datos.agujeros_auto && Object.keys(H.datos.agujeros_auto).some((k?) => k === oid || k.startsWith(oid + '#'));
       const pts = A.puntosMundoHab({ datos: H.datos });
-      const toca = !borrar && b === 'escalera' && !d.datos.sinHueco && cruza(d.datos, H) && hs.some((hh?) => solapa(hh, pts));
+      const toca = !borrar && b === 'escalera' && !d.datos.sinHueco && cruza(d.datos, H, hs) && hs.some((hh?) => solapa(hh, pts));
       if (!toca && !tieneYa) continue;
       const nd = clon(H.datos); const aa = Object.assign({}, nd.agujeros_auto || {}); for (const k of Object.keys(aa)) if (k === oid || k.startsWith(oid + '#')) delete aa[k];
       if (toca) hs.forEach((hh?, k?) => { aa[k ? oid + '#' + k : oid] = hh.map((p?) => aLocalPiso(H.datos, p)); });
@@ -205,8 +229,7 @@
       const pie = fijo ? (b === 'rampa' ? (() => { const r = normalizarRampa(clon(prev.datos)), g = (+r.giroY || 0) * DEG; return [(+r.x || 0) - Math.cos(g) * r.sx / 2, (+r.z || 0) + Math.sin(g) * r.sx / 2]; })() : pieDe(normalizar(clon(prev.datos)))) : null;
       if (b === 'escalera') { normalizar(d.datos); if (pie) conPie(d.datos, pie); }
       else { normalizarRampa(d.datos); if (pie) { const g = (+d.datos.giroY || 0) * DEG; d.datos.x = r3(pie[0] + Math.cos(g) * d.datos.sx / 2); d.datos.z = r3(pie[1] - Math.sin(g) * d.datos.sx / 2); } }
-      const campos = ['x', 'y', 'z', 'giroY', 'alto', 'ancho', 'forma', 'giro', 'descanso', 'largoDescanso', 'huella', 'huellaFija', 'tramos', 'radio', 'hueco', 'sinHueco', 'pasos', 'paso'];
-      if (prev && prev.datos && campos.every((k?) => JSON.stringify(prev.datos[k]) === JSON.stringify(d.datos[k]))) return;
+      /* siempre se repasan: si una losa llegó sin hueco (de un mapa viejo, del servidor o de otra persona) también se arregla */
       if (b === 'escalera') ajustarAgujeros(id, d, ctx, false);
     });
     OOAnclajes.reglasBorrar.push((id?, prev?, ctx?) => { if (tb(prev.tipo) === 'escalera') ajustarAgujeros(id, prev, ctx, true); });
@@ -335,5 +358,5 @@
   }
   document.addEventListener('click', (e?) => { const b = e.target.closest && e.target.closest('[data-ei-a]'); if (!b) return; const o = selEsc(); if (o && b.dataset.eiA === 'ajustar') ajustarArriba(o.id); });
 
-  window.OOEscaleras = { _h: { tramo, caja, barra, perfil, mul, tras, rotY, baranda, tono, ESTILOS, ESTILOS_BARANDA, DISENOS, OPC_DISENOS, aplicarDiseno, BAR, num, opc, chk }, selEsc, partes, normalizar, normalizarRampa, huellas, desfase, conPie, pieDe, crear, crearRampa, conectar, cambiar, ajustarArriba, params: PE, paramsRampa: PR };
+  window.OOEscaleras = { abrirHuecos, _h: { tramo, caja, barra, perfil, mul, tras, rotY, baranda, tono, ESTILOS, ESTILOS_BARANDA, DISENOS, OPC_DISENOS, aplicarDiseno, BAR, num, opc, chk }, selEsc, partes, normalizar, normalizarRampa, huellas, desfase, conPie, pieDe, crear, crearRampa, conectar, cambiar, ajustarArriba, params: PE, paramsRampa: PR };
 })();

@@ -124,6 +124,39 @@
       return { alineados: lista.length, cambios: r.cambios.map((c: any) => ({ ...c, id: 'n' + c.id })), revision: await revisarIds(e.ids || []) };
     },
     async revisar_mapa(e) { return revisarIds(Array.isArray(e.ids) ? e.ids : null); },
+    /* mismos objetos y mismas reglas que a mano: pasa por A.guardar, que abre los huecos de las escaleras */
+    async construir(e) {
+      const lista: any[] = [], ids: string[] = [], errores: string[] = []; let k = 0;
+      const nuevo = (tipo: string, datos: any, nombre: string) => { const id = A.nuevoId() + 'c' + (k++); ids.push('n' + id); lista.push({ id, data: A.docNuevo(id, tipo, datos, { props: { ia: true, nombre } }) }); };
+      const cada = (l: any, que: string, f: (t: any) => void) => (Array.isArray(l) ? l : []).slice(0, 300).forEach((t: any, j: number) => { try { f(t || {}); } catch { errores.push(`${que} #${j}: faltan medidas o no son números`); } });
+      const n = (v: any, def?: number): number => { const r = num(v) ?? def; if (r == null) throw new Error('medida'); return r; };
+      const losa = (t: any) => {
+        let p: number[][];
+        if (Array.isArray(t.puntos)) { p = t.puntos.map((q: any) => [n(q[0]), n(q[1])]); if (p.length < 3) throw new Error('puntos'); }
+        else { const x = n(t.x), z = n(t.z), w = n(t.ancho) / 2, f = n(t.fondo) / 2; if (w <= 0 || f <= 0) throw new Error('tamaño'); p = [[x - w, z - f], [x + w, z - f], [x + w, z + f], [x - w, z + f]]; }
+        const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cz = p.reduce((s, q) => s + q[1], 0) / p.length, xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
+        return { x: A.r3(cx), z: A.r3(cz), giroY: 0, puntos: p.map((q) => [A.r3(q[0] - cx), A.r3(q[1] - cz)]), sx: A.r3(Math.max(...xs) - Math.min(...xs)), sz: A.r3(Math.max(...zs) - Math.min(...zs)) };
+      };
+      const col = (t: any, def: string) => String(t.color || def).slice(0, 9);
+      cada(e.paredes, 'pared', (t) => {
+        const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) return;
+        nuevo('muro', { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, 2.6), sz: n(t.grosor, 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: 'pintura', color: col(t, '#d8d4cc') }, t.nombre || 'Pared');
+      });
+      cada(e.pisos, 'piso', (t) => { const g = n(t.grosor, 0.03); nuevo('habitacion', { ...losa(t), y: n(t.y, 0), grosor: g, sy: g, alto: 2.6, color: col(t, '#cfc7b8') }, t.nombre || 'Piso'); });
+      cada(e.techos, 'techo', (t) => {
+        const g = n(t.grosor, 0.15), d: any = { ...losa(t), y: n(t.y, 2.6), grosor: g, sy: g, color: col(t, '#b9b4aa') };
+        if (t.forma && window.OOTechos && OOTechos.DEF[t.forma]) { d.forma = t.forma; if (num(t.inclinacion)) d.inclinacion = n(t.inclinacion); }
+        nuevo('techo', d, t.nombre || 'Techo');
+      });
+      cada(e.escaleras, 'escalera', (t) => {
+        const d: any = { ...OOEscaleras.params, forma: t.forma || 'recta', giro: t.lado === 'der' ? 'der' : 'izq', ancho: n(t.ancho, 1.1), alto: n(t.alto), y: n(t.y, 0), giroY: n(t.giro, 0), barandas: t.barandas || 'ninguna', color: col(t, '#b9b4aa') };
+        if (d.forma === 'caracol') d.radio = n(t.radio, d.ancho);
+        OOEscaleras.normalizar(d); OOEscaleras.conPie(d, [n(t.x), n(t.z)]); nuevo('escalera', d, t.nombre || 'Escalera');
+      });
+      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's') });
+      creados.push(...ids);
+      return { creados: ids.length, ids, errores, revision: await revisarIds(ids) };
+    },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');
       const x = num(e.x), z = num(e.z), radio = num(e.radio); if (x == null || z == null || !radio || radio <= 0) throw new Error('Faltan x, z o radio.');
@@ -162,7 +195,7 @@
     generar_terreno: (e) => 'Generando terreno (' + ((window.OOProcedural && OOProcedural.ESTILOS[e.estilo]) || { n: e.estilo }).n + ')',
     colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', pintar_vegetacion: () => 'Pintando vegetación',
     borrar_objetos: (e) => 'Borrando ' + ((e.ids || []).length) + ' objetos', guardar_version: (e) => 'Guardando la versión «' + (e.nombre || '') + '»',
-    editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',
+    construir: () => 'Construyendo', editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',
     alinear_objetos: (e) => 'Alineando ' + ((e.ids || []).length) + ' objetos', revisar_mapa: () => 'Revisando', deshacer: (e) => 'Deshaciendo (' + (e.que || 'objetos') + ')', crear_modelo: (e) => 'Diseñando «' + (e.nombre || 'modelo') + '» (' + ((e.piezas || []).length) + ' piezas)'
   };
 
