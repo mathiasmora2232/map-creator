@@ -1,7 +1,7 @@
 /* #assets — «Mis assets»: todo lo que creaste o subiste, por estado (borradores, guardados, publicados, archivados y papelera), con
    buscador y filtros. Por asset: editar, ficha, duplicar, publicar o despublicar (antes se ve cómo lo verán los demás), usar en un mapa,
    descargar, historial, archivar y borrar (va a la papelera). Publicar comparte solo con quien tiene cuenta en Map Creator. */
-import { api, aviso, esc, fechaRel } from '../../comun';
+import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
 import { $ } from '../../dom';
 import type { AssetBiblioteca, OpcionesFicha } from '../../tipos';
 import { principal, proyectos, tamano } from '../estado';
@@ -12,6 +12,7 @@ const PESTANAS: [Pestana, string][] = [['guardado', 'Guardados'], ['publicado', 
 const NOMBRE_USO: Record<string, string> = { puerta: 'Puerta', ventana: 'Ventana', baranda: 'Baranda', mueble: 'Mueble', decoracion: 'Decoración', iluminacion: 'Iluminación',
   vegetacion: 'Vegetación', vehiculo: 'Vehículo', estructura: 'Estructura', 'señal': 'Señal', equipo: 'Equipo', otro: 'Otro' };
 const NOMBRE_APOYO: Record<string, string> = { suelo: 'En el suelo', pared: 'En la pared', techo: 'Colgado del techo', mesa: 'Sobre una mesa', agua: 'En el agua' };
+let marcado = '';   // #assets?a=<id>: el asset que se acaba de crear o editar, marcado y a la vista
 let pestana: Pestana = 'guardado', texto = '', uso = '', lista: AssetBiblioteca[] = [], opciones: OpcionesFicha | null = null, enlazado = false;
 
 const tam = (t: number[] | null): string => t && t.length === 3 ? t.map(v => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ') + ' m' : '';
@@ -24,7 +25,7 @@ function tarjeta(a: AssetBiblioteca): string {
   let acciones = '';
   if (a.estado === 'papelera') acciones = btn('ma-restaurar', 'Restaurar') + btn('ma-borrar-todo', 'Borrar para siempre', ' peligro');
   else {
-    acciones = (a.con_piezas ? `<a class="btn fantasma peq" href="/creador?id=${encodeURIComponent(a.id)}">Editar</a>` : '') + btn('ma-ficha', 'Ficha')
+    acciones = (a.con_piezas ? `<a class="btn fantasma peq" href="${esc(urlCreador({ id: a.id, volver: urlMisAssets(a.id) }))}">Editar</a>` : '') + btn('ma-ficha', 'Ficha')
       + btn('ma-duplicar', 'Duplicar')
       + (a.estado === 'guardado' ? (a.publicado ? btn('ma-despublicar', 'Despublicar') : btn('ma-publicar', 'Publicar…', ' prim')) : '')
       + (editables.length ? `<select class="sel-proy" data-asset="${esc(a.id)}" aria-label="Usar en un mapa"><option value="">Usar en un mapa…</option>${editables.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>` : '')
@@ -34,7 +35,7 @@ function tarjeta(a: AssetBiblioteca): string {
   }
   const insignias = (a.publicado ? `<span class="insignia ok">Publicado · v${a.version}</span>` : '') + (a.retirado ? '<span class="insignia peligro">Retirado por un administrador</span>' : '')
     + (a.estado === 'borrador' ? '<span class="insignia">Borrador</span>' : '') + (a.origen_autor ? `<span class="insignia">Copia de ${esc(a.origen_autor)}</span>` : '');
-  return `<article class="tarjeta asset" data-id="${esc(a.id)}">
+  return `<article class="tarjeta asset${a.id === marcado ? ' marcado' : ''}" data-id="${esc(a.id)}">
     <div class="mini asset-mini">${a.mini ? `<img src="${esc(a.mini)}" alt="">` : '<span class="asset-ic" aria-hidden="true">▣</span>'}</div>
     <div class="info"><h3>${esc(a.nombre)} ${insignias}</h3>
       <div class="meta">${fichaCorta(a)}${a.tamano_m ? `<span>${tam(a.tamano_m)}</span>` : ''}<span>${tamano(a.bytes)}</span><span>${fechaRel(a.actualizado || a.creado)}</span></div>
@@ -46,15 +47,20 @@ async function cargar(): Promise<void> {
   lista = await api<AssetBiblioteca[]>('/api/biblioteca/assets?' + q);
   const c = $('#maLista'); if (!c) return;
   c.innerHTML = lista.length ? `<div class="tarjetas">${lista.map(tarjeta).join('')}</div>`
-    : `<div class="vacio"><h3>${texto || uso ? 'Nada coincide con la búsqueda' : 'Aquí no hay nada todavía'}</h3>${pestana === 'guardado' ? '<p>Crea uno con el <a href="/creador">creador de assets</a> o pídeselo al asistente: lo que hace la IA llega aquí solo, privado, listo para usar en tus mapas.</p>' : ''}</div>`;
+    : `<div class="vacio"><h3>${texto || uso ? 'Nada coincide con la búsqueda' : 'Aquí no hay nada todavía'}</h3>${pestana === 'guardado' ? '<p>Crea uno con el <a href="${esc(urlCreador({ volver: urlMisAssets() }))}">creador de assets</a> o pídeselo al asistente: lo que hace la IA llega aquí solo, privado, listo para usar en tus mapas.</p>' : ''}</div>`;
 }
 
 export async function vistaAssets(): Promise<void> {
   if (!opciones) opciones = await api<OpcionesFicha>('/api/biblioteca/opciones');
+  marcado = new URLSearchParams(location.hash.split('?')[1] || '').get('a') || '';
+  if (marcado) {   // abre la pestaña donde está (borrador, guardado, publicado…) y quita filtros que lo escondan
+    const a = await api<AssetBiblioteca>('/api/biblioteca/assets/' + encodeURIComponent(marcado), { sinRedirigir: true }).catch(() => null);
+    if (a && a.mio) { pestana = a.estado === 'guardado' && a.publicado ? 'publicado' : ((a.estado || 'guardado') as Pestana); texto = ''; uso = ''; } else marcado = '';
+  }
   principal.innerHTML = cabecera('Mis assets', 'Tus modelos 3D. Solo tú los ves hasta que los publicas; publicar los comparte con las personas que tienen cuenta en Map Creator (nunca con gente sin cuenta ni con buscadores).',
     `<input type="search" id="maBuscar" placeholder="Buscar en mis assets…" aria-label="Buscar en mis assets" value="${esc(texto)}">
      <select id="maUso" aria-label="Filtrar por uso"><option value="">Cualquier uso</option>${opciones.usos.map(u => `<option value="${esc(u)}"${u === uso ? ' selected' : ''}>${esc(NOMBRE_USO[u] || u)}</option>`).join('')}</select>
-     <a class="btn prim" href="/creador">Crear asset</a>`)
+     <a class="btn prim" href="${esc(urlCreador({ volver: urlMisAssets() }))}">Crear asset</a>`)
     + `<div class="pestanas" role="tablist">${PESTANAS.map(([k, n]) => `<button role="tab" class="pestana${k === pestana ? ' on' : ''}" aria-selected="${k === pestana}" data-a="ma-pestana" data-id="${k}">${n}</button>`).join('')}</div>`
     + '<div id="maLista"><div class="cargando">Cargando…</div></div>';
   const b = $('#maBuscar') as HTMLInputElement; let t = 0;
@@ -67,6 +73,7 @@ export async function vistaAssets(): Promise<void> {
     catch (ex: any) { aviso(ex.message, 'err'); }
   }); }
   await cargar();
+  if (marcado) document.querySelector('#maLista .tarjeta.marcado')?.scrollIntoView({ block: 'center' });
 }
 
 /* ---------- diálogos ---------- */

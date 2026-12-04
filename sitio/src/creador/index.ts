@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { api, aviso, esc, ErrorApi } from '../comun';
+import { api, aviso, esc, ErrorApi, rutaSegura, urlCreador, urlMisAssets } from '../comun';
 import { $, $$, ls } from '../dom';
 import type { CaraCaja, FormaPieza, Pieza, Proyecto, TexturaBiblioteca, TexturaPieza, V3 } from '../tipos';
 import { colocar, fijarEscalas, geometria, ICONOS, malla, NOMBRES, pintarMalla, PISTAS } from './formas';
@@ -49,7 +49,22 @@ const params = new URLSearchParams(location.search);
 
 /* ───────────── escena ───────────── */
 const vista = $('#crVista');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+/* Si el navegador no puede crear gráficos 3D (WebGL apagado, driver agotado…), lo dice en vez de quedarse en negro. */
+function sinGraficos(perdidos = false): void {
+  if (document.getElementById('sinGraficos')) return;
+  const d = document.createElement('div'); d.id = 'sinGraficos'; d.className = 'cr-sin-graficos'; d.setAttribute('role', 'alert');
+  d.innerHTML = `<div><h2>${perdidos ? 'Se perdieron los gráficos 3D' : 'Tu navegador no pudo activar los gráficos 3D'}</h2>
+    <p>${perdidos ? 'El navegador apagó los gráficos 3D (WebGL). Recarga la página; lo que guardaste no se pierde.'
+      : 'El creador necesita WebGL. Reinicia el navegador o revisa que la aceleración por hardware esté activada en sus ajustes.'}</p>
+    <button class="btn prim" type="button">Recargar</button></div>`;
+  d.querySelector('button')?.addEventListener('click', () => location.reload());
+  document.body.appendChild(d);
+}
+let rendererCreado: THREE.WebGLRenderer;
+try { rendererCreado = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); }
+catch (e) { sinGraficos(); throw e; }
+const renderer = rendererCreado;
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); sinGraficos(true); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -250,7 +265,16 @@ function botonesHistoria(): void {
 function guardarBorrador(): void {
   try { localStorage.setItem(claveBorrador, JSON.stringify({ id: assetId, mio: assetMio, nombre: nombre(), meta, piezas })); } catch { /* sin almacenamiento */ }
 }
+/* Salir del creador lleva a donde estaba la persona: lo que diga ?volver= (Mis assets, la Biblioteca, el chat…), si no el mapa del que vino
+   (?proyecto=), y si no Mis assets con este asset marcado. */
+const urlAqui = (): string => urlCreador({ id: assetId, proyecto: params.get('proyecto'), volver: params.get('volver') });
+function destinoSalir(): string {
+  const pid = params.get('proyecto');
+  return rutaSegura(params.get('volver'), pid ? '/editor/?p=' + encodeURIComponent(pid) : urlMisAssets(assetMio ? assetId : null));
+}
 function estado(): void {
+  const salir = $('#crSalir') as unknown as HTMLAnchorElement | null;
+  if (salir) { salir.href = destinoSalir(); salir.title = params.get('proyecto') && !params.get('volver') ? 'Volver al mapa' : 'Volver al panel'; }
   const s = JSON.stringify(piezas) + nombre();
   const chats = $('#crChats') as unknown as HTMLAnchorElement;
   chats.hidden = !assetId || !assetMio;
@@ -330,24 +354,33 @@ function panelIzquierdo(): void {
   miniPlantillas();
 }
 
-// miniaturas de las plantillas: se pintan una vez con un renderizador aparte
+// miniaturas de las plantillas: se pintan una vez con el mismo renderizador de la vista, en una textura aparte (otro renderizador
+// gastaría otro contexto WebGL y el navegador solo da unos pocos)
 function miniPlantillas(): void {
-  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  r.setSize(160, 120); r.toneMapping = THREE.ACESFilmicToneMapping;
+  const W = 160, H = 120, destino = new THREE.WebGLRenderTarget(W, H), px = new Uint8Array(W * H * 4);
+  const lienzo = document.createElement('canvas'); lienzo.width = W; lienzo.height = H;
+  const g2 = lienzo.getContext('2d'); if (!g2) return;
+  const img = g2.createImageData(W, H);
   const e = new THREE.Scene(); e.environment = escena.environment;
   e.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.8));
   const l = new THREE.DirectionalLight(0xffffff, 1.6); l.position.set(5, 8, 6); e.add(l);
-  const c = new THREE.PerspectiveCamera(35, 4 / 3, 0.05, 500);
+  const c = new THREE.PerspectiveCamera(35, W / H, 0.05, 500);
+  const fondo = new THREE.Color(), alfa = renderer.getClearAlpha(); renderer.getClearColor(fondo);
+  renderer.setClearColor(0x000000, 0);
   for (const p of PLANTILLAS) {
     const g = new THREE.Group(); p.piezas.forEach(q => g.add(malla(q))); e.add(g);
     const b = new THREE.Box3().setFromObject(g), s = b.getBoundingSphere(new THREE.Sphere());
     c.position.copy(s.center).add(new THREE.Vector3(1, 0.7, 1.25).normalize().multiplyScalar(s.radius * 3)); c.lookAt(s.center);
-    r.render(e, c);
+    renderer.setRenderTarget(destino); renderer.render(e, c);
+    renderer.readRenderTargetPixels(destino, 0, 0, W, H, px);
+    for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // la textura viene de abajo arriba
+    g2.putImageData(img, 0, 0);
     const el = document.querySelector<HTMLElement>(`[data-mini="${p.id}"]`);
-    if (el) el.innerHTML = `<img src="${r.domElement.toDataURL()}" alt="">`;
+    if (el) el.innerHTML = `<img src="${lienzo.toDataURL()}" alt="">`;
     e.remove(g);
   }
-  r.dispose();
+  renderer.setRenderTarget(null); renderer.setClearColor(fondo, alfa);
+  destino.dispose();
 }
 
 function lista(): void {
@@ -643,7 +676,7 @@ async function guardar(comoNuevo: boolean): Promise<void> {
     chatGuardado(r.asset.id);
     // el servidor apoya el modelo en el suelo y lo centra: el creador enseña lo que quedó guardado
     if (Array.isArray(r.piezas) && JSON.stringify(r.piezas) !== JSON.stringify(piezas)) { const s = sel; cargar(r.piezas, { encuadrar: false }); seleccionar(s); }
-    history.replaceState(null, '', '/creador?id=' + encodeURIComponent(assetId as string) + (params.get('proyecto') ? '&proyecto=' + encodeURIComponent(params.get('proyecto') as string) : ''));
+    history.replaceState(null, '', urlAqui());
     guardadoEn = JSON.stringify(piezas) + nombre();
     guardarBorrador(); estado();
     ($('#crGuardar') as unknown as HTMLDialogElement).close();
@@ -705,7 +738,7 @@ document.addEventListener('click', e => {
     case 'nuevo':
       if (piezas.length && guardadoEn !== JSON.stringify(piezas) + nombre() && !confirm('¿Empezar un objeto nuevo? Lo que no hayas guardado se pierde.')) return;
       assetId = null; assetMio = false; meta = { ...META0 }; guardadoEn = ''; botonPublicar();
-      history.replaceState(null, '', '/creador' + (params.get('proyecto') ? '?proyecto=' + encodeURIComponent(params.get('proyecto') as string) : ''));
+      history.replaceState(null, '', urlAqui());
       cargar([], { nombre: 'Mi objeto', reiniciar: true });
       $('#crIaMsj').hidden = true;
       break;
@@ -805,7 +838,7 @@ async function arrancar(): Promise<void> {
       cargar(a.piezas, { nombre: copia ? a.nombre + ' (copia)' : a.nombre, reiniciar: true });
       if (!copia) guardadoEn = JSON.stringify(piezas) + nombre();
       estado();
-      if (copia) { history.replaceState(null, '', '/creador'); aviso('Es una copia: al guardarla se crea un modelo nuevo tuyo.'); }
+      if (copia) { history.replaceState(null, '', urlAqui()); aviso('Es una copia: al guardarla se crea un modelo nuevo tuyo.'); }
       return;
     } catch (e) { aviso(e.message || 'No se pudo abrir ese modelo.', 'err'); }
   }
@@ -818,7 +851,7 @@ async function arrancar(): Promise<void> {
       if (!a || !a.mio) { assetId = null; assetMio = false; }
     }
     cargar(b.piezas, { nombre: b.nombre, reiniciar: true });
-    if (assetId) history.replaceState(null, '', '/creador?id=' + encodeURIComponent(assetId) + (params.get('proyecto') ? '&proyecto=' + encodeURIComponent(params.get('proyecto') as string) : ''));
+    if (assetId) history.replaceState(null, '', urlAqui());
     aviso('Recuperado tu último borrador.');
   } else cargar([], { reiniciar: true, encuadrar: true });
 }

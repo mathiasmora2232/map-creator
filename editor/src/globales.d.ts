@@ -97,3 +97,5 @@ declare var OOProcedural: any;
 declare var OOGlbMotor: { exportar(raiz: any): ArrayBuffer | null; motivo(): string } | undefined;
 declare var OOAsistente: any;
 declare var OOColor: { realista: boolean } | undefined;
+declare var OOMini: any;
+declare var OOSinGraficos: any;

@@ -3,9 +3,9 @@
     python falso_claude.py        y la app con ANTHROPIC_BASE_URL=http://127.0.0.1:18080 ANTHROPIC_API_KEY=sk-falso
 
 Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
-el editor); «modelo …» → definir_modelo (la ejecuta el creador); «falla» → error 400; «lento» → tarda 3 s; lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
+el editor); «modelo …» → definir_modelo (la ejecuta el creador); «falla» → error 400; «lento [s]» → tarda 3 s (o los que diga); lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
 
-Firmas de los bloques thinking, como la API real: cada firma queda atada a lo que había antes del bloque (system, tools y mensajes).
+Firmas de los bloques thinking, como la API real: cada firma queda atada al modelo y a lo que había antes del bloque (system, tools y mensajes).
 Si al reenviar ya no coincide, responde el mismo 400 que la API («bound to a different conversation»), salvo que la petición lleve la
 cabecera thinking-binding-controls-2026-08-01 y thinking.block_binding.prefix_mismatch_behavior = "drop_block": entonces quita el bloque y
 lo apunta en input_transformations. POST /_cambiar_firmas cambia la clave: imita un despliegue que cambió las herramientas.
@@ -23,7 +23,7 @@ CABECERA = "thinking-binding-controls-2026-08-01"
 
 
 def firma(c, n):
-    previo = json.dumps([c.get("system"), c.get("tools"), c["messages"][:n]], sort_keys=True, ensure_ascii=False)
+    previo = json.dumps([c.get("model"), c.get("system"), c.get("tools"), c["messages"][:n]], sort_keys=True, ensure_ascii=False)
     return hashlib.sha256((clave[0] + previo).encode()).hexdigest()[:32]
 
 
@@ -59,7 +59,8 @@ def responder(c):
     u = ms[-1]["content"]
     bloques = [{"type": "text", "text": u}] if isinstance(u, str) else u
     res = [b for b in bloques if b["type"] == "tool_result"]
-    dice = " ".join(b["text"] for b in bloques if b["type"] == "text" and not b["text"].startswith("<contexto>")).lower()
+    # solo el último texto: si quedó uno sin respuesta (p. ej. tras un error), el servidor manda los dos juntos
+    dice = ([b["text"] for b in bloques if b["type"] == "text" and not b["text"].startswith("<contexto>")] or [""])[-1].lower()
     # como la API real: cada tool_use necesita su tool_result en el mensaje siguiente
     for i, m in enumerate(ms):
         usos = {b["id"] for b in m["content"] if b["type"] == "tool_use"} if m["role"] == "assistant" else set()
@@ -70,7 +71,8 @@ def responder(c):
     if "falla" in dice:
         return None
     if "lento" in dice:
-        time.sleep(3)
+        palabras = dice.split("lento", 1)[1].split()
+        time.sleep(float(palabras[0]) if palabras and palabras[0].replace(".", "").isdigit() else 3)
     if res and not dice:
         try:
             ed = json.loads(res[0]["content"]).get("editor")
@@ -113,8 +115,9 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"clave": clave[0]})
         betas = self.headers.get("anthropic-beta", "")
         ultima.clear()
-        ultima.update(system=c.get("system"), messages=json.loads(json.dumps(c["messages"])), thinking=c.get("thinking"), betas=betas)
+        ultima.update(model=c.get("model"), system=c.get("system"), messages=json.loads(json.dumps(c["messages"])), thinking=c.get("thinking"), betas=betas)
         error, cambios = revisar_firmas(c, betas)
+        ultima["descartados"] = cambios
         if error:
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": error}})
         r = responder(c)
@@ -123,8 +126,8 @@ class H(BaseHTTPRequestHandler):
         for b in r[0]:
             if b.get("type") == "thinking":
                 b["signature"] = firma(c, len(c["messages"]))
-        cuerpo = {"id": "msg_falso", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": r[0],
-                  "stop_reason": r[1], "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+        cuerpo = {"id": "msg_falso", "type": "message", "role": "assistant", "model": c.get("model"), "content": r[0],
+                  "stop_reason": r[1], "stop_sequence": None, "usage": {"input_tokens": 1000, "output_tokens": 100}}
         if CABECERA in betas:
             cuerpo["input_transformations"] = cambios
         self._json(200, cuerpo)

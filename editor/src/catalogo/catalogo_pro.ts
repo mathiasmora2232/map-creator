@@ -18,7 +18,7 @@
   const GEO = { b: new T.BoxGeometry(1, 1, 1), c: new T.CylinderGeometry(0.5, 0.5, 1, 20), s: new T.SphereGeometry(0.5, 20, 14) };
   let rend = null; const cache = new Map<any, any>();
   function miniaturaPartes(parts?) {
-    if (!rend) { rend = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rend.setSize(128, 128, false); rend.setPixelRatio(1); }
+    rend = OOMini.preparar(128, 128); if (!rend) return '';
     const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x777777, 0.85)); const dl = new T.DirectionalLight(0xffffff, 0.65); dl.position.set(-3, 5, 4); sc.add(dl);
     const g = new T.Group(), q = new T.Quaternion(), tirar = []; let modelo = null;
     for (const pt of parts || []) {

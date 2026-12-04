@@ -56,6 +56,13 @@ ASISTENTE_ACTIVO = bool(ANTHROPIC_API_KEY)
 ASISTENTE_MODELO = os.environ.get("OO_ASISTENTE_MODELO", "claude-opus-5-5").strip() or "claude-opus-5-5"
 ASISTENTE_ESFUERZO = os.environ.get("OO_ASISTENTE_ESFUERZO", "medium").strip() or "medium"   # low | medium | high | xhigh | max
 ASISTENTE_LIMITE_HORA = int(os.environ.get("OO_ASISTENTE_LIMITE_HORA", "120"))               # llamadas por usuario y hora
+# Encargos (el trabajo de cada mensaje corre en el servidor: rutas/encargos.py)
+ASISTENTE_TOPE_PASOS = int(os.environ.get("OO_ASISTENTE_TOPE_PASOS", "40"))                  # llamadas a Claude por encargo
+ASISTENTE_TOPE_GASTO = float(os.environ.get("OO_ASISTENTE_TOPE_GASTO", "3"))                 # dólares estimados por encargo
+ASISTENTE_CANDADO = int(os.environ.get("OO_ASISTENTE_CANDADO", "60"))                        # s: si el trabajador no lo renueva, otro lo retoma
+ASISTENTE_PLAZO_NAVEGADOR = int(os.environ.get("OO_ASISTENTE_PLAZO_NAVEGADOR", "90"))        # s: pestaña que tomó herramientas y no responde
+# Precio por millón de tokens (entrada, salida, lectura de caché) para estimar el gasto. Escribir en caché = 1,25 × entrada.
+PRECIOS_MODELO = {"claude-opus-5-5": (4, 20, 0.2), "claude-sonnet-5-5": (2, 10, 0.1), "claude-fable-5-2": (8, 40, 0.2)}
 
 # ── Biblioteca y MCP ──
 # Carpeta con los assets del sistema (.glb + .json opcional): se cargan al arrancar como públicos. Añade archivos y reinicia.

@@ -27,6 +27,8 @@ correos apunten a tu dominio. En producción las variables SMTP las inyecta el p
 **Asistente** (opcional): con `ANTHROPIC_API_KEY` aparece el botón «✦ Asistente» en el editor: le pides en lenguaje normal
 («rodea el mapa de colinas con un río», «pon bancas y farolas en la plaza») y usa las herramientas del editor (terreno procedural,
 catálogo, vegetación, versiones). Guarda una versión antes de los cambios grandes. Sin la variable no aparece.
+El trabajo corre en el servidor: sigue aunque cambies de página, cierres la pestaña o se corte la conexión, y al volver lo ves donde va.
+Tiene botón Detener y topes por mensaje (`OO_ASISTENTE_TOPE_PASOS`, `OO_ASISTENTE_TOPE_GASTO`).
 
 **Creador de assets** (panel → Crear assets, `/creador`): haz objetos 3D sin saber modelar, con plantillas (banco, árbol, casa, coche…),
 formas que se añaden con un clic, colores y acabados con botones y, si el asistente está activo, pidiéndoselo a la IA («un buzón rojo»,

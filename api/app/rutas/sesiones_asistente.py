@@ -3,7 +3,7 @@
     GET  /api/asistente/sesiones?proyecto&mapa&asset&q&archivadas&limite&desde     POST  /api/asistente/sesiones
     GET  /api/asistente/sesiones/{id}      PATCH /api/asistente/sesiones/{id}      POST  /api/asistente/sesiones/importar
 
-Los mensajes solo los añade el servidor (rutas/asistente.py), de uno en uno y sin cambiar los anteriores.
+Los mensajes solo los añade el servidor (rutas/encargos.py), de uno en uno y sin cambiar los anteriores.
 """
 import hashlib
 import json
@@ -223,11 +223,14 @@ async def importar(request: Request, usuario=Depends(usuario_actual)):
 
 @router.get("/{sid}")
 async def ver(sid: str, usuario=Depends(usuario_actual)):
+    """La conversación entera y su último encargo (si sigue trabajando, la página se une a él al volver)."""
+    from .encargos import ficha as ficha_encargo, ultimo
     async with db.pool.acquire() as con:
         f = await ficha(con, parsear_uuid(sid), usuario["id"])
         ms = await mensajes_de(con, f["id"])
         rev = json.loads(await con.fetchval("SELECT revisiones FROM asistente_sesiones WHERE id = $1", f["id"]))
-    return dict(_ficha(f), n_mensajes=len(ms), mensajes=ms, revisiones=rev)
+        e = await ultimo(con, f["id"])
+    return dict(_ficha(f), n_mensajes=len(ms), mensajes=ms, revisiones=rev, encargo=ficha_encargo(e))
 
 
 @router.patch("/{sid}")
