@@ -4,7 +4,7 @@
    encargo y se mira su avance; sigue aunque cambies de página o cierres la pestaña, y al volver se retoma.
    Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
    #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
-import { api, aviso, esc, fechaRel } from '../../comun';
+import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
 import { $ } from '../../dom';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, type Encargo, type ErrorEncargo } from '../../encargo';
 import type { AssetBiblioteca, SesionIA } from '../../tipos';
@@ -86,7 +86,7 @@ function tarjetaModelo(resultado: string): void {
   const d = añadir('m-modelo', '<span class="cargando">…</span>'); if (!d) return;
   api<any>('/api/biblioteca/assets/' + encodeURIComponent(id)).then(a => {
     d.innerHTML = `${a.mini ? `<img src="${esc(a.mini)}" alt="">` : ''}<div><b>${esc(a.nombre)}</b><small>${(a.tamano_m || []).map((v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ')} m · ${a.visibilidad === 'publica' ? 'público' : 'privado'}</small>
-      <span class="fila-btn"><a class="btn fantasma peq" href="${esc(a.url)}" download>Descargar .glb</a><a class="btn fantasma peq" href="#biblioteca">Ver en la biblioteca</a></span></div>`;
+      <span class="fila-btn"><a class="btn fantasma peq" href="${esc(a.url)}" download>Descargar .glb</a><a class="btn fantasma peq" href="${esc(urlMisAssets(a.id).slice(4))}">Ver en Mis assets</a></span></div>`;
   }).catch(() => d.remove());
 }
 
@@ -325,7 +325,7 @@ export async function vistaAsistente(): Promise<void> {
   }
   const z = $('#chatZona'); if (!z || t !== turnoVista) return;
   const s = sesion, delCreador = !!s && s.origen === 'creador';
-  const irEditor = s && delCreador ? `/creador?${s.asset ? 'id=' + encodeURIComponent(s.asset.id) + '&' : ''}chat=${encodeURIComponent(s.id)}`
+  const irEditor = s && delCreador ? urlCreador({ id: s.asset ? s.asset.id : null, volver: '/app#asistente?s=' + s.id }) + (s.asset ? '&' : '?') + 'chat=' + encodeURIComponent(s.id)
     : s && soloLeer() && s.proyecto && s.proyecto.rol !== 'lector'
     ? `/editor/?p=${encodeURIComponent(s.proyecto.id)}&m=${encodeURIComponent(s.proyecto.mapa)}&chat=${encodeURIComponent(s.id)}` : '';
   z.innerHTML = `<div class="chat-marco">
