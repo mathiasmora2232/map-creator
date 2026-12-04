@@ -425,9 +425,12 @@ async def importar_proyecto(exportacion_json: str, nombre: str | None = None) ->
 
 
 # ───────────── biblioteca ─────────────
+NO_PUBLICAR = "Nada se publica desde el asistente: queda guardado y privado. Para compartirlo, la persona usa Publicar en «Mis assets» (ve antes cómo lo verán los demás)."
 
-@mcp.tool(description="Busca en la biblioteca: tipo 'assets' (modelos GLB publicados por todos y los tuyos) o 'mapas' (plantillas para crear proyectos).", annotations=LEER)
-async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: str = "", categoria: str = "", solo_mios: bool = False, limite: int = 30) -> dict:
+@mcp.tool(description="Busca en la biblioteca: tipo 'assets' o 'mapas' (plantillas para crear proyectos). En assets, biblioteca '' = tu catálogo "
+                      "(base + lo tuyo + lo que añadiste), 'comunidad' = lo publicado por otras personas con cuenta, 'base' = los del sistema.", annotations=LEER)
+async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: str = "", categoria: str = "", solo_mios: bool = False, limite: int = 30,
+                            biblioteca: Literal["", "base", "comunidad", "mio"] = "") -> dict:
     u = await _usuario()
     if tipo == "mapas":
         from .rutas import plantillas as PL
@@ -435,18 +438,20 @@ async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: 
         lista = [p for p in await PL.lista(u) if all(w in plataforma._sin_tilde(p.get("nombre", "") + " " + p.get("descripcion", "")) for w in ws)]
         return {"mapas": [{"id": p["id"], "nombre": p["nombre"], "descripcion": p.get("descripcion"), "origen": p.get("origen"), "mia": p.get("mia", False),
                            "usos": p.get("usos")} for p in lista][:limite], "uso": "crear_proyecto(nombre, plantilla=<id>)"}
-    assets = await BIB.buscar(u, texto, categoria, solo_mios, limite)
+    assets = await BIB.buscar(u, texto, categoria, solo_mios, limite, biblioteca)
     for a in assets:
         a.pop("mini", None)
         a["url"] = base_enlaces() + a["url"]
     return {"assets": assets, "uso": "anadir_asset_a_proyecto(asset, proyecto) y luego colocar_objetos con tipo 'modelo:<id>'"}
 
 
-@mcp.tool(description="Sube un modelo .glb a la biblioteca (privado salvo publicar=true). Pasa url (descarga pública https) o glb_base64.", annotations=CREAR)
+@mcp.tool(description="Sube un modelo .glb a tu biblioteca (privado). Pasa url (descarga pública https) o glb_base64.", annotations=CREAR)
 async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | None = None, descripcion: str = "", categoria: str = "general",
                       etiquetas: list[str] | None = None, publicar: bool = False) -> dict:
     import base64
     u = await _usuario()
+    if publicar:
+        raise ToolError(NO_PUBLICAR)
     if glb_base64:
         try:
             bruto = base64.b64decode(glb_base64)
@@ -463,18 +468,26 @@ async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | Non
             raise ToolError("No se pudo descargar: %s" % e)
     else:
         raise ToolError("Pasa url o glb_base64.")
-    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "publica" if publicar else "privada")
+    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "privada")
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Crea un modelo 3D (asset) con piezas y lo guarda en tu biblioteca. " + INSTRUCCIONES_MODELO, annotations=CREAR)
+@mcp.tool(description="Crea un modelo 3D (asset) con piezas y lo guarda, privado, en tu catálogo (listo para usar en los mapas). Propón la ficha: "
+                      "categoria, subcategoria, uso (puerta, ventana, baranda, mueble, decoracion, iluminacion, vegetacion, vehiculo, estructura…), "
+                      "apoyo (suelo, pared, techo, mesa, agua), estilo y materiales; la persona la corrige después. " + INSTRUCCIONES_MODELO, annotations=CREAR)
 async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: str = "", categoria: str = "general",
                        etiquetas: list[str] | None = None, publicar: bool = False, proyecto: str | None = None,
-                       estilo: Literal["realista", "caricatura"] = "realista", detalle: Literal["basico", "medio", "alto"] = "medio") -> dict:
+                       estilo: Literal["realista", "caricatura"] = "realista", detalle: Literal["basico", "medio", "alto"] = "medio",
+                       subcategoria: str = "", uso: str = "", apoyo: Literal["", "suelo", "pared", "techo", "mesa", "agua"] = "",
+                       estilo_ficha: str = "", materiales: list[str] | None = None) -> dict:
     u = await _usuario()
-    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "publica" if publicar else "privada", proyecto, estilo, detalle)
+    if publicar:
+        raise ToolError(NO_PUBLICAR)
+    ficha = {"subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo_ficha, "materiales": materiales}
+    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha)
     a = r["asset"]
-    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"]},
+    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"],
+                     "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")}},
            "resumen": r["resumen"]}
     if r.get("proyecto"):
         out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
@@ -487,27 +500,35 @@ async def anadir_asset_a_proyecto(asset: str, proyecto: str) -> dict:
     return await _llamar(BIB.a_proyecto, asset, proyecto, u)
 
 
-@mcp.tool(description="Publica (o vuelve privado) un asset tuyo de la biblioteca, o cambia su nombre, descripción, categoría o etiquetas.", annotations=CAMBIAR)
+@mcp.tool(description="Cambia la ficha de un asset tuyo (nombre, descripción, categoría, subcategoría, uso, apoyo, estilo, materiales, etiquetas) o lo "
+                      "despublica (publicar=false). Publicar no se puede desde aquí.", annotations=CAMBIAR)
 async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | None = None, descripcion: str | None = None,
-                       categoria: str | None = None, etiquetas: list[str] | None = None) -> dict:
+                       categoria: str | None = None, etiquetas: list[str] | None = None, subcategoria: str | None = None, uso: str | None = None,
+                       apoyo: str | None = None, estilo: str | None = None, materiales: list[str] | None = None) -> dict:
     u = await _usuario()
-    cambios = {"nombre": nombre, "descripcion": descripcion, "categoria": categoria, "etiquetas": etiquetas,
-               "visibilidad": None if publicar is None else ("publica" if publicar else "privada")}
+    if publicar:
+        raise ToolError(NO_PUBLICAR)
+    cambios = {"nombre": nombre, "descripcion": descripcion, "categoria": categoria, "etiquetas": etiquetas, "subcategoria": subcategoria, "uso": uso,
+               "apoyo": apoyo, "estilo": estilo, "materiales": materiales, "visibilidad": None if publicar is None else "privada"}
     a = await _llamar(BIB.cambiar, asset, u, cambios)
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
 @mcp.tool(description="Publica en la biblioteca un modelo importado en un proyecto (su id de modelos_importados en ver_proyecto, sin 'modelo:').", annotations=CREAR)
-async def publicar_asset_de_proyecto(proyecto: str, asset: str, nombre: str | None = None, descripcion: str = "", categoria: str = "general", publicar: bool = True) -> dict:
+async def publicar_asset_de_proyecto(proyecto: str, asset: str, nombre: str | None = None, descripcion: str = "", categoria: str = "general", publicar: bool = False) -> dict:
     u = await _usuario()
-    a = await _llamar(BIB.desde_proyecto, proyecto, asset.removeprefix("modelo:"), u, "publica" if publicar else "privada", nombre, descripcion, categoria)
+    if publicar:
+        raise ToolError(NO_PUBLICAR)
+    a = await _llamar(BIB.desde_proyecto, proyecto, asset.removeprefix("modelo:"), u, "privada", nombre, descripcion, categoria)
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Publica el mapa de un proyecto en la biblioteca de mapas (como plantilla para que otros creen proyectos desde él). "
-                      "visibilidad 'publica' (todo el servidor) o 'privada' (solo tú).", annotations=CREAR)
-async def publicar_mapa(proyecto: str, nombre: str, descripcion: str = "", visibilidad: Literal["publica", "privada"] = "publica") -> dict:
+@mcp.tool(description="Guarda el mapa de un proyecto como plantilla privada en tu biblioteca de mapas (Lo mío). Publicarla para las personas con "
+                      "cuenta lo hace la persona con el botón Publicar; desde aquí solo se acepta visibilidad 'privada'.", annotations=CREAR)
+async def publicar_mapa(proyecto: str, nombre: str, descripcion: str = "", visibilidad: Literal["publica", "privada"] = "privada") -> dict:
     from .rutas import plantillas as PL
+    if visibilidad == "publica":
+        raise ToolError("Nada se publica desde el asistente. Guárdalo como plantilla privada (visibilidad='privada') y la persona usa Publicar en la biblioteca de mapas.")
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     r = await _llamar(PL.publicar, str(pid), PL.Publicar(nombre=nombre, descripcion=descripcion, visibilidad=visibilidad), u)
     return {"id": r.get("id"), "nombre": nombre, "objetos": r.get("n_documentos"), "visibilidad": visibilidad,

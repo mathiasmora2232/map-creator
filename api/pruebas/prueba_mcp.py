@@ -183,10 +183,16 @@ async def main():
             nop = await mb.llamar("ver_proyecto", proyecto=pid)
             comprobar("_error" in nop, "otro usuario no ve un proyecto ajeno")
         e = await m.llamar("editar_asset", asset=a["id"], publicar=True, descripcion="Triángulo para pruebas")
-        comprobar(e.get("visibilidad") == "publica", "MCP: editar_asset (publicar)")
+        comprobar("_error" in e, "MCP: el asistente no puede publicar")
+        e = await m.llamar("editar_asset", asset=a["id"], descripcion="Triángulo para pruebas", uso="decoracion")
+        comprobar(e.get("uso") == "decoracion", "MCP: editar_asset cambia la ficha")
+        st, cab, d = Cliente().pedir("POST", "/api/biblioteca/assets/%s/publicar" % a["id"], cab={"Authorization": "Bearer " + ta["token"]})
+        comprobar(st == 200 and json.loads(d)["visibilidad"] == "publica" and json.loads(d)["version"] == 1, "REST: Publicar (versión 1)")
         async with Mcp(tb["token"]) as mb:
-            b2 = await mb.llamar("buscar_biblioteca", tipo="assets", texto="triángulo")
-            comprobar(any(x["id"] == a["id"] for x in b2["assets"]), "otro usuario ve el asset publicado")
+            b2 = await mb.llamar("buscar_biblioteca", tipo="assets", texto="triángulo", biblioteca="comunidad")
+            comprobar(any(x["id"] == a["id"] for x in b2["assets"]), "otro usuario ve el asset publicado en la Comunidad")
+            b3 = await mb.llamar("buscar_biblioteca", tipo="assets", texto="triángulo")
+            comprobar(not any(x["id"] == a["id"] for x in b3["assets"]), "sin añadirlo, no sale en su catálogo")
             nop = await mb.llamar("editar_asset", asset=a["id"], nombre="mío")
             comprobar("_error" in nop, "otro usuario no puede cambiar un asset ajeno")
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % a["id"], cab={"Authorization": "Bearer " + tb["token"]})
@@ -246,9 +252,14 @@ async def main():
         comprobar("_error" in mal and "toro" in mal["_error"], "crear_modelo rechaza formas que no existen")
 
         n_objs = (await m.llamar("listar_objetos", proyecto=pid))["total"]
-        pm = await m.llamar("publicar_mapa", proyecto=pid, nombre="Plaza con habitación %s" % sufijo[-4:], descripcion="Desde MCP")
+        pm = await m.llamar("publicar_mapa", proyecto=pid, nombre="Plaza con habitación %s" % sufijo[-4:], descripcion="Desde MCP", visibilidad="privada")
         bm = await m.llamar("buscar_biblioteca", tipo="mapas", texto="habitación")
         comprobar(pm.get("id", "").startswith("u:") and any(x["id"] == pm["id"] for x in bm["mapas"]), "MCP: publicar_mapa y buscarlo en la biblioteca")
+        async with Mcp(tb["token"]) as mb:
+            nop = await mb.llamar("crear_proyecto", nombre="Sin publicar", plantilla=pm["id"])
+            comprobar("_error" in nop, "otro usuario no puede usar un mapa sin publicar")
+        st, cab, d = Cliente().pedir("PATCH", "/api/plantillas/%s" % pm["id"], {"visibilidad": "publica"}, cab={"Authorization": "Bearer " + ta["token"]})
+        comprobar(st == 200, "REST: Publicar el mapa")
         async with Mcp(tb["token"]) as mb:
             np_ = await mb.llamar("crear_proyecto", nombre="Desde la biblioteca", plantilla=pm["id"])
             lo5 = await mb.llamar("listar_objetos", proyecto=np_["id"])
