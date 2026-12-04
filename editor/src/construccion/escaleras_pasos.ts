@@ -59,10 +59,10 @@
       if (est === 'zanca_central' || est === 'metalica') out.push(caja(Mf, [0, bajo / 2, 0], [0.08, bajo, 0.08], zc));
       else for (const z of [-W / 2 + 0.05, W / 2 - 0.05]) out.push(caja(Mf, [0, bajo / 2, z], [0.05, bajo, 0.05], zc));
     }
-    const lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
+    const lados = H.ladosDe(d);
     for (const s of lados) for (let i = 0; i + 1 < P.es.length; i++) {
       const a = P.es[i], b = P.es[i + 1], pa = a.en(0, s * (W / 2 - 0.05)), pb = b.en(0, s * (W / 2 - 0.05));
-      baranda(out, M0, [pa[0], a.y, pa[1]], [pb[0], b.y, pb[1]], d, { sinPrimero: i > 0 });
+      baranda(out, M0, [pa[0], a.y, pa[1]], [pb[0], b.y, pb[1]], H.conLado(d, s), { sinPrimero: i > 0 });
     }
     return out;
   }
@@ -145,11 +145,10 @@
     fin: () => { if (pie && lista.length) terminar(true); else limpiar(); }, /* cambiar de herramienta no pierde lo hecho */
     panel: () => {
       const PE = ES.params;
-      return `<div class="campos">${num('c', 'Altura de cada escalón (m)', PP.c)}${num('h', 'Fondo de cada escalón (m)', PP.h)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.opc('ep', 'barandas', 'Barandas', PE.barandas, H.BAR)}${H.opc('ep', 'estiloBaranda', 'Tipo de baranda', PE.estiloBaranda || 'tubo', H.ESTILOS_BARANDA)}</div>
+      return `<div class="campos">${H.opc('ep', 'forma', 'Forma', 'peldanos', H.FORMAS_ESC)}${num('c', 'Altura de cada escalón (m)', PP.c)}${num('h', 'Fondo de cada escalón (m)', PP.h)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.htmlLados('epl', PE)}</div>
         <p class="ayuda">No necesita paredes ni un piso arriba: sube lo que tú vayas poniendo. Lo alto que quede abre solo el hueco de una losa o un techo si los alcanza.</p>`;
     }
   });
-  E.agregarHerramienta('construir', { h: 'escalera_pasos', n: 'Escalón por escalón' });
   document.addEventListener('keydown', (e?) => {
     if (A.herramienta !== 'escalera_pasos' || !pie || /input|textarea|select/i.test((e.target && e.target.tagName) || '')) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); terminar(); }

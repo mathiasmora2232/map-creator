@@ -176,6 +176,25 @@
     });
   });
 
+  /* asa del centro: empuja la pared entera adentro o afuera; las vecinas, el piso y el techo que comparten sus esquinas la siguen */
+  function empujar(o?, delta?, base?) {
+    const d = base && base.has(o.id) ? base.get(o.id) : o.datos, s = seg(d), n = [-s.uz, s.ux], mv = (p?) => ({ de: p, a: [r3(p[0] + n[0] * delta), r3(p[1] + n[1] * delta)] });
+    return moverPuntos([mv(s.a), mv(s.b)], +d.y || 0, { base });
+  }
+  if (window.OOAsas) OOAsas.registrar((sel?) => {
+    if (sel.length !== 1 || sel[0][0] !== 'n') return null; const o = E.nuevos().get(sel[0].slice(1)); if (!o || tb(o.tipo) !== 'muro' || +o.datos.curva) return null;
+    const d0 = o.datos, s = seg(d0), y = +d0.y || 0, alto = +d0.sy || 2.6, n = [-s.uz, s.ux]; let base = null, ult = null;
+    const restaurar = () => { if (base) for (const [id, d] of base) { const x = E.nuevos().get(id); if (x) x.datos = d; } };
+    return [{ id: 'empujar', tipo: 'plano', color: 0x2e9e5b, pos: new V3(d0.x, y + alto + 0.2, d0.z), planoY: y, titulo: 'Arrastra para mover la pared adentro o afuera',
+      empezar: () => { base = new Map<any, any>(); for (const x of empujar(o, 0) || []) base.set(x.o.id, x.o.datos); base.set(o.id, d0); },
+      mover: (p?) => {
+        const paso = A.AJ.ajuste ? (A.AJ.paso || 0.25) : 0.05, dl = Math.round(((p.x - d0.x) * n[0] + (p.z - d0.z) * n[1]) / paso) * paso; restaurar();
+        const l = empujar(o, dl, base); if (!l) { ult = null; A.etqVivas = [{ p: new V3(d0.x, y + alto + 0.6, d0.z), t: 'No vale: quedaría cruzada', c: 'cota' }]; A.renderTodo(); return; }
+        ult = l; previa(l); A.etqVivas = [{ p: new V3(d0.x + n[0] * dl, y + alto + 0.6, d0.z + n[1] * dl), t: (dl >= 0 ? '+' : '') + A.fmt(dl) + ' m', c: 'vivo' }];
+      },
+      soltar: () => { A.etqVivas = []; if (ult) confirmar(ult, base, 'Mover pared'); else restaurar(); }, cancelar: () => { A.etqVivas = []; restaurar(); } }];
+  });
+
   /* ---------- herramienta «Dividir pared» ---------- */
   E.agregarHerramientaPropia('dividir', {
     n: 'Dividir pared', ic: 'dividir', pista: 'Clic sobre una pared nueva: se parte en ese punto en dos paredes (las puertas y ventanas se quedan en el tramo que les toca).',
@@ -216,5 +235,5 @@
     if (a === 'cruces') cruces();
   });
 
-  window.OOParedes = { partesCurva, seg, desdeExtremos, moverPuntos, moverExtremo, dividir, unir, cruces, cortesPara, partir, previa, confirmar, autointerseca };
+  window.OOParedes = { empujar, partesCurva, seg, desdeExtremos, moverPuntos, moverExtremo, dividir, unir, cruces, cortesPara, partir, previa, confirmar, autointerseca };
 })();
