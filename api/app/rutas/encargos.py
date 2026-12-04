@@ -134,7 +134,12 @@ def ficha(e) -> dict | None:
     return {"id": str(e["id"]), "sesion": str(e["sesion_id"]), "estado": e["estado"], "actividad": e["actividad"], "motivo": e["motivo"],
             "error": e["error"], "pasos": e["pasos"], "tope_pasos": e["tope_pasos"], "gasto": round(float(e["gasto"]), 4),
             "tope_gasto": round(float(e["tope_gasto"]), 4), "detener": e["detener"], "revisar": e["revisar"] is not None,
-            "tomado": e["editor"] is not None, "creado": e["creado"].isoformat(), "actualizado": e["actualizado"].isoformat()}
+            "tomado": e["editor"] is not None, "creado": _iso(e["creado"]), "actualizado": _iso(e["actualizado"])}
+
+
+def _iso(t) -> str:
+    """Siempre con milisegundos y en UTC: el navegador lo lee y compara dos fechas como texto (cuál es más nueva)."""
+    return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (t.microsecond // 1000)
 
 
 async def ultimo(con, sid):

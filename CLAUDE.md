@@ -30,12 +30,17 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   SMTP: **nunca en el código ni en el repo**; en producción la inyecta el panel desde la bóveda (grupo `map-creator-app`). Sin ella el
   asistente queda desactivado y el botón no aparece.
 - Servidor: `api/app/rutas/asistente.py` (prompt del sistema, herramientas, llamada a la API). Editor: `editor/src/nucleo/asistente.ts`
-  (panel, bucle y ejecución de las herramientas en el mapa).
+  (panel y ejecución de las herramientas en el mapa).
+- El trabajo de cada mensaje corre en el **servidor** como un encargo (`api/app/rutas/encargos.py`, tabla `asistente_encargos`): un
+  trabajador por proceso, candado que vence (si el proceso muere, otro lo retoma), eventos en vivo con reconexión
+  (`/api/asistente/sesiones/<id>/vivo`), Detener y topes de pasos y gasto. Las herramientas del editor y del creador las ejecuta una sola
+  pestaña (`/tomar` y `/resultados`); sin pestaña abierta, el encargo espera. El navegador no lleva el bucle: no lo vuelvas a poner ahí.
+  Panel y creador usan `sitio/src/encargo.ts`; el editor tiene su copia en `asistente.ts`.
 - Sesiones guardadas en la base: `api/app/rutas/sesiones_asistente.py`. El historial solo crece; no reescribas mensajes ya guardados.
 - Cada bloque `thinking` guardado va firmado y atado a lo que había antes (prompt, herramientas y mensajes). Cambiar herramientas en un
   despliegue invalida los de conversaciones viejas: por eso `_llamar_claude` pide `block_binding.prefix_mismatch_behavior: "drop_block"`
   (cabecera `thinking-binding-controls-2026-08-01`). No lo quites; `falso_claude.py` firma igual que la API y `prueba_asistente.py` lo comprueba.
-- Pruebas sin gastar: `api/pruebas/falso_claude.py` imita la API y `prueba_asistente.py` la usa (`ANTHROPIC_BASE_URL=http://127.0.0.1:<puerto>`) y `ANTHROPIC_API_KEY` falsa. No
+- Pruebas sin gastar: `api/pruebas/falso_claude.py` imita la API (también tarda con «lento N») y `prueba_asistente.py` y `prueba_procesos.py` la usan (`ANTHROPIC_BASE_URL=http://127.0.0.1:<puerto>`) y `ANTHROPIC_API_KEY` falsa. No
   pruebes contra la API real sin que el dueño lo pida (cuesta dinero).
 
 ## MCP y biblioteca

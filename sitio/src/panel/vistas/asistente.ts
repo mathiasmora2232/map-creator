@@ -1,21 +1,23 @@
 /* #asistente: chat con Claude en el panel. Usa las mismas herramientas que el servidor MCP (api/app/rutas/asistente.py → /api/asistente),
    que se ejecutan en el servidor con tu sesión: crear mapas con relieve, colocar objetos y paredes, versiones, biblioteca y diseñar
-   modelos 3D nuevos con piezas. El bucle va aquí: cada llamada es una vuelta (Claude + herramientas) y se repite mientras pida más.
+   modelos 3D nuevos con piezas. Todo el trabajo corre en el servidor (sitio/src/encargo.ts → api/app/rutas/encargos.py): aquí se crea el
+   encargo y se mira su avance; sigue aunque cambies de página o cierres la pestaña, y al volver se retoma.
    Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
    #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { $ } from '../../dom';
+import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, type Encargo, type ErrorEncargo } from '../../encargo';
 import type { AssetBiblioteca, SesionIA } from '../../tipos';
 import { cargarProyectos, principal, proyectos } from '../estado';
 import { cabecera } from '../piezas';
 
-interface Vuelta { content: any[]; stop_reason: string; resultados: any[]; n: number; titulo: string; revision?: string }
 interface Filtro { proyecto?: string; mapa?: string; asset?: string }
 
-const RUTA = '/api/asistente/sesiones', MAX_VUELTAS = 25, CONTEXTO = '<contexto>';
+const RUTA = '/api/asistente/sesiones', CONTEXTO = '<contexto>';
 let historial: any[] = [], sesion: SesionIA | null = null, lista: SesionIA[] = [], hayMas = false;
 let filtro: Filtro = {}, buscar = '', verArchivadas = false, turnoVista = 0, turnoLista = 0;
-let ocupado = false, activo: boolean | null = null, enlazado = false;
+let ocupado = false, configurado: boolean | null = null, enlazado = false;
+let encargo: Encargo | null = null, dejarDeMirar: (() => void) | null = null;
 
 const USOS: [string, string, string[]][] = [
   ['Crear mapas', 'Mapas en blanco con relieve, desde una plantilla o desde la biblioteca, ya amueblados.', [
@@ -45,6 +47,9 @@ const ETIQUETAS: Record<string, string> = {
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
   publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
   altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa',
+  // las del editor y el creador (sus conversaciones también se leen aquí)
+  estado_mapa: 'Mirando el mapa', construir: 'Construyendo', pintar_vegetacion: 'Pintando vegetación', medir: 'Midiendo', deshacer: 'Deshaciendo',
+  ver_modelo: 'Mirando el modelo', definir_modelo: 'Cambiando el modelo',
 };
 function etiqueta(b: any): string {
   const e = b.input || {}, n = Array.isArray(e.objetos) ? e.objetos.length : Array.isArray(e.paredes) ? e.paredes.length : Array.isArray(e.ids) ? e.ids.length : 0;
@@ -101,77 +106,91 @@ function pintar(): void {
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith(CONTEXTO))) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
       else if (b.type === 'tool_use') {
-        const r = resultados.get(b.id), el = añadir('m-her ' + (r && r.is_error ? 'err' : 'ok'), esc(etiqueta(b)));
+        const r = resultados.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
         if (b.name === 'crear_modelo' && r && !r.is_error) tarjetaModelo(String(r.content || ''));
       }
     }
   }
   rev(historial.length);
+  pintarEstado();
+}
+const etiquetaNombre = (nombre: string): string => ETIQUETAS[nombre] || nombre;
+function pintarEstado(): void {
+  const e = encargo; if (!e) return;
+  const donde = sesion?.origen === 'creador' ? 'que abras el creador' : 'que abras el editor de este mapa';
+  if (activo(e)) { añadir('m-her va', esc(actividad(e, etiquetaNombre, donde)) + (e.pasos ? ` <small>· paso ${e.pasos}</small>` : '')); return; }
+  const f = finalDe(e);
+  if (f) añadir(f.clase, esc(f.texto) + (f.reintentar && !soloLeer() ? ' <button type="button" class="btn fantasma peq" data-chat="reintentar">Reintentar</button>' : ''));
+}
+/** Repinta sin perder la posición si la persona subió a leer. */
+function repintar(): void {
+  const c = caja(), abajo = !c || c.scrollHeight - c.scrollTop - c.clientHeight < 40;
+  pintar(); estadoForm();
+  const c2 = caja(); if (c2 && abajo) c2.scrollTop = c2.scrollHeight;
 }
 function pintarRevision(t: string): void { añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); }
 
-async function vuelta(mensaje?: string): Promise<Vuelta> {
-  const r = await fetch('/api/asistente', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sesion: sesion!.id, desde: historial.length, mensaje }) });
-  const j = await r.json().catch(() => ({ error: 'Se cortó la conexión. Lo que terminó está guardado.' }));   // llegan espacios mientras Claude piensa; luego el JSON
-  if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
-  return j as Vuelta;
-}
-/** Vuelve a leer la conversación del servidor, que es quien manda (p. ej. tras un fallo a mitad). */
+/** Vuelve a leer la conversación del servidor, que es quien manda (p. ej. si se perdió un evento). */
 async function releer(): Promise<void> {
   if (!sesion) return;
-  try { const s = await api<SesionIA>(RUTA + '/' + sesion.id); historial = s.mensajes || []; sesion = s; } catch { /* se queda lo que había */ }
+  try { const s = await api<SesionIA & { encargo?: Encargo }>(RUTA + '/' + sesion.id); historial = s.mensajes || []; sesion = s; encargo = s.encargo || null; }
+  catch { /* se queda lo que había */ }
 }
 
-async function enviar(texto: string): Promise<void> {
-  texto = String(texto || '').trim(); if (!texto || ocupado) return;
+/** Mira la conversación abierta: mensajes nuevos y estado del encargo, en vivo. Se deja de mirar al salir de la vista. */
+function seguir(): void {
+  dejarDeMirar?.(); dejarDeMirar = null;
+  if (!sesion || !caja()) return;
+  const sid = sesion.id;
+  let antes = activo(encargo);
+  dejarDeMirar = mirar(sid, historial.length, {
+    mensaje: (n, m) => {
+      if (!caja()) { dejarDeMirar?.(); dejarDeMirar = null; return; }     // se salió de la vista
+      if (!sesion || sesion.id !== sid) return;
+      if (n === historial.length) { historial.push(m); repintar(); }
+      else if (n > historial.length) releer().then(() => { repintar(); seguir(); });
+    },
+    encargo: e => {
+      if (!sesion || sesion.id !== sid) return;
+      encargo = e; repintar();
+      if (antes && !activo(e)) { refrescarLista(); cargarProyectos().catch(() => { /* la lista del menú se actualiza en la próxima carga */ }); }
+      antes = activo(e);
+    },
+    revisiones: r => { if (sesion && sesion.id === sid) { sesion.revisiones = r; repintar(); } },
+  });
+}
+
+/** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
+async function enviar(texto?: string): Promise<void> {
+  const t = String(texto || '').trim();
+  if (ocupado || activo(encargo) || (texto !== undefined && !t)) return;
   ocupado = true; estadoForm();
-  const devolver = (): void => { const ta = $('#chatTexto') as HTMLTextAreaElement | null; if (ta && !ta.value) ta.value = texto; };
-  if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; }
-  añadir('m-yo', esc(texto));
-  let pensando = añadir('m-her va', 'Pensando'), cambios = false, enviado = false;
+  if (t) { if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; } añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
   try {
     if (!sesion) {
       sesion = await api<SesionIA>(RUTA, { method: 'POST', json: { origen: 'panel', ...filtro } });
       if (caja()) history.replaceState(null, '', '#asistente?s=' + sesion.id);
       pintarCabecera();
     }
-    for (let v = 0; v < MAX_VUELTAS; v++) {
-      const r = await vuelta(v === 0 ? texto : undefined);
-      enviado = true;
-      pensando?.remove(); pensando = null;
-      if (v === 0) historial.push({ role: 'user', content: texto });
-      if ((r.content || []).length) historial.push({ role: 'assistant', content: r.content });
-      if (r.titulo && sesion.titulo !== r.titulo) { sesion.titulo = r.titulo; pintarCabecera(); refrescarLista(); }
-      for (const b of r.content || []) {
-        if (b.type === 'text' && b.text) añadir('m-ia', formato(b.text));
-        else if (b.type === 'tool_use') {
-          const res = (r.resultados || []).find(x => x.tool_use_id === b.id), el = añadir('m-her ' + (res && res.is_error ? 'err' : 'ok'), esc(etiqueta(b)));
-          if (el && res && res.is_error) el.title = String(res.content || '');
-          if (res && !res.is_error && !/^(listar|ver|buscar|quien|medir|altura)/.test(b.name)) cambios = true;
-          if (b.name === 'crear_modelo' && res && !res.is_error) tarjetaModelo(String(res.content || ''));
-        }
-      }
-      if ((r.resultados || []).length) historial.push({ role: 'user', content: r.resultados });
-      if (r.revision) { sesion.revisiones = { ...sesion.revisiones, [String(r.n)]: r.revision }; pintarRevision(r.revision); }
-      if (historial.length !== r.n) await releer();
-      if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
-      if (r.stop_reason === 'max_tokens') { añadir('m-err', 'La respuesta se cortó por larga. Pídele que siga.'); break; }
-      if (r.stop_reason !== 'pause_turn' && (r.stop_reason !== 'tool_use' || !(r.resultados || []).length)) break;
-      if (v === MAX_VUELTAS - 1) { añadir('m-err', 'El asistente llevaba demasiados pasos seguidos y se detuvo. Escríbele «sigue» para que continúe.'); break; }
-      pensando = añadir('m-her va', 'Pensando');
-    }
-  } catch (e: any) {
-    await releer(); pintar();
-    if (!enviado) devolver();
-    añadir('m-err', esc(e.message || String(e)));
-  }
-  finally {
-    ocupado = false; estadoForm();
+    const r = await pedir<{ encargo: Encargo }>('/api/asistente', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, clave: nuevaClave() });
+    encargo = masNuevo(encargo, r.encargo);
+    if (!dejarDeMirar) seguir();
     refrescarLista();
-    if (cambios) cargarProyectos().catch(() => { /* la lista del menú se actualiza en la próxima carga */ });
-    ($('#chatTexto') as HTMLTextAreaElement | null)?.focus();
+  } catch (e: any) {
+    const x = e as ErrorEncargo;
+    if (x.code === 'ocupada' && x.datos?.encargo) encargo = masNuevo(encargo, x.datos.encargo);
+    else if (x.code === 'desactualizada') await releer();
+    seguir(); pintar();
+    añadir('m-err', esc(x.message || String(x)));
+    const ta = $('#chatTexto') as HTMLTextAreaElement | null; if (t && ta && !ta.value) ta.value = t;
   }
+  finally { ocupado = false; repintar(); ($('#chatTexto') as HTMLTextAreaElement | null)?.focus(); }
+}
+async function detener(): Promise<void> {
+  if (!encargo) return;
+  try { encargo = masNuevo(encargo, (await pedir<{ encargo: Encargo }>(ENC + encargo.id + '/detener', {})).encargo); repintar(); }
+  catch (e: any) { aviso(e.message, 'err'); }
 }
 
 /* ───────── lista de conversaciones ───────── */
@@ -244,14 +263,15 @@ async function asociar(): Promise<void> {
 
 async function accionChat(a: string, el: HTMLElement): Promise<void> {
   if (a === 'mas') { refrescarLista(true); return; }
+  if (a === 'reintentar') { enviar(); return; }
   if (a === 'asociar') { asociar(); return; }
   if (a === 'renombrar' && sesion) {
     const t = prompt('Nombre de la conversación', sesion.titulo);
     if (t && t.trim()) await cambiarSesion({ titulo: t });
     return;
   }
-  if (ocupado) { aviso('Espera a que termine.'); return; }
   if (a === 'abrir') { location.hash = '#asistente?s=' + el.dataset.sid; return; }
+  if (ocupado) { aviso('Espera un momento.'); return; }
   if (a === 'archivar' && sesion) {
     const archivar = !sesion.archivada;
     await cambiarSesion({ archivada: archivar });
@@ -260,7 +280,7 @@ async function accionChat(a: string, el: HTMLElement): Promise<void> {
   }
   if (a === 'todas') filtro = {};
   if (a === 'nueva' || a === 'archivar' || a === 'todas') {
-    sesion = null; historial = [];
+    dejarDeMirar?.(); dejarDeMirar = null; sesion = null; historial = []; encargo = null;
     if (location.hash === hashFiltro()) vistaAsistente(); else location.hash = hashFiltro();
   }
 }
@@ -268,9 +288,9 @@ async function accionChat(a: string, el: HTMLElement): Promise<void> {
 /* Las del editor y las del creador usan sus herramientas: aquí se leen y se siguen allí. */
 const soloLeer = (): boolean => !!sesion && sesion.origen !== 'panel';
 function estadoForm(): void {
-  const b = $('#chatEnviar') as HTMLButtonElement | null;
+  const b = $('#chatEnviar') as HTMLButtonElement | null, trabajando = activo(encargo);
   const l = $('#chatForm'); if (l) l.hidden = soloLeer();
-  if (b) { b.disabled = ocupado; b.textContent = ocupado ? 'Trabajando…' : 'Enviar'; }
+  if (b) { b.disabled = ocupado; b.textContent = trabajando ? 'Detener' : 'Enviar'; b.classList.toggle('peligro', trabajando); }
 }
 
 const AVISO_APAGADO = `<div class="vacio"><h3>El asistente no está activado en este servidor</h3>
@@ -286,20 +306,21 @@ function pieFiltro(): string {
 
 export async function vistaAsistente(): Promise<void> {
   const t = ++turnoVista, q = new URLSearchParams(location.hash.split('?')[1] || ''), sid = q.get('s');
+  dejarDeMirar?.(); dejarDeMirar = null;
   if (!sid && !ocupado) {
     filtro = {};
     for (const k of ['proyecto', 'mapa', 'asset'] as const) { const v = q.get(k); if (v) filtro[k] = v; }
-    sesion = null; historial = [];
+    sesion = null; historial = []; encargo = null;
   }
   principal.innerHTML = cabecera('Asistente', 'Pídele en lenguaje normal que cree mapas, diseñe objetos 3D, coloque cosas o publique en la biblioteca. Trabaja con tus permisos y guarda versiones antes de cambios grandes.',
     '<button class="btn prim" type="button" data-chat="nueva">Conversación nueva</button>')
     + '<div id="chatZona"><div class="cargando">Cargando…</div></div>';
-  if (activo === null) {
-    try { const c = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json()); activo = !!(c && c.asistente); } catch { activo = false; }
+  if (configurado === null) {
+    try { const c = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json()); configurado = !!(c && c.asistente); } catch { configurado = false; }
   }
-  if (sid && !ocupado && (!sesion || sesion.id !== sid || !historial.length)) {
-    try { const s = await api<SesionIA>(RUTA + '/' + encodeURIComponent(sid)); if (t !== turnoVista) return; sesion = s; historial = s.mensajes || []; }
-    catch (e: any) { if (t !== turnoVista) return; sesion = null; historial = []; aviso(e.message, 'err'); }
+  if (sid && !ocupado) {      // siempre del servidor: al volver a la página, el encargo pudo avanzar o terminar
+    try { const s = await api<SesionIA & { encargo?: Encargo }>(RUTA + '/' + encodeURIComponent(sid)); if (t !== turnoVista) return; sesion = s; historial = s.mensajes || []; encargo = s.encargo || null; }
+    catch (e: any) { if (t !== turnoVista) return; sesion = null; historial = []; encargo = null; aviso(e.message, 'err'); }
   }
   const z = $('#chatZona'); if (!z || t !== turnoVista) return;
   const s = sesion, delCreador = !!s && s.origen === 'creador';
@@ -314,16 +335,20 @@ export async function vistaAsistente(): Promise<void> {
       <label class="chk"><input type="checkbox" id="chatArch"${verArchivadas ? ' checked' : ''}> Archivadas</label>
     </aside>
     <div class="chat"><div class="chat-cab" id="chatCab"></div>
-      ${activo ? `<div class="chat-msjs" id="chatMsjs" aria-live="polite"></div>
+      ${configurado ? `<div class="chat-msjs" id="chatMsjs" aria-live="polite"></div>
       ${s && soloLeer() ? `<p class="chat-editor">Esta conversación es del ${delCreador ? 'creador de assets' : 'editor'}. ${irEditor ? `<a class="btn prim peq" href="${irEditor}">Seguirla allí</a>` : 'Ya no puedes editar su mapa, así que solo se puede leer.'}</p>` : ''}
       <form id="chatForm" class="chat-form"><textarea id="chatTexto" rows="2" placeholder="Por ejemplo: «crea un parque con un lago y diseña una banca de madera para ponerla alrededor»" aria-label="Mensaje para el asistente"></textarea>
         <button class="btn prim" id="chatEnviar" type="submit">Enviar</button></form>
       <p class="ayuda chat-pie">Usa Claude (Anthropic). Cada mensaje puede hacer varias llamadas; hay un límite por hora. Las conversaciones se guardan en tu cuenta y solo las ves tú.</p>`
     : (s ? '<div class="chat-msjs" id="chatMsjs"></div>' : '') + AVISO_APAGADO}</div></div>`;
-  pintarCabecera(); refrescarLista(); pintar(); estadoForm();
+  pintarCabecera(); refrescarLista(); pintar(); estadoForm(); seguir();
   const f = $('#chatForm') as HTMLFormElement | null, ta = $('#chatTexto') as HTMLTextAreaElement | null;
   if (f && ta) {
-    f.addEventListener('submit', e => { e.preventDefault(); const v = ta.value; if (ocupado) return; ta.value = ''; enviar(v); });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      if (activo(encargo)) { detener(); return; }
+      const v = ta.value; if (ocupado || !v.trim()) return; ta.value = ''; enviar(v);
+    });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
     if (!soloLeer()) ta.focus();
   }
