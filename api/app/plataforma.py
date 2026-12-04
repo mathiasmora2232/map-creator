@@ -22,6 +22,12 @@ COLS_VERSION = ["terreno", "grupos", "zonas", "guias", "calcos", "etiquetas", "r
 MAX_EXPORTAR_ARCHIVOS = 25 * 1024 * 1024
 
 
+INSTRUCCIONES_ESPACIO = """Medidas: no calcules a ojo. medir_objetos, medir_distancias, altura_terreno, buscar_espacio_libre y alinear_objetos dan el dato exacto. Al
+colocar o mover, el resultado trae «revision»: si hay algo pendiente, corrígelo (suele venir un sitio_libre). Al terminar, el servidor revisa
+solo lo que creaste y apoya lo que quedó flotando o hundido; para lo que va en el aire a propósito pasa en_alto=true. No muevas objetos que
+no creaste sin decirlo."""
+
+
 def ahora_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -183,7 +189,11 @@ async def tipos_validos(pid) -> dict:
 async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
     if not objetos_ or len(objetos_) > 500:
         raise error("Entre 1 y 500 objetos por llamada.")
+    from . import espacio
     modelos = await tipos_validos(pid)
+    m = await espacio.cargar(pid, mapa)
+    async with db.pool.acquire() as con:
+        assets = await leer_col(con, pid, "assets")
     docs, ids, errores = [], [], []
     for j, o in enumerate(objetos_):
         tipo = str(o.get("tipo", ""))
@@ -196,8 +206,12 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
         except (KeyError, TypeError, ValueError):
             errores.append("#%d: faltan x o z" % j)
             continue
-        datos = dict(it["datos"]) if it else {"sx": 1, "sy": 1, "sz": 1}
-        datos.update({"x": x, "y": float(o.get("y") or 0), "z": z, "giroY": float(o.get("giro") or 0)})
+        datos = dict(it["datos"]) if it else {}
+        if not it:      # modelo importado: su tamaño de verdad, como lo coloca el editor
+            a = assets.get(tipo[len("modelo:"):]) or {}
+            d0, k0 = a.get("d0") or [1, 1, 1], a.get("escala") or 1
+            datos = {"sx": d0[0] * k0, "sy": d0[1] * k0, "sz": d0[2] * k0, "color": "#ffffff"}
+        datos.update({"x": x, "y": float(o["y"]) if isinstance(o.get("y"), (int, float)) else m.altura(x, z), "z": z, "giroY": float(o.get("giro") or 0)})
         f = o.get("escala")
         if isinstance(f, (int, float)) and f > 0 and f != 1:
             for k in ("sx", "sy", "sz"):
@@ -206,7 +220,7 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
         if isinstance(o.get("datos"), dict):
             datos.update({k: v for k, v in o["datos"].items() if k not in ("x", "z")})
         id_ = nuevo_id(mapa) + str(j)
-        props = {"nombre": str(o["nombre"])[:80]} if o.get("nombre") else None
+        props = dict({"ia": True}, **({"nombre": str(o["nombre"])[:80]} if o.get("nombre") else {}), **({"libre": True} if o.get("en_alto") is True else {}))
         docs.append((id_, doc_nuevo(mapa, id_, it["tipo"] if it else tipo, datos, usuario["nombre"], props)))
         ids.append(id_)
     if docs:
@@ -235,11 +249,100 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
         if t.get("color"):
             datos["color"] = str(t["color"])[:9]
         id_ = nuevo_id(mapa) + "m" + str(j)
-        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"])))
+        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"], {"ia": True})))
         ids.append(id_)
     if docs:
         await escribir(pid, {"cambios": docs}, usuario["id"])
     return {"creadas": len(ids), "ids": ids}
+
+
+FORMAS_TECHO = ("plano", "una_pendiente", "dos_aguas", "cuatro_aguas", "galpon", "industrial")
+FORMAS_ESCALERA = ("recta", "L", "U", "caracol")
+
+
+def datos_losa(t: dict, techo: bool) -> dict:
+    """Piso o techo como los del editor: contorno en `puntos` [[x, z], …], o un rectángulo con x, z (centro), ancho y fondo."""
+    if t.get("puntos"):
+        pts = [[float(a), float(b)] for a, b in t["puntos"]][:200]
+        if len(pts) < 3:
+            raise ValueError
+    else:
+        x, z, w, f = (float(t[k]) for k in ("x", "z", "ancho", "fondo"))
+        if w <= 0 or f <= 0:
+            raise ValueError
+        pts = [[x - w / 2, z - f / 2], [x + w / 2, z - f / 2], [x + w / 2, z + f / 2], [x - w / 2, z + f / 2]]
+    if any(not math.isfinite(v) for p in pts for v in p):
+        raise ValueError
+    cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+    xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+    grosor = float(t.get("grosor") or (0.15 if techo else 0.03))
+    d = {"x": cx, "y": float(t.get("y") or (2.6 if techo else 0)), "z": cz, "giroY": 0, "puntos": [[round(a - cx, 4), round(b - cz, 4)] for a, b in pts],
+         "grosor": grosor, "color": str(t.get("color") or ("#b9b4aa" if techo else "#cfc7b8"))[:9],
+         "sx": max(xs) - min(xs), "sy": grosor, "sz": max(zs) - min(zs)}
+    if techo and t.get("forma") in FORMAS_TECHO:
+        # sin el resto de campos: el editor usa los normales de cada forma
+        d["forma"] = t["forma"]
+        if t.get("inclinacion") is not None:
+            d["inclinacion"] = min(60.0, max(3.0, float(t["inclinacion"])))
+    elif not techo:
+        d["alto"] = float(t.get("alto") or 2.6)
+    return d
+
+
+def datos_escalera(t: dict) -> dict:
+    """Escalera del editor a partir del pie (x, z), el rumbo en grados y lo que sube. Mismas cuentas que `normalizar` y `desfase`
+    (editor/src/construccion/escaleras.ts y escaleras_pro.ts)."""
+    px, pz, giro = float(t["x"]), float(t["z"]), float(t.get("giro") or 0)
+    alto = min(30.0, max(0.2, float(t.get("alto") or 2.8)))
+    forma = t.get("forma") if t.get("forma") in FORMAS_ESCALERA else "recta"
+    n = max(1, math.ceil(alto / 0.18 - 1e-6))
+    h = max(0.25, min(0.32, 0.63 - 2 * alto / n))
+    W = max(0.5, float(t.get("ancho") or 1.1))
+    s = 1 if t.get("lado") == "der" else -1
+    ox = oz = 0.0
+    if forma == "L":
+        n1 = max(1, math.ceil(n / 2))
+        L1, L2 = (n1 - 1) * h + W, (n - n1) * h
+        sx, sz, ox, oz = L1, W + L2, L1 / 2, s * L2 / 2
+    elif forma == "U" and n >= 3:
+        n1, g = math.ceil(n / 2), 0.1
+        x0, x1, zc = min(0.0, (2 * n1 - 1 - n) * h), (n1 - 1) * h + W, s * (W + g)
+        z0, z1 = min(-W / 2, zc - W / 2), max(W / 2, zc + W / 2)
+        sx, sz, ox, oz = x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2
+    elif forma == "caracol":
+        sx = sz = 2 * max(0.6, float(t.get("radio") or W))
+    else:
+        forma, sx, sz = "recta", n * h, W
+        ox = sx / 2
+    a = math.radians(giro)
+    d = {"forma": forma, "x": px + ox * math.cos(a) + oz * math.sin(a), "y": float(t.get("y") or 0), "z": pz - ox * math.sin(a) + oz * math.cos(a), "giroY": giro,
+         "alto": alto, "n": n, "ancho": W, "giro": "der" if s > 0 else "izq", "estilo": "maciza", "sx": sx, "sy": alto, "sz": sz, "origen": "base",
+         "barandas": t.get("barandas") if t.get("barandas") in ("ambas", "izq", "der", "ninguna") else "ninguna", "color": str(t.get("color") or "#b9b4aa")[:9]}
+    if forma == "caracol":
+        d["radio"] = sx / 2
+    return d
+
+
+async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario) -> dict:
+    """Pisos, techos y escaleras de verdad (los mismos objetos que hace una persona en el editor): cada uno por separado, y el editor abre
+    solo los huecos donde una escalera llega a un piso o techo."""
+    docs, ids = [], []
+    if not 1 <= len(pisos) + len(techos) + len(escaleras) <= 300:
+        raise error("Entre 1 y 300 piezas por llamada.")
+    for tipo, lista, nombre, hacer in (("habitacion", pisos, "Piso", lambda t: datos_losa(t, False)), ("techo", techos, "Techo", lambda t: datos_losa(t, True)),
+                                       ("escalera", escaleras, "Escalera", datos_escalera)):
+        for j, t in enumerate(lista):
+            try:
+                datos = hacer(t)
+                if any(isinstance(v, float) and not math.isfinite(v) for v in datos.values()):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise error("%s #%d: faltan medidas o no son números." % (nombre, j))
+            id_ = nuevo_id(mapa) + tipo[0] + str(j)
+            docs.append((id_, doc_nuevo(mapa, id_, tipo, datos, usuario["nombre"], {"ia": True, "nombre": str(t.get("nombre") or nombre)[:80]})))
+            ids.append(id_)
+    await escribir(pid, {"cambios": docs}, usuario["id"])
+    return {"creados": len(ids), "ids": ids}
 
 
 async def _docs_por_ids(pid, ids: list[str]) -> dict:
@@ -276,7 +379,9 @@ async def editar(pid, cambios_: list[dict], usuario) -> dict:
             dd.update(c["datos"])
         nuevo = dict(d, datos=limpiar_datos(dd, d.get("tipo", "")), actualizado=ahora_iso())
         if c.get("nombre"):
-            nuevo["props"] = dict(d.get("props") or {}, nombre=str(c["nombre"])[:80])
+            nuevo["props"] = dict(nuevo.get("props") or {}, nombre=str(c["nombre"])[:80])
+        if isinstance(c.get("en_alto"), bool):
+            nuevo["props"] = dict(nuevo.get("props") or {}, libre=c["en_alto"])
         escritos.append((doc_id, nuevo))
     if escritos:
         await escribir(pid, {"cambios": escritos}, usuario["id"])

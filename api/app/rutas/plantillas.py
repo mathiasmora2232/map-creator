@@ -58,7 +58,7 @@ async def lista(usuario) -> list:
     async with db.pool.acquire() as con:
         filas = await con.fetch(
             "SELECT t.id, t.nombre, t.descripcion, t.visibilidad, t.usos, t.n_documentos, t.creado, t.actualizado, t.autor_id, u.nombre AS autor "
-            "FROM plantillas t JOIN usuarios u ON u.id = t.autor_id WHERE t.visibilidad = 'publica' OR t.autor_id = $1 "
+            "FROM plantillas t JOIN usuarios u ON u.id = t.autor_id WHERE (t.visibilidad = 'publica' AND NOT t.retirado) OR t.autor_id = $1 "
             "ORDER BY (t.autor_id = $1) DESC, t.usos DESC, t.creado DESC LIMIT 200", usuario["id"])
     for f in filas:
         mia = f["autor_id"] == usuario["id"]
@@ -73,7 +73,7 @@ async def existe(con, plantilla: str, usuario) -> bool:
     if plantilla in BASE or plantilla in SEMILLAS:
         return True
     tid = parsear_uuid(plantilla[2:]) if plantilla.startswith("u:") else None
-    return bool(tid and await con.fetchval("SELECT 1 FROM plantillas WHERE id = $1 AND (visibilidad = 'publica' OR autor_id = $2)", tid, usuario["id"]))
+    return bool(tid and await con.fetchval("SELECT 1 FROM plantillas WHERE id = $1 AND ((visibilidad = 'publica' AND NOT retirado) OR autor_id = $2)", tid, usuario["id"]))
 
 
 async def mapa_de(con, plantilla: str, nombre_slug: str) -> str:
@@ -176,6 +176,8 @@ async def cambiar(tid: str, datos: CambioPlantilla, usuario=Depends(usuario_actu
     t = parsear_uuid(tid[2:] if tid.startswith("u:") else tid)
     async with db.pool.acquire() as con, con.transaction():
         f = await _mia(con, t, usuario, admin_vale=False)
+        if datos.visibilidad == "publica" and await con.fetchval("SELECT retirado FROM plantillas WHERE id = $1", t):
+            raise HTTPException(403, {"error": "Un administrador retiró este mapa; no se puede volver a publicar.", "code": "permission_denied"})
         if datos.nombre is not None or datos.descripcion is not None or datos.visibilidad:
             await con.execute("UPDATE plantillas SET nombre = coalesce($2, nombre), descripcion = coalesce($3, descripcion), visibilidad = coalesce($4, visibilidad), "
                               "actualizado = now() WHERE id = $1", t, datos.nombre and datos.nombre.strip(), datos.descripcion, datos.visibilidad)

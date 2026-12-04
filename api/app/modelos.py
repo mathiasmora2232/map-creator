@@ -1,140 +1,44 @@
-"""Modelos 3D hechos con piezas simples (caja, cilindro, cono, esfera, cúpula, prisma): de una lista de piezas a un .glb y su miniatura.
+"""Modelos 3D hechos con piezas: de una lista de piezas a un .glb y su miniatura.
 
-Lo usan la herramienta `crear_modelo` (MCP y asistente) y `POST /api/biblioteca/modelos`. Sin dependencias: mallas, glTF binario y una
-miniatura SVG isométrica (data URL) se calculan aquí en Python.
+Lo usan la herramienta `crear_modelo` (MCP y asistente), el creador de assets y `POST /api/biblioteca/modelos`. Sin dependencias: mallas
+(mallas.py), glTF binario y miniatura PNG se calculan aquí en Python.
 
-Pieza: {"forma": "caja"|"cilindro"|"cono"|"esfera"|"cupula"|"prisma", "centro": [x, y, z], "tamano": [ancho X, alto Y, fondo Z],
-        "giro": [rx, ry, rz] (grados, orden XYZ), "color": "#rrggbb", "rugosidad": 0–1, "metal": 0–1, "opacidad": 0–1,
-        "brillo": true (emite luz con su color), "arriba": 0–1 (solo cilindro: radio de arriba / radio de abajo)}
+Pieza: {"forma": …, "centro": [x, y, z], "tamano": [ancho X, alto Y, fondo Z], "giro": [rx, ry, rz] (grados, orden XYZ), "color": "#rrggbb",
+        "rugosidad", "metal", "opacidad": 0–1, "brillo": true (emite luz), "detalle": "basico" | "medio" | "alto"}
+Además, según la forma (ver INSTRUCCIONES_MODELO en mcp_servidor.py): arriba, bisel, perfil, camino, radio, secciones, recto, irregular,
+semilla. Y solo al pedirlo (se convierten en piezas normales al validar): material, repetir, espejo.
+Texturas (texturas.py): "textura": {"id", "escala", "giro", "mover", "tinte", "brillo"} y, en una caja, "caras": {"arriba": {...}, ...}.
 En metros. El modelo se recoloca con la base en y = 0 y centrado en X y Z, que es como lo coloca el editor.
 """
 import base64
+import colorsys
 import json
 import math
 import re
 import struct
+import zlib
 
-FORMAS = ("caja", "cilindro", "cono", "esfera", "cupula", "prisma")
+from . import mallas, texturas
+from .mallas import DETALLES, FORMAS
+
 MAX_PIEZAS = 400
-SEG = 20          # lados de cilindros y conos
-SEG_ESF = (16, 10)
 MAX_MINI = 190_000
+TOPE = {"basico": 6_000, "medio": 25_000, "alto": 70_000}     # triángulos por modelo según el detalle más alto que usa
+
+# Acabados con nombre: (color por defecto, rugosidad, metal, opacidad)
+MATERIALES = {
+    "madera": ("#8f6b47", .72, 0, 1), "madera_oscura": ("#5a4130", .65, 0, 1), "madera_clara": ("#b89a74", .7, 0, 1), "corteza": ("#5d4a39", .95, 0, 1),
+    "acero": ("#8d9296", .38, 1, 1), "acero_pulido": ("#b9bdc0", .16, 1, 1), "cromo": ("#d2d5d8", .06, 1, 1), "hierro_forjado": ("#2d2f31", .55, .85, 1),
+    "aluminio": ("#b4b7ba", .4, 1, 1), "laton": ("#a8894f", .3, 1, 1), "cobre": ("#9c6246", .35, 1, 1), "oxido": ("#6f4a35", .92, .3, 1),
+    "pintura_coche": ("#7d1f22", .22, .35, 1), "pintura_mate": ("#a9a69e", .8, 0, 1), "goma": ("#1d1d1e", .92, 0, 1), "plastico": ("#3c4044", .5, 0, 1),
+    "vidrio": ("#a9bcc4", .05, 0, .32), "vidrio_tintado": ("#1b2226", .06, .1, .82), "agua": ("#4d7482", .06, 0, .6), "piedra": ("#8b867c", .92, 0, 1),
+    "hormigon": ("#9a9790", .9, 0, 1), "ladrillo": ("#8a5443", .9, 0, 1), "marmol": ("#d8d4cc", .25, 0, 1), "ceramica": ("#dcd9d2", .22, 0, 1), "teja": ("#92503c", .85, 0, 1),
+    "yeso": ("#d9d4c8", .95, 0, 1), "tela": ("#78808a", .97, 0, 1), "cuero": ("#59402f", .55, 0, 1), "follaje": ("#4d6138", .95, 0, 1), "tierra": ("#665240", 1, 0, 1), "luz": ("#f3e3bd", .5, 0, 1),
+}
 
 
 class ErrorModelo(ValueError):
     pass
-
-
-# ───────────── mallas unitarias (centradas, tamaño 1) ─────────────
-
-def _caja():
-    v, n, t = [], [], []
-    caras = [((1, 0, 0), (0, 0, -1), (0, 1, 0)), ((-1, 0, 0), (0, 0, 1), (0, 1, 0)), ((0, 1, 0), (1, 0, 0), (0, 0, -1)),
-             ((0, -1, 0), (1, 0, 0), (0, 0, 1)), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, 0, -1), (-1, 0, 0), (0, 1, 0))]
-    for nn, u, w in caras:
-        b = len(v)
-        for su, sw in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            v.append(tuple(0.5 * nn[k] + 0.5 * su * u[k] + 0.5 * sw * w[k] for k in range(3)))
-            n.append(nn)
-        t += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-    return v, n, t
-
-
-def _revolucion(r_abajo: float, r_arriba: float):
-    v, n, t = [], [], []
-    pend = (r_abajo - r_arriba)   # altura 1
-    for i in range(SEG + 1):
-        a = 2 * math.pi * i / SEG
-        c, s = math.cos(a), math.sin(a)
-        ln = math.hypot(1, pend)
-        nn = (c / ln, pend / ln, s / ln)
-        v += [(r_abajo * c, -0.5, r_abajo * s), (r_arriba * c, 0.5, r_arriba * s)]
-        n += [nn, nn]
-    for i in range(SEG):
-        a, b = 2 * i, 2 * i + 2
-        t += [(a, a + 1, b + 1), (a, b + 1, b)]
-    for y, r, ny in ((-0.5, r_abajo, -1), (0.5, r_arriba, 1)):
-        if r <= 1e-6:
-            continue
-        c0 = len(v)
-        v.append((0, y, 0)); n.append((0, ny, 0))
-        for i in range(SEG):
-            a = 2 * math.pi * i / SEG
-            v.append((r * math.cos(a), y, r * math.sin(a))); n.append((0, ny, 0))
-        for i in range(SEG):
-            p, q = c0 + 1 + i, c0 + 1 + (i + 1) % SEG
-            t.append((c0, p, q) if ny < 0 else (c0, q, p))
-    return v, n, t
-
-
-def _esfera(mitad: bool):
-    v, n, t = [], [], []
-    seg, an = SEG_ESF
-    filas = an // 2 if mitad else an
-    for j in range(filas + 1):
-        th = (math.pi / 2) * j / filas if mitad else math.pi * j / an
-        for i in range(seg + 1):
-            ph = 2 * math.pi * i / seg
-            x, y, z = math.sin(th) * math.cos(ph), math.cos(th), math.sin(th) * math.sin(ph)
-            # media esfera: base en y = -0.5, alto 1 (de -0.5 a 0.5), radio 0.5 en XZ
-            v.append((0.5 * x, y - 0.5, 0.5 * z) if mitad else (0.5 * x, 0.5 * y, 0.5 * z))
-            n.append((x, y, z))
-    for j in range(filas):
-        for i in range(seg):
-            a, b = j * (seg + 1) + i, (j + 1) * (seg + 1) + i
-            t += [(a, a + 1, b + 1), (a, b + 1, b)]
-    if mitad:
-        c0 = len(v)
-        v.append((0, -0.5, 0)); n.append((0, -1, 0))
-        for i in range(seg):
-            ph = 2 * math.pi * i / seg
-            v.append((0.5 * math.cos(ph), -0.5, 0.5 * math.sin(ph))); n.append((0, -1, 0))
-        for i in range(seg):
-            t.append((c0, c0 + 1 + i, c0 + 1 + (i + 1) % seg))
-    return v, n, t
-
-
-def _prisma():
-    """Sección triangular en XY (base abajo, vértice arriba en el centro), extruida en Z: un tejado a dos aguas."""
-    A, B, C = (-0.5, -0.5), (0.5, -0.5), (0, 0.5)
-    v, n, t = [], [], []
-
-    def quad(p, nn):
-        b = len(v)
-        v.extend(p); n.extend([nn] * 4)
-        t.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
-
-    ln = math.hypot(1, 0.5)
-    quad([(A[0], A[1], 0.5), (A[0], A[1], -0.5), (B[0], B[1], -0.5), (B[0], B[1], 0.5)], (0, -1, 0))
-    quad([(B[0], B[1], 0.5), (B[0], B[1], -0.5), (C[0], C[1], -0.5), (C[0], C[1], 0.5)], (1 / ln, 0.5 / ln, 0))
-    quad([(C[0], C[1], 0.5), (C[0], C[1], -0.5), (A[0], A[1], -0.5), (A[0], A[1], 0.5)], (-1 / ln, 0.5 / ln, 0))
-    for z, nz in ((0.5, 1), (-0.5, -1)):
-        b = len(v)
-        v += [(A[0], A[1], z), (B[0], B[1], z), (C[0], C[1], z)]; n += [(0, 0, nz)] * 3
-        t.append((b, b + 1, b + 2) if nz > 0 else (b, b + 2, b + 1))
-    return v, n, t
-
-
-_CACHE: dict = {}
-
-
-def _unitaria(forma: str, arriba: float):
-    k = (forma, round(arriba, 3))
-    if k not in _CACHE:
-        if forma == "caja":
-            m = _caja()
-        elif forma == "cilindro":
-            m = _revolucion(0.5, 0.5 * arriba)
-        elif forma == "cono":
-            m = _revolucion(0.5, 0.0)
-        elif forma == "esfera":
-            m = _esfera(False)
-        elif forma == "cupula":
-            m = _esfera(True)
-        else:
-            m = _prisma()
-        _CACHE[k] = m
-    return _CACHE[k]
 
 
 # ───────────── validación ─────────────
@@ -165,20 +69,242 @@ def _color(c) -> tuple:
     return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
 
 
+def _lista(v, n, minimo, maximo, campo, lo=0.0, hi=1.0):
+    if not isinstance(v, (list, tuple)) or not minimo <= len(v) <= maximo:
+        raise ErrorModelo("%s necesita entre %d y %d puntos." % (campo, minimo, maximo))
+    out = []
+    for q in v:
+        if not isinstance(q, (list, tuple)) or len(q) != n:
+            raise ErrorModelo("cada punto de %s tiene que ser una lista de %d números." % (campo, n))
+        # fuera de rango no se recorta en silencio: deformaría la pieza
+        if any(isinstance(x, (int, float)) and not lo - 0.02 <= x <= hi + 0.02 for x in q):
+            raise ErrorModelo("los números de %s van de %g a %g (son proporciones del tamano, no metros)." % (campo, lo, hi))
+        out.append(tuple(round(_num(x, 0, lo, hi, campo), 5) for x in q))
+    return out
+
+
+def _sin_repetidos(P):
+    out = [P[0]]
+    for q in P[1:]:
+        if max(abs(a - b) for a, b in zip(q, out[-1])) > 1e-6:
+            out.append(q)
+    return out
+
+
+def _cruzado(P) -> bool:
+    def lado(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    n = len(P)
+    for i in range(n):
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            a, b, c, d = P[i], P[(i + 1) % n], P[j], P[(j + 1) % n]
+            if lado(a, b, c) * lado(a, b, d) < -1e-14 and lado(c, d, a) * lado(c, d, b) < -1e-14:
+                return True
+    return False
+
+
+def _geometria(p: dict, forma: str) -> dict:
+    """Los campos propios de cada forma, ya limpios."""
+    g = {"perfil": None, "camino": None, "secciones": None, "radio": 0.0, "recto": False, "irregular": 0.0, "semilla": 0, "bisel": 0.0, "arriba": 1.0}
+    if forma in ("caja", "cilindro", "cono", "extrusion"):
+        g["bisel"] = _num(p.get("bisel"), 0, 0, 5, "bisel")
+    if forma == "cilindro":
+        g["arriba"] = _num(p.get("arriba"), 1, 0, 4, "arriba")
+    if forma in ("esfera", "cupula", "torno"):
+        g["irregular"] = _num(p.get("irregular"), 0, 0, 0.5, "irregular")
+        g["semilla"] = int(_num(p.get("semilla"), 0, 0, 9999, "semilla"))
+    if forma == "torno":
+        g["perfil"] = _sin_repetidos(_lista(p.get("perfil"), 2, 2, 40, "perfil"))
+        if len(g["perfil"]) < 2 or max(q[0] for q in g["perfil"]) <= 1e-4:
+            raise ErrorModelo("perfil no tiene volumen.")
+    elif forma == "extrusion":
+        P = _sin_repetidos(_lista(p.get("perfil"), 2, 3, 60, "perfil"))
+        if len(P) > 1 and max(abs(a - b) for a, b in zip(P[0], P[-1])) < 1e-6:
+            P.pop()
+        if len(P) < 3 or abs(mallas.area2(P)) < 1e-6:
+            raise ErrorModelo("perfil no encierra ningún área.")
+        if _cruzado(P):
+            raise ErrorModelo("perfil se cruza consigo mismo: da los puntos del contorno en orden.")
+        g["perfil"] = P
+    elif forma == "tubo":
+        g["camino"] = _sin_repetidos(_lista(p.get("camino"), 3, 2, 60, "camino"))
+        if len(g["camino"]) < 2:
+            raise ErrorModelo("camino necesita al menos 2 puntos distintos.")
+        g["radio"] = _num(p.get("radio"), 0.02, 0.001, 50, "radio")
+        g["recto"] = bool(p.get("recto"))
+    elif forma == "loft":
+        if not isinstance(p.get("secciones"), (list, tuple)):
+            raise ErrorModelo("secciones necesita entre 2 y 40 secciones.")
+        S = [list(q) + [1, 0.5][len(q) - 4:] if isinstance(q, (list, tuple)) and len(q) in (4, 5) else q for q in p["secciones"]]
+        S = _lista(S, 6, 2, 40, "secciones", 0, 1.6)
+        S = sorted((min(1.0, a[0]), max(0.002, a[1]), min(a[2], a[3]), max(a[2], a[3], min(a[2], a[3]) + 0.002), a[4], min(1.0, a[5])) for a in S)
+        if any(b[0] - a[0] < 1e-4 for a, b in zip(S, S[1:])):
+            raise ErrorModelo("dos secciones tienen la misma z.")
+        g["secciones"] = S
+        g["recto"] = bool(p.get("recto"))
+    return g
+
+
+def _ruido(*xs) -> float:
+    """Azar repetible en [-1, 1]."""
+    h = zlib.crc32(("|".join(str(x) for x in xs)).encode())
+    return (h % 20001) / 10000 - 1
+
+
+def _reflejar(p: dict, eje: str) -> dict:
+    q = dict(p)
+    c, g = list(_vec(p.get("centro"), (0, 0, 0), -500, 500, "centro")), list(_vec(p.get("giro"), (0, 0, 0), -360, 360, "giro"))
+    for k, largo in (("perfil", 2), ("camino", 3), ("secciones", 4)):
+        if p.get(k) is not None and not (isinstance(p[k], (list, tuple)) and all(isinstance(a, (list, tuple)) and len(a) >= largo and all(isinstance(x, (int, float)) for x in a) for a in p[k])):
+            raise ErrorModelo("%s no es una lista de puntos." % k)
+    if eje == "x":
+        c[0], g[1], g[2] = -c[0], -g[1], -g[2]
+        if p.get("forma") == "extrusion" and p.get("perfil"):
+            q["perfil"] = [[1 - a[0], a[1]] for a in reversed(p["perfil"])]
+        if p.get("camino"):
+            q["camino"] = [[1 - a[0], a[1], a[2]] for a in p["camino"]]
+    else:
+        c[2], g[0], g[1] = -c[2], -g[0], -g[1]
+        if p.get("camino"):
+            q["camino"] = [[a[0], a[1], 1 - a[2]] for a in p["camino"]]
+        if p.get("secciones"):
+            q["secciones"] = [[1 - a[0]] + list(a[1:]) for a in reversed(p["secciones"])]
+    q["centro"], q["giro"] = c, g
+    if isinstance(p.get("caras"), dict):
+        par = {"derecha": "izquierda", "izquierda": "derecha"} if eje == "x" else {"frente": "atras", "atras": "frente"}
+        q["caras"] = {par.get(k, k): v for k, v in p["caras"].items()}
+    return q
+
+
+def _matriz_a_giro(m):
+    """Ángulos de Euler XYZ (three.js) de una matriz de giro, en grados."""
+    sy = max(-1.0, min(1.0, m[0][2]))
+    ry = math.asin(sy)
+    if abs(sy) < 0.9999999:
+        rx, rz = math.atan2(-m[1][2], m[2][2]), math.atan2(-m[0][1], m[0][0])
+    else:
+        rx, rz = math.atan2(m[2][1], m[1][1]), 0.0
+    return [math.degrees(a) for a in (rx, ry, rz)]
+
+
+def _expandir(p: dict) -> list[dict]:
+    """material, repetir y espejo → piezas normales."""
+    p = dict(p)
+    mat = str(p.pop("material", "") or "").strip().lower().replace(" ", "_")
+    if mat:
+        if mat not in MATERIALES:
+            raise ErrorModelo("material «%s» no existe (%s)." % (mat[:20], ", ".join(MATERIALES)))
+        col, rug, met, opa = MATERIALES[mat]
+        for k, v in (("color", col), ("rugosidad", rug), ("metal", met), ("opacidad", opa)):
+            if p.get(k) is None:
+                p[k] = v
+        if mat == "luz":
+            p.setdefault("brillo", True)
+    rep, esp = p.pop("repetir", None), str(p.pop("espejo", "") or "").lower()
+    lista = [p]
+    if rep is not None:
+        if not isinstance(rep, dict):
+            raise ErrorModelo("repetir tiene que ser un objeto.")
+        n = int(_num(rep.get("veces"), 1, 1, MAX_PIEZAS, "repetir.veces"))
+        var = _num(rep.get("variacion"), 0, 0, 0.5, "repetir.variacion")
+        base = _vec(p.get("centro"), (0, 0, 0), -500, 500, "centro")
+        giro = _vec(p.get("giro"), (0, 0, 0), -360, 360, "giro")
+        tam = _vec(p.get("tamano"), (1, 1, 1), 0.002, 500, "tamano")
+        lista = []
+        for i in range(n):
+            q = dict(p)
+            if rep.get("alrededor") is not None:
+                o = _vec(rep["alrededor"], (0, 0, 0), -500, 500, "repetir.alrededor")
+                eje = str(rep.get("eje") or "y").lower()
+                if eje not in ("x", "y", "z"):
+                    raise ErrorModelo("repetir.eje es x, y o z.")
+                arco = _num(rep.get("arco"), 360, -360, 360, "repetir.arco")
+                ang = arco * i / (n if abs(arco) >= 360 else max(1, n - 1))
+                R = _rot(tuple(ang if e == eje else 0 for e in "xyz"))
+                d = _aplicar(R, tuple(a - b for a, b in zip(base, o)))
+                q["centro"] = [a + b for a, b in zip(d, o)]
+                G = _rot(giro)
+                q["giro"] = _matriz_a_giro([[sum(R[a][k] * G[k][b] for k in range(3)) for b in range(3)] for a in range(3)])
+            else:
+                paso = _vec(rep.get("paso"), (0, 0, 0), -500, 500, "repetir.paso")
+                q["centro"] = [a + b * i for a, b in zip(base, paso)]
+                q["giro"] = list(giro)
+            if var:     # pequeñas diferencias entre copias: tono, tamaño y giro
+                q["color"] = _tono(q.get("color"), 1 + 0.5 * var * _ruido(i, "c", p.get("nombre")))
+                f = 1 + (0.25 if rep.get("alrededor") is not None else 0.03) * var * _ruido(i, "t", p.get("nombre"))
+                q["tamano"] = [a * f for a in tam]
+                q["giro"] = [a + (12 if rep.get("alrededor") is not None else 1.2) * var * _ruido(i, k, "g") for k, a in enumerate(q["giro"])]
+                q["semilla"] = int(_num(p.get("semilla"), 0, 0, 9000, "semilla")) + i
+            lista.append(q)
+    for eje in ("x", "z"):
+        if eje in esp:
+            lista = lista + [_reflejar(q, eje) for q in lista]
+    return lista
+
+
+def _tono(color, f):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, round(c * f))) for c in _color(color))
+
+
+def aplicar_estilo(piezas, estilo: str = "realista", detalle: str | None = None) -> list[dict]:
+    """Lo que hace creíble un modelo de la IA sin que tenga que escribirlo pieza a pieza: bordes suaves, colores no chillones y acabado.
+    «caricatura» lo deja tal cual. Lo que la pieza ya trae se respeta."""
+    if not isinstance(piezas, list):
+        raise ErrorModelo("Hace falta al menos una pieza.")
+    if detalle and detalle not in DETALLES:
+        raise ErrorModelo("detalle es basico, medio o alto.")
+    out = []
+    for p in piezas:
+        if not isinstance(p, dict):
+            raise ErrorModelo("Cada pieza tiene que ser un objeto.")
+        q = dict(p)
+        if detalle and not q.get("detalle"):
+            q["detalle"] = detalle
+        if estilo != "caricatura":
+            if q.get("forma", "caja") in ("caja", "cilindro", "extrusion") and q.get("bisel") is None:
+                t = _vec(q.get("tamano"), (1, 1, 1), 0.002, 500, "tamano")
+                b = min(0.03, min(t) * 0.12)
+                if b >= 0.002:
+                    q["bisel"] = round(b, 4)
+            if q.get("color") and not q.get("brillo"):
+                h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in _color(q["color"])))
+                v = max(_color(q["color"])) / 255
+                sv = 0 if v == 0 else 1 - min(_color(q["color"])) / 255 / v
+                if sv > 0.78 and v > 0.35:
+                    q["color"] = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hsv_to_rgb(colorsys.rgb_to_hsv(*(c / 255 for c in _color(q["color"])))[0], 0.78, min(v, 0.88)))
+            if q.get("opacidad") is not None and q["opacidad"] < 0.9 and q.get("rugosidad") is None:
+                q["rugosidad"] = 0.06
+        out.append(q)
+    return out
+
+
 def validar(piezas) -> list[dict]:
     if not isinstance(piezas, list) or not piezas:
         raise ErrorModelo("Hace falta al menos una pieza.")
     if len(piezas) > MAX_PIEZAS:
         raise ErrorModelo("Máximo %d piezas." % MAX_PIEZAS)
-    out = []
+    todas = []
     for i, p in enumerate(piezas):
         if not isinstance(p, dict):
             raise ErrorModelo("La pieza %d no es un objeto." % i)
-        forma = str(p.get("forma") or "caja").lower().replace("ú", "u")
-        if forma not in FORMAS:
-            raise ErrorModelo("Pieza %d: forma «%s» no existe (%s)." % (i, forma, ", ".join(FORMAS)))
         try:
-            out.append({
+            todas += [(i, q) for q in _expandir(p)]
+        except ErrorModelo as e:
+            raise ErrorModelo("Pieza %d: %s" % (i, e))
+        if len(todas) > MAX_PIEZAS:
+            raise ErrorModelo("Con las repeticiones y simetrías pasa de %d piezas." % MAX_PIEZAS)
+    out = []
+    for i, p in todas:
+        forma = str(p.get("forma") or "caja").lower().replace("ú", "u").replace("ó", "o")
+        if forma not in FORMAS:
+            raise ErrorModelo("Pieza %d: forma «%s» no existe (%s)." % (i, forma[:20], ", ".join(FORMAS)))
+        try:
+            det = str(p.get("detalle") or "medio")
+            if det not in DETALLES:
+                raise ErrorModelo("detalle es basico, medio o alto.")
+            d = {
                 "forma": forma,
                 "centro": _vec(p.get("centro"), (0, 0, 0), -500, 500, "centro"),
                 "tamano": _vec(p.get("tamano"), (1, 1, 1), 0.002, 500, "tamano"),
@@ -188,9 +314,21 @@ def validar(piezas) -> list[dict]:
                 "metal": _num(p.get("metal"), 0, 0, 1, "metal"),
                 "opacidad": _num(p.get("opacidad"), 1, 0.05, 1, "opacidad"),
                 "brillo": bool(p.get("brillo")),
-                "arriba": _num(p.get("arriba"), 1, 0, 4, "arriba"),
                 "nombre": str(p.get("nombre") or "")[:40],
-            })
+                "detalle": det,
+            }
+            d.update(_geometria(p, forma))
+            d["textura"] = texturas.validar(p.get("textura"))
+            caras = p.get("caras") or {}
+            if not isinstance(caras, dict) or (caras and forma != "caja"):
+                raise ErrorModelo("caras (una textura por cara) solo vale en una caja: {\"arriba\": {...}, \"frente\": {...}}.")
+            malas = [k for k in caras if k not in mallas.CARAS]
+            if malas:
+                raise ErrorModelo("cara «%s» no existe (%s)." % (str(malas[0])[:20], ", ".join(mallas.CARAS)))
+            d["caras"] = {k: texturas.validar(v) for k, v in caras.items() if v}
+            out.append(d)
+        except texturas.ErrorTextura as e:
+            raise ErrorModelo("Pieza %d: %s" % (i, e))
         except ErrorModelo as e:
             raise ErrorModelo("Pieza %d: %s" % (i, e))
     return out
@@ -205,13 +343,25 @@ def a_json(ps: list[dict], desp=(0, 0, 0)) -> list[dict]:
              "color": "#%02x%02x%02x" % p["color"]}
         if any(p["giro"]):
             d["giro"] = [round(x, 2) for x in p["giro"]]
-        for k, defecto in (("rugosidad", 0.75), ("metal", 0), ("opacidad", 1), ("arriba", 1)):
+        for k, defecto in (("rugosidad", 0.75), ("metal", 0), ("opacidad", 1), ("arriba", 1), ("bisel", 0), ("irregular", 0), ("semilla", 0)):
             if abs(p[k] - defecto) > 1e-6:
-                d[k] = round(p[k], 3)
-        if p["brillo"]:
-            d["brillo"] = True
+                d[k] = round(p[k], 4)
+        if p["forma"] == "tubo":
+            d["radio"] = round(p["radio"], 4)
+        for k in ("perfil", "camino", "secciones"):
+            if p[k]:
+                d[k] = [list(q) for q in p[k]]
+        for k in ("brillo", "recto"):
+            if p[k]:
+                d[k] = True
+        if p["detalle"] != "medio":
+            d["detalle"] = p["detalle"]
         if p["nombre"]:
             d["nombre"] = p["nombre"]
+        if p.get("textura"):
+            d["textura"] = texturas.a_json(p["textura"])
+        if p.get("caras"):
+            d["caras"] = {k: texturas.a_json(v) for k, v in p["caras"].items()}
         out.append(d)
     return out
 
@@ -237,50 +387,113 @@ def _lin(c: int) -> float:
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
+def aligerar(ps: list[dict]) -> tuple[list[dict], int, bool]:
+    """Baja el detalle (primero de las piezas pequeñas) hasta caber en el tope de triángulos. Devuelve piezas, triángulos y si bajó algo."""
+    tope = TOPE[max((p["detalle"] for p in ps), key=DETALLES.index)]
+    ps = [dict(p) for p in ps]
+    cuenta = [len(mallas.unitaria(p)[2]) for p in ps]
+    total, bajado = sum(cuenta), False
+    for de, a in (("alto", "medio"), ("medio", "basico")):
+        for i in sorted(range(len(ps)), key=lambda i: max(ps[i]["tamano"])):
+            if total <= tope:
+                return ps, total, bajado
+            if ps[i]["detalle"] == de:
+                ps[i]["detalle"] = a
+                c = len(mallas.unitaria(ps[i])[2])
+                total += c - cuenta[i]
+                cuenta[i], bajado = c, True
+    if total > TOPE["alto"]:
+        raise ErrorModelo("El modelo pesa demasiado (%d triángulos, máximo %d): usa menos piezas o formas más simples." % (total, TOPE["alto"]))
+    return ps, total, bajado
+
+
 def construir(piezas: list[dict], desp: list | None = None) -> dict:
-    """Mallas agrupadas por material: {clave_material: {"mat":…, "v":[], "n":[], "t":[]}} ya recolocadas (base en 0). En desp (si se
-    pasa) deja el desplazamiento aplicado [dx, dy, dz]."""
+    """Mallas agrupadas por material: {clave_material: {"mat":…, "v":[], "n":[], "t":[], "o":[]}} ya recolocadas (base en 0). En desp (si se
+    pasa) deja el desplazamiento aplicado [dx, dy, dz]. o = sombra de contacto por vértice (0–1)."""
     grupos: dict = {}
     for p in piezas:
-        uv, un, ut = _unitaria(p["forma"], p["arriba"])
+        uv, un, ut = mallas.unitaria(p)
         R, s, c = _rot(p["giro"]), p["tamano"], p["centro"]
-        mat = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
-        g = grupos.setdefault(mat, {"mat": mat, "v": [], "n": [], "t": []})
-        base = len(g["v"])
-        for x in uv:
-            w = _aplicar(R, (x[0] * s[0], x[1] * s[1], x[2] * s[2]))
-            g["v"].append((w[0] + c[0], w[1] + c[1], w[2] + c[2]))
-        for nn in un:
-            w = _aplicar(R, (nn[0] / s[0], nn[1] / s[1], nn[2] / s[2]))
-            ln = math.sqrt(w[0] ** 2 + w[1] ** 2 + w[2] ** 2) or 1
-            g["n"].append((w[0] / ln, w[1] / ln, w[2] / ln))
-        g["t"] += [(a + base, b + base, cc + base) for a, b, cc in ut]
+        mat0 = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
+        caras, tex0 = p.get("caras") or {}, p.get("textura")
+        # textura de cada vértice (la de su cara si la caja la cambia) → un grupo por material + textura
+        tex_v = [caras.get(mallas.cara_de(nn, s), tex0) for nn in un] if caras else None
+        vistos: dict = {}
+        for tri in ut:
+            t = tex_v[tri[0]] if tex_v is not None else tex0
+            kt = None if not t else (t["id"], t["escala"], t["giro"], tuple(t["mover"]), t["tinte"], t["brillo"])
+            mat = mat0 + (kt,)
+            g = grupos.setdefault(mat, {"mat": mat, "v": [], "n": [], "t": [], "o": [], "uv": [] if t else None})
+            mapa = vistos.setdefault(mat, {})
+            nuevo = []
+            for i in tri:
+                j = mapa.get(i)
+                if j is None:
+                    x, nn = uv[i], un[i]
+                    w = _aplicar(R, (x[0] * s[0], x[1] * s[1], x[2] * s[2]))
+                    g["v"].append((w[0] + c[0], w[1] + c[1], w[2] + c[2]))
+                    w = _aplicar(R, (nn[0] / s[0], nn[1] / s[1], nn[2] / s[2]))
+                    ln = math.sqrt(w[0] ** 2 + w[1] ** 2 + w[2] ** 2) or 1
+                    g["n"].append((w[0] / ln, w[1] / ln, w[2] / ln))
+                    if t:
+                        g["uv"].append(mallas.uv_textura(x, nn, s, t))
+                    j = mapa[i] = len(g["v"]) - 1
+                nuevo.append(j)
+            g["t"].append(tuple(nuevo))
     todos = [v for g in grupos.values() for v in g["v"]]
     mn = [min(v[k] for v in todos) for k in range(3)]
     mx = [max(v[k] for v in todos) for k in range(3)]
     dx, dy, dz = -(mn[0] + mx[0]) / 2, -mn[1], -(mn[2] + mx[2]) / 2
     if desp is not None:
         desp[:] = [dx, dy, dz]
+    alto = max(mx[1] - mn[1], 1e-6)
+    banda = min(0.35, alto * 0.18)
     for g in grupos.values():
         g["v"] = [(v[0] + dx, v[1] + dy, v[2] + dz) for v in g["v"]]
+        for v, n in zip(g["v"], g["n"]):
+            o = 1.0
+            if not g["mat"][4] and g["mat"][3] >= 1:
+                if v[1] < banda:
+                    o -= 0.22 * (1 - v[1] / banda)
+                if n[1] < 0:
+                    o -= 0.3 * -n[1]
+            g["o"].append(o)
     return grupos
 
 
-def glb(grupos: dict, nombre: str = "Modelo") -> bytes:
+def glb(grupos: dict, nombre: str = "Modelo", imagenes: dict | None = None) -> bytes:
+    """imagenes: {id_textura: {"color": jpg, "normal": jpg | None, "rugosidad": r}} para las texturas que usan los grupos."""
     bin_ = bytearray()
     vistas, accesores, materiales, prims = [], [], [], []
+    imgs, texs, de_img = [], [], {}
+
+    def textura_de(jpg: bytes) -> int:
+        k = id(jpg)
+        if k not in de_img:
+            imgs.append({"bufferView": vista(jpg, None), "mimeType": "image/jpeg"})
+            texs.append({"source": len(imgs) - 1, "sampler": 0})
+            de_img[k] = len(texs) - 1
+        return de_img[k]
 
     def vista(datos: bytes, objetivo: int) -> int:
         while len(bin_) % 4:
             bin_.append(0)
-        vistas.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(datos), "target": objetivo})
+        vistas.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(datos), **({"target": objetivo} if objetivo else {})})
         bin_.extend(datos)
         return len(vistas) - 1
 
     for g in grupos.values():
-        (r, gg, b), rug, met, opa, brillo = g["mat"]
+        (r, gg, b), rug, met, opa, brillo, kt = g["mat"]
         m = {"name": "#%02x%02x%02x" % (r, gg, b), "pbrMetallicRoughness": {
             "baseColorFactor": [_lin(r), _lin(gg), _lin(b), opa], "metallicFactor": met, "roughnessFactor": rug}}
+        im = (imagenes or {}).get(kt[0]) if kt else None
+        if im:   # con textura: la imagen da el color (el tinte la multiplica) y el relieve
+            tr, tg, tb = _color(kt[4]) if kt[4] else (255, 255, 255)
+            m["name"] = kt[0]
+            m["pbrMetallicRoughness"].update({"baseColorFactor": [_lin(tr), _lin(tg), _lin(tb), opa], "baseColorTexture": {"index": textura_de(im["color"])},
+                                              "roughnessFactor": round(max(0.04, im.get("rugosidad", rug) * (1 - 0.85 * kt[5])), 3)})
+            if im.get("normal"):
+                m["normalTexture"] = {"index": textura_de(im["normal"])}
         if opa < 1:
             m["alphaMode"] = "BLEND"
             m["doubleSided"] = True
@@ -292,18 +505,26 @@ def glb(grupos: dict, nombre: str = "Modelo") -> bytes:
         nor = struct.pack("<%df" % (3 * len(n)), *[c for p in n for c in p])
         idx = [i for tri in t for i in tri]
         corto = len(v) < 65536
+        col = bytes(b for o in g["o"] for b in (int(255 * o), int(255 * o), int(255 * o), 255))
         ind = struct.pack("<%d%s" % (len(idx), "H" if corto else "I"), *idx)
         accesores.append({"bufferView": vista(pos, 34962), "componentType": 5126, "count": len(v), "type": "VEC3",
                           "min": [min(p[k] for p in v) for k in range(3)], "max": [max(p[k] for p in v) for k in range(3)]})
         accesores.append({"bufferView": vista(nor, 34962), "componentType": 5126, "count": len(n), "type": "VEC3"})
+        accesores.append({"bufferView": vista(col, 34962), "componentType": 5121, "normalized": True, "count": len(v), "type": "VEC4"})
         accesores.append({"bufferView": vista(ind, 34963), "componentType": 5123 if corto else 5125, "count": len(idx), "type": "SCALAR"})
         k = len(accesores)
-        prims.append({"attributes": {"POSITION": k - 3, "NORMAL": k - 2}, "indices": k - 1, "material": len(materiales) - 1})
+        prims.append({"attributes": {"POSITION": k - 4, "NORMAL": k - 3, "COLOR_0": k - 2}, "indices": k - 1, "material": len(materiales) - 1})
+        if im and g.get("uv"):
+            uvb = struct.pack("<%df" % (2 * len(g["uv"])), *[c for q in g["uv"] for c in (q[0], -q[1])])
+            accesores.append({"bufferView": vista(uvb, 34962), "componentType": 5126, "count": len(g["uv"]), "type": "VEC2"})
+            prims[-1]["attributes"]["TEXCOORD_0"] = len(accesores) - 1
     while len(bin_) % 4:
         bin_.append(0)
     gltf = {"asset": {"version": "2.0", "generator": "Map Creator (piezas)"}, "scene": 0, "scenes": [{"nodes": [0]}],
             "nodes": [{"name": nombre[:80], "mesh": 0}], "meshes": [{"name": nombre[:80], "primitives": prims}],
             "materials": materiales, "accessors": accesores, "bufferViews": vistas, "buffers": [{"byteLength": len(bin_)}]}
+    if imgs:
+        gltf.update({"images": imgs, "textures": texs, "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]})
     js = json.dumps(gltf, separators=(",", ":")).encode()
     js += b" " * ((4 - len(js) % 4) % 4)
     total = 12 + 8 + len(js) + 8 + len(bin_)
@@ -311,66 +532,379 @@ def glb(grupos: dict, nombre: str = "Modelo") -> bytes:
             + struct.pack("<I4s", len(bin_), b"BIN\x00") + bytes(bin_))
 
 
-def miniatura(grupos: dict, px: int = 256) -> str | None:
-    """Vista isométrica en SVG (triángulos de cara a la cámara, ordenados por profundidad, con sombreado simple)."""
-    ca, sa = math.cos(math.radians(45)), math.sin(math.radians(45))
-    el = math.radians(30)
-    ce, se = math.cos(el), math.sin(el)
-    cam = (sa * ce, se, ca * ce)          # dirección hacia la cámara (desde +X+Z, arriba)
-    luz = (0.35, 0.85, 0.4)
-    ll = math.sqrt(sum(c * c for c in luz))
-    luz = tuple(c / ll for c in luz)
-    tris = []
+# ───────────── miniatura ─────────────
+
+def _png(ancho: int, alto: int, rgb: bytes) -> bytes:
+    def trozo(tipo, d):
+        return struct.pack(">I", len(d)) + tipo + d + struct.pack(">I", zlib.crc32(tipo + d))
+    # filtro «sub»: comprime mejor los degradados
+    filas = bytearray()
+    for y in range(alto):
+        f = rgb[y * ancho * 3:(y + 1) * ancho * 3]
+        filas.append(1)
+        filas += f[:3] + bytes((f[i] - f[i - 3]) & 255 for i in range(3, len(f)))
+    return b"\x89PNG\r\n\x1a\n" + trozo(b"IHDR", struct.pack(">2I5B", ancho, alto, 8, 2, 0, 0, 0)) + trozo(b"IDAT", zlib.compress(bytes(filas), 9)) + trozo(b"IEND", b"")
+
+
+_GAMMA = [min(255, round(255 * ((i / 1023) ** (1 / 2.2)))) for i in range(1024)]
+
+
+def imagen(grupos: dict, px: int = 256) -> bytes:
+    """Vista en perspectiva suave: luz del cielo y del sol, reflejo según rugosidad y metal, vidrio y sombra en el suelo. PNG."""
+    total = sum(len(g["t"]) for g in grupos.values())
+    ss = 2 if total <= 30_000 else 1
+    W = px * ss
+    az, el = math.radians(40), math.radians(22)
+    cam = (math.sin(az) * math.cos(el), math.sin(el), math.cos(az) * math.cos(el))
+    der = (math.cos(az), 0.0, -math.sin(az))
+    arr = (cam[1] * der[2] - cam[2] * der[1], cam[2] * der[0] - cam[0] * der[2], cam[0] * der[1] - cam[1] * der[0])
+    luz = mallas._norm(0.15, 0.85, 0.6)
+    medio = mallas._norm(luz[0] + cam[0], luz[1] + cam[1], luz[2] + cam[2])
+    todos = [v for g in grupos.values() for v in g["v"]]
+    cy = max(v[1] for v in todos) / 2
+
+    def proy(v):
+        y = v[1] - cy
+        return (v[0] * der[0] + y * der[1] + v[2] * der[2], v[0] * arr[0] + y * arr[1] + v[2] * arr[2], v[0] * cam[0] + y * cam[1] + v[2] * cam[2])
+    pr = [proy(v) for v in todos]
+    radio = max(max(abs(p[k]) for p in pr) for k in range(3)) or 1
+    lejos = radio * 6
+    def pers(p):
+        k = lejos / (lejos - p[2])
+        return (p[0] * k, p[1] * k)
+    pl = [pers(p) for p in pr]
+    sombra = [pers(proy((v[0] - luz[0] * v[1] / luz[1], 0.0, v[2] - luz[2] * v[1] / luz[1]))) for v in todos]
+    xs = [p[0] for p in pl] + [p[0] for p in sombra]
+    ys = [p[1] for p in pl] + [p[1] for p in sombra]
+    esc = W * 0.86 / max(max(xs) - min(xs), max(ys) - min(ys), 1e-6)
+    ox, oy = W / 2 - (max(xs) + min(xs)) / 2 * esc, W / 2 + (max(ys) + min(ys)) / 2 * esc
+
+    def rellenar(a, b, c, hacer):
+        x0, y0 = a; x1, y1 = b; x2, y2 = c
+        den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        if abs(den) < 1e-9:
+            return
+        for y in range(max(0, math.ceil(min(y0, y1, y2) - 0.5)), min(W - 1, math.floor(max(y0, y1, y2) - 0.5)) + 1):
+            yy = y + 0.5
+            corte = []
+            for (ax, ay), (bx, by) in ((a, b), (b, c), (c, a)):
+                if (ay <= yy < by) or (by <= yy < ay):
+                    corte.append(ax + (yy - ay) * (bx - ax) / (by - ay))
+            if len(corte) < 2:
+                continue
+            xa, xb = max(0, math.ceil(min(corte) - 0.5)), min(W - 1, math.floor(max(corte) - 0.5))
+            if xa > xb:
+                continue
+            l0 = ((y1 - y2) * (xa + 0.5 - x2) + (x2 - x1) * (yy - y2)) / den
+            l1 = ((y2 - y0) * (xa + 0.5 - x2) + (x0 - x2) * (yy - y2)) / den
+            hacer(y * W + xa, xb - xa + 1, l0, l1, (y1 - y2) / den, (y2 - y0) / den)
+
+    # fondo y sombra en el suelo (desenfocada)
+    n4 = W // 4
+    osc = [0.0] * (n4 * n4)
+    k = 0
     for g in grupos.values():
-        (r, gg, b), _rug, _met, opa, brillo = g["mat"]
-        v, n = g["v"], g["n"]
-        for a, bb, c in g["t"]:
-            p0, p1, p2 = v[a], v[bb], v[c]
-            e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
-            e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
-            nn = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
-            ln = math.sqrt(nn[0] ** 2 + nn[1] ** 2 + nn[2] ** 2)
-            if ln < 1e-12:
+        m = len(g["v"])
+        if g["mat"][3] >= 0.6:
+            for a, b, c in g["t"]:
+                A, B, C = (((sombra[k + i][0] * esc + ox) / 4, (oy - sombra[k + i][1] * esc) / 4) for i in (a, b, c))
+                for y in range(max(0, int(min(A[1], B[1], C[1]))), min(n4 - 1, int(max(A[1], B[1], C[1]))) + 1):
+                    yy, corte = y + 0.5, []
+                    for (px_, py_), (qx, qy) in ((A, B), (B, C), (C, A)):
+                        if (py_ <= yy < qy) or (qy <= yy < py_):
+                            corte.append(px_ + (yy - py_) * (qx - px_) / (qy - py_))
+                    if len(corte) == 2:
+                        for x in range(max(0, int(min(corte))), min(n4 - 1, int(max(corte))) + 1):
+                            osc[y * n4 + x] = 1.0
+        k += m
+    for _ in range(2):
+        for paso, largo in ((1, n4), (n4, 1)):
+            sal = [0.0] * (n4 * n4)
+            r = max(1, n4 // 64)
+            for i in range(n4):
+                ini = i * largo
+                fila = [osc[ini + j * paso] for j in range(n4)]
+                ac = [0.0]
+                for q in fila:
+                    ac.append(ac[-1] + q)
+                for j in range(n4):
+                    a, b = max(0, j - r), min(n4, j + r + 1)
+                    sal[ini + j * paso] = (ac[b] - ac[a]) / (b - a)
+            osc = sal
+    buf = [0.0] * (W * W * 3)
+    for y in range(W):
+        f = 0.80 - 0.16 * y / W
+        for x in range(W):
+            q = f * (1 - 0.5 * osc[min(n4 - 1, y // 4) * n4 + min(n4 - 1, x // 4)])
+            i = (y * W + x) * 3
+            buf[i] = q * 0.97; buf[i + 1] = q * 0.985; buf[i + 2] = q
+    zb = [-1e30] * (W * W)
+    cielo, suelo = (0.62, 0.70, 0.80), (0.28, 0.26, 0.23)
+    capas = []
+    k = 0
+    for g in grupos.values():
+        (cr, cg, cb), rug, met, opa, brillo, kt = g["mat"]
+        if kt and g.get("medio"):
+            cr, cg, cb = g["medio"]
+        alb = (_lin(cr), _lin(cg), _lin(cb))
+        exp = 4 + 180 * (1 - rug) ** 3
+        fuerza = (0.05 + 0.55 * (1 - rug) ** 2) * (1 + met)
+        cols = []
+        for nn, o in zip(g["n"], g["o"]):
+            if opa < 1 and nn[0] * cam[0] + nn[1] * cam[1] + nn[2] * cam[2] < 0:
+                nn = (-nn[0], -nn[1], -nn[2])
+            nl = max(0.0, nn[0] * luz[0] + nn[1] * luz[1] + nn[2] * luz[2])
+            h = 0.5 + 0.5 * nn[1]
+            nv = max(0.0, nn[0] * cam[0] + nn[1] * cam[1] + nn[2] * cam[2])
+            es = fuerza * max(0.0, nn[0] * medio[0] + nn[1] * medio[1] + nn[2] * medio[2]) ** exp
+            ry = 2 * nv * nn[1] - cam[1]                       # reflejo del cielo o del suelo
+            fr = 0.04 + 0.5 * (1 - nv) ** 5
+            mr = (1 - rug) ** 1.5
+            tt = min(1.0, max(0.0, 0.5 + ry * (0.6 + 2 * mr)))
+            col = []
+            for q in range(3):
+                amb = (suelo[q] + (cielo[q] - suelo[q]) * h) * 0.75 * o
+                env = suelo[q] * 0.5 + (cielo[q] * 1.25 - suelo[q] * 0.5) * tt
+                if brillo:
+                    col.append(min(1.0, alb[q] * 1.3))
+                else:
+                    col.append(min(1.0, alb[q] * (1 - 0.75 * met) * (amb + 0.95 * nl * (0.4 + 0.6 * o)) + env * (met * alb[q] * (0.55 + 0.45 * mr) + (1 - met) * fr * mr) * o + es * (alb[q] if met > 0.5 else 1) * (nl > 0)))
+            cols.append(col)
+        for a, b, c in g["t"]:
+            A, B, C = pl[k + a], pl[k + b], pl[k + c]
+            if opa >= 1 and (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) <= 0:
                 continue
-            nn = (nn[0] / ln, nn[1] / ln, nn[2] / ln)
-            if nn[0] * cam[0] + nn[1] * cam[1] + nn[2] * cam[2] <= 0 and opa >= 1:
-                continue
-            sm = [n[a], n[bb], n[c]]
-            ns = tuple(sum(q[k] for q in sm) / 3 for k in range(3))
-            f = 1.0 if brillo else 0.45 + 0.55 * max(0.0, ns[0] * luz[0] + ns[1] * luz[1] + ns[2] * luz[2])
-            pts, prof = [], 0.0
-            for p in (p0, p1, p2):
-                x = p[0] * ca - p[2] * sa
-                zr = p[0] * sa + p[2] * ca
-                y = p[1] * ce - zr * se
-                prof += zr * ce + p[1] * se
-                pts.append((x, -y))
-            tris.append((prof / 3, pts, "#%02x%02x%02x" % tuple(min(255, int(q * f)) for q in (r, gg, b)), opa))
-    if not tris:
+            z = (pr[k + a][2], pr[k + b][2], pr[k + c][2])
+            capas.append((opa < 1, sum(z) if opa < 1 else 0, [(p[0] * esc + ox, oy - p[1] * esc) for p in (A, B, C)], z, (cols[a], cols[b], cols[c]), opa))
+        k += len(g["v"])
+    capas.sort(key=lambda q: (q[0], q[1]))
+    for vidrio, _, (A, B, C), z, (ca, cb_, cc), opa in capas:
+        def hacer(i, n, l0, l1, d0, d1):
+            for q in range(i, i + n):
+                l2 = 1 - l0 - l1
+                zz = l0 * z[0] + l1 * z[1] + l2 * z[2]
+                if zz > zb[q]:
+                    j = q * 3
+                    if vidrio:
+                        for e in range(3):
+                            buf[j + e] += (l0 * ca[e] + l1 * cb_[e] + l2 * cc[e] - buf[j + e]) * opa
+                    else:
+                        zb[q] = zz
+                        buf[j] = l0 * ca[0] + l1 * cb_[0] + l2 * cc[0]
+                        buf[j + 1] = l0 * ca[1] + l1 * cb_[1] + l2 * cc[1]
+                        buf[j + 2] = l0 * ca[2] + l1 * cb_[2] + l2 * cc[2]
+                l0 += d0
+                l1 += d1
+        rellenar(A, B, C, hacer)
+    sal = bytearray(px * px * 3)
+    f = 1023 / (ss * ss)
+    for y in range(px):
+        for x in range(px):
+            for e in range(3):
+                q = 0.0
+                for sy in range(ss):
+                    for sx in range(ss):
+                        q += buf[((y * ss + sy) * W + x * ss + sx) * 3 + e]
+                sal[(y * px + x) * 3 + e] = _GAMMA[max(0, min(1023, int(q * f)))]
+    return _png(px, px, bytes(sal))
+
+
+def miniatura(grupos: dict, px: int = 256) -> str | None:
+    for lado in (px, px * 3 // 4, px // 2):
+        url = "data:image/png;base64," + base64.b64encode(imagen(grupos, lado)).decode()
+        if len(url) <= MAX_MINI:
+            return url
+    return None
+
+
+# ───────────── revisión: piezas sueltas y medidas ─────────────
+
+def _caja_de(p):
+    """Caja (en el mundo) y caja orientada de una pieza, medidas de su malla real."""
+    uv, _, _ = mallas.unitaria(p)
+    s, R, c = p["tamano"], _rot(p["giro"]), p["centro"]
+    mn = [min(v[k] for v in uv) * s[k] for k in range(3)]
+    mx = [max(v[k] for v in uv) * s[k] for k in range(3)]
+    m = [(a + b) / 2 for a, b in zip(mn, mx)]
+    h = [(b - a) / 2 for a, b in zip(mn, mx)]
+    cw = [a + b for a, b in zip(_aplicar(R, m), c)]
+    ejes = [(R[0][k], R[1][k], R[2][k]) for k in range(3)]
+    ext = [sum(abs(ejes[k][q]) * h[k] for k in range(3)) for q in range(3)]
+    return {"c": cw, "h": h, "e": ejes, "mn": [a - b for a, b in zip(cw, ext)], "mx": [a + b for a, b in zip(cw, ext)]}
+
+
+def _se_tocan(a, b, tol) -> bool:
+    if any(a["mn"][k] - tol > b["mx"][k] or b["mn"][k] - tol > a["mx"][k] for k in range(3)):
+        return False
+    d = [y - x for x, y in zip(a["c"], b["c"])]
+    ejes = a["e"] + b["e"] + [(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) for u in a["e"] for v in b["e"]]
+    for x in ejes:
+        ln = math.sqrt(x[0] ** 2 + x[1] ** 2 + x[2] ** 2)
+        if ln < 1e-6:
+            continue
+        ra = sum(a["h"][k] * abs(sum(x[q] * a["e"][k][q] for q in range(3))) for k in range(3))
+        rb = sum(b["h"][k] * abs(sum(x[q] * b["e"][k][q] for q in range(3))) for k in range(3))
+        if abs(sum(x[q] * d[q] for q in range(3))) > ra + rb + tol * ln:
+            return False
+    return True
+
+
+# Medidas normales de cosas con nombre: (palabras, qué se mide, mínimo, máximo en metros)
+MEDIDAS = [
+    (r"silla|taburete|chair", "alto", .4, 1.6), (r"mesa|escritorio|table|desk", "alto", .3, 1.4), (r"banco|banca|bench", "alto", .3, 1.6),
+    (r"coche|carro|auto|sedan|mustang|car\b|camaro|taxi", "largo", 2.5, 6.5), (r"camion|truck|autobus|bus\b", "largo", 4.5, 20), (r"moto\b|motocicleta|bicicleta|bici\b", "largo", 1.2, 2.8),
+    (r"puerta|door", "alto", 1.7, 5), (r"farola|poste|lamp ?post", "alto", 2, 14), (r"arbol|pino|palmera|tree", "alto", 1, 40), (r"persona|personaje|human", "alto", .8, 2.3),
+    (r"casa|house", "alto", 2.3, 18), (r"botella|taza|vaso|lata|bottle", "alto", .04, .6), (r"semaforo", "alto", 1.5, 8), (r"barril", "alto", .4, 1.6), (r"cama\b|bed\b", "largo", 1.2, 2.6),
+]
+_NO_MEDIR = re.compile(r"juguete|miniatura|maqueta|gigante|llavero|toy|giant|casa (?:de )?(?:muneca|perro|pajaro)|caseta|casita|casa del arbol|parada|garaje|llave|letrero|cartel|senal|lavado|lavadero|taller")
+
+
+def _llano(s) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", str(s or "")) if unicodedata.category(c) != "Mn").lower()
+
+
+def medida_rara(nombre: str, tam) -> str | None:
+    """Frase con el problema si el tamaño [x, y, z] no puede ser el de algo con ese nombre."""
+    if max(tam) > 400:
+        return "mide %.0f m: ¿está en centímetros?" % max(tam)
+    if max(tam) < 0.02:
+        return "mide menos de 2 cm: casi no se verá"
+    n = _llano(nombre)
+    if _NO_MEDIR.search(n):
         return None
-    xs = [p[0] for t in tris for p in t[1]]
-    ys = [p[1] for t in tris for p in t[1]]
-    w, h = max(xs) - min(xs), max(ys) - min(ys)
-    esc = (px * 0.86) / max(w, h, 1e-6)
-    ox, oy = px / 2 - (min(xs) + w / 2) * esc, px / 2 - (min(ys) + h / 2) * esc
-    tris.sort(key=lambda t: t[0])
-    partes = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><rect width="%d" height="%d" fill="#eef1f4"/>' % (px, px, px, px)]
-    for _, pts, col, opa in tris:
-        s = " ".join("%.1f,%.1f" % (p[0] * esc + ox, p[1] * esc + oy) for p in pts)
-        partes.append('<polygon points="%s" fill="%s" stroke="%s" stroke-width=".4"%s/>' % (s, col, col, ' fill-opacity="%.2f"' % opa if opa < 1 else ""))
-    partes.append("</svg>")
-    svg = "".join(partes)
-    url = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
-    return url if len(url) <= MAX_MINI else None
+    n = re.split(r"\b(?:de|del|con|para|of|with)\b", n)[0]     # lo que es: «teléfono de escritorio» es un teléfono
+    for pal, que, lo, hi in MEDIDAS:
+        if re.search(r"\b(?:%s)(?:s|es)?\b" % pal, n):
+            v = tam[1] if que == "alto" else max(tam[0], tam[2])
+            if v < lo * 0.85 or v > hi * 1.15:
+                return "mide %.2f m de %s y lo normal es entre %g y %g m" % (v, que, lo, hi)
+            return None
+    return None
 
 
-def generar(piezas, nombre: str = "Modelo") -> tuple[bytes, str | None, dict]:
-    """Valida, construye y devuelve (glb, miniatura, resumen). resumen["piezas_json"] son las piezas normalizadas (para guardarlas)."""
-    ps = validar(piezas)
+def revisar(ps: list[dict], nombre: str = "", arreglar: bool = True, rondas: int = 3) -> dict:
+    """Piezas sueltas y medidas raras. Con arreglar, acerca las piezas que quedaron separadas por poco. No cambia lo que le pasan:
+    devuelve {"piezas": lista nueva, "corregido": […], "pendiente": […]}."""
+    ps = [dict(p) for p in ps]
+    corregido, pendiente = [], []
+    hueco = 0.0
+    for ronda in range(rondas + 1):
+        cs = [_caja_de(p) for p in ps]
+        mn = [min(c["mn"][k] for c in cs) for k in range(3)]
+        mx = [max(c["mx"][k] for c in cs) for k in range(3)]
+        tam = [b - a for a, b in zip(mn, mx)]
+        tol = max(0.004, max(tam) * 0.004)
+        padre = list(range(len(ps)))
+
+        def raiz(i):
+            while padre[i] != i:
+                padre[i] = padre[padre[i]]
+                i = padre[i]
+            return i
+        for i in range(len(ps)):
+            for j in range(i):
+                if raiz(i) != raiz(j) and _se_tocan(cs[i], cs[j], tol):
+                    padre[raiz(i)] = raiz(j)
+        grupos: dict = {}
+        for i in range(len(ps)):
+            grupos.setdefault(raiz(i), []).append(i)
+        def peso(g):
+            return sum(cs[i]["h"][0] * cs[i]["h"][1] * cs[i]["h"][2] for i in g)
+        orden = sorted(grupos.values(), key=peso, reverse=True)
+        sueltos = [g for g in orden[1:] if min(cs[i]["mn"][1] for i in g) > mn[1] + tol * 2]   # lo que apoya en el suelo está bien
+        movido = False
+        hueco = max(0.03, max(tam) * 0.06)
+        if arreglar and ronda < rondas:
+            for g in sueltos:
+                mejor = None
+                for i in g:
+                    for j in range(len(ps)):
+                        if j in g:
+                            continue
+                        d = [(cs[j]["mn"][k] - cs[i]["mx"][k]) if cs[j]["mn"][k] > cs[i]["mx"][k] else (cs[j]["mx"][k] - cs[i]["mn"][k]) if cs[j]["mx"][k] < cs[i]["mn"][k] else 0.0 for k in range(3)]
+                        ln = math.sqrt(sum(x * x for x in d))
+                        if ln > 0 and (mejor is None or ln < mejor[0]):
+                            mejor = (ln, d)
+                if mejor and mejor[0] <= hueco:
+                    f = (mejor[0] + tol * 0.5) / mejor[0]
+                    for i in g:
+                        ps[i] = dict(ps[i], centro=tuple(a + b * f for a, b in zip(ps[i]["centro"], mejor[1])))
+                    corregido.append("%s: estaba suelta a %.1f cm y se unió" % (_nombres(ps, g), mejor[0] * 100))
+                    movido = True
+                    break       # cambia las distancias: se recalcula todo
+        if not movido:
+            for g in sueltos:
+                pendiente.append("%s: no toca%s ninguna otra pieza ni el suelo" % (_nombres(ps, g), "" if len(g) == 1 else "n"))
+            break
+    r = medida_rara(nombre, tam)
+    if r:
+        pendiente.append("el modelo " + r)
+    return {"piezas": ps, "corregido": corregido, "pendiente": pendiente}
+
+
+def _nombres(ps, g) -> str:
+    n = [ps[i]["nombre"] or "%s %d" % (ps[i]["forma"], i) for i in g[:3]]
+    return "«" + "», «".join(n) + "»" + (" y %d más" % (len(g) - 3) if len(g) > 3 else "")
+
+
+def imagenes_de(grupos: dict, propias: dict | None = None) -> dict:
+    """Imágenes de las texturas que usan los grupos: las de la base de disco; las propias ({id: {color, normal, medio}}) las pasa quien llama
+    (ya comprobado que la persona puede usarlas). Una textura que no está se queda en su color (sin romper)."""
+    ids = {g["mat"][5][0] for g in grupos.values() if g["mat"][5]}
+    if len(ids) > texturas.MAX_POR_MODELO:
+        raise ErrorModelo("Usa como mucho %d texturas distintas en un modelo (lleva %d)." % (texturas.MAX_POR_MODELO, len(ids)))
+    out = {}
+    for tid in ids:
+        if texturas.es_base(tid):
+            c, n = texturas.archivos_base(tid)
+            info = texturas.base()[tid]
+            try:
+                out[tid] = {"color": c.read_bytes(), "normal": n.read_bytes() if n else None, "rugosidad": float(info.get("rugosidad", 0.8)), "medio": info.get("color_medio")}
+            except OSError:
+                continue
+        elif propias and tid in propias:
+            out[tid] = propias[tid]
+    for g in grupos.values():   # color para la miniatura: el medio de la imagen por el tinte
+        kt = g["mat"][5]
+        if kt and kt[0] in out:
+            m = _color(out[kt[0]].get("medio") or "#999999")
+            t = _color(kt[4]) if kt[4] else (255, 255, 255)
+            g["medio"] = tuple(round(a * b / 255) for a, b in zip(m, t))
+    return out
+
+
+def generar(piezas, nombre: str = "Modelo", arreglar: bool = False, propias: dict | None = None) -> tuple[bytes, str | None, dict]:
+    """Valida, revisa, construye y devuelve (glb, miniatura, resumen). resumen["piezas_json"] son las piezas normalizadas (para guardarlas).
+    propias: imágenes de las texturas subidas por la persona que usa el modelo (ver imagenes_de)."""
+    rev = revisar(validar(piezas), nombre, arreglar)
+    ps, _tri, bajado = aligerar(rev["piezas"])
     desp: list = []
     grupos = construir(ps, desp)
-    datos = glb(grupos, nombre)
+    datos = glb(grupos, nombre, imagenes_de(grupos, propias))
     todos = [v for g in grupos.values() for v in g["v"]]
     tam = [round(max(v[k] for v in todos) - min(v[k] for v in todos), 3) for k in range(3)]
     return datos, miniatura(grupos), {"piezas": len(ps), "materiales": len(grupos), "triangulos": sum(len(g["t"]) for g in grupos.values()),
-                                      "tamano_m": tam, "bytes": len(datos), "piezas_json": a_json(ps, desp)}
+                                      "tamano_m": tam, "bytes": len(datos), "detalle_reducido": bajado,
+                                      "revision": {"corregido": rev["corregido"], "pendiente": rev["pendiente"]}, "piezas_json": a_json(ps, desp)}
+
+
+def preparar(piezas, nombre: str = "Modelo", estilo: str | None = None, detalle: str | None = None) -> dict:
+    """Lo mismo sin generar archivos, para el creador: piezas limpias, con estilo, revisadas y aligeradas."""
+    if estilo or detalle:
+        piezas = aplicar_estilo(piezas, estilo or "caricatura", detalle)
+    rev = revisar(validar(piezas), nombre, estilo is not None)
+    ps, tri, bajado = aligerar(rev["piezas"])
+    return {"piezas": a_json(ps), "triangulos": tri, "detalle_reducido": bajado, "revision": {"corregido": rev["corregido"], "pendiente": rev["pendiente"]},
+            "resumen": frase(rev, len(ps))}
+
+
+def frase(rev: dict, n: int) -> str:
+    t = "Revisión: %d piezas" % n
+    if rev["corregido"]:
+        t += ". Corregido: " + "; ".join(rev["corregido"][:5])
+    if rev["pendiente"]:
+        t += ". Queda por mirar: " + "; ".join(rev["pendiente"][:5])
+    elif not rev["corregido"]:
+        t += ". Todo bien"
+    return t + "."

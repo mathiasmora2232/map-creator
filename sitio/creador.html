@@ -26,7 +26,8 @@
     <a class="btn fantasma" id="crChats" hidden title="Tus conversaciones con la IA sobre este modelo">Conversaciones</a>
     <button class="btn fantasma" data-a="nuevo" title="Empezar un objeto nuevo">Nuevo</button>
     <button class="btn fantasma" data-a="descargar" title="Descargar el modelo .glb (Unity, Godot, Blender…)">.glb</button>
-    <button class="btn prim" data-a="guardar">Guardar<span class="solo-ancho">en mi biblioteca</span></button>
+    <button class="btn" data-a="publicar" id="crPublicarBtn" hidden title="Compartirlo con las personas que tienen cuenta">Publicar</button>
+    <button class="btn prim" data-a="guardar">Guardar<span class="solo-ancho">en mis assets</span></button>
   </div>
 </header>
 
@@ -95,12 +96,22 @@
 
 <dialog class="cr-dialogo" id="crGuardar">
   <form method="dialog" id="crGuardarForm">
-    <h2>Guardar en tu biblioteca</h2>
+    <h2>Guardar en tus assets</h2>
+    <p class="cr-ayuda">Queda privado: solo tú lo ves. Para compartirlo, usa <b>Publicar</b> después.</p>
     <label class="campo"><span>Nombre</span><input type="text" name="nombre" maxlength="80" required></label>
     <div class="cr-dos">
       <label class="campo"><span>Categoría</span><select name="categoria" id="crCategoria"></select></label>
-      <label class="campo"><span>Quién lo ve</span><select name="visibilidad"><option value="privada">Solo yo</option><option value="publica">Todos en este servidor</option></select></label>
+      <label class="campo"><span>Subcategoría</span><input type="text" name="subcategoria" maxlength="40"></label>
     </div>
+    <div class="cr-dos">
+      <label class="campo"><span>Uso <small>(decide dónde sale al construir)</small></span><select name="uso" id="crUso"></select></label>
+      <label class="campo"><span>Dónde va</span><select name="apoyo" id="crApoyo"></select></label>
+    </div>
+    <div class="cr-dos">
+      <label class="campo"><span>Estilo <small>(opcional)</small></span><input type="text" name="estilo" maxlength="40" placeholder="moderno, rústico…"></label>
+      <label class="campo"><span>Materiales</span><input type="text" name="materiales" maxlength="200" placeholder="madera, metal"></label>
+    </div>
+    <label class="chk"><input type="checkbox" name="borrador"> Es un borrador (no sale al construir hasta que lo marques como listo)</label>
     <label class="campo"><span>Descripción <small>(opcional)</small></span><textarea name="descripcion" maxlength="500" rows="2"></textarea></label>
     <label class="campo"><span>Añadirlo también a un mapa <small>(opcional)</small></span><select name="proyecto" id="crProyecto"><option value="">— Ninguno —</option></select>
       <small>Aparecerá en el catálogo del editor → Importados.</small></label>
@@ -109,6 +120,18 @@
       <button class="btn fantasma" value="cancelar" formnovalidate>Cancelar</button>
       <button class="btn" value="copia" id="crGuardarCopia" hidden>Guardar como nuevo</button>
       <button class="btn prim" value="guardar" id="crGuardarOk">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="cr-dialogo" id="crPublicar">
+  <form method="dialog" id="crPublicarForm">
+    <h2 id="crPublicarTit">Publicar</h2>
+    <div id="crPublicarCuerpo"></div>
+    <p class="error-form" id="crPublicarErr"></p>
+    <div class="cr-dialogo-pie">
+      <button class="btn fantasma" value="cancelar" formnovalidate>Cancelar</button>
+      <button class="btn prim" value="si" id="crPublicarOk">Publicar</button>
     </div>
   </form>
 </dialog>

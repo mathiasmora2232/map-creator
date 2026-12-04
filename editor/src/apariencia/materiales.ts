@@ -33,7 +33,7 @@
   function buscar() {
     const m = new Map<any, any>();
     const es = (pr?) => pr && (String(pr.material || '').startsWith('u:') || pr.proyecta_sombras === false || pr.recibe_sombras === false);
-    for (const o of E.nuevos().values()) if (es(o.props)) m.set('n' + o.id, o.props);
+    for (const o of E.nuevos().values()) if (es(o.props)) m.set('n' + o.id, o.props); else if ((o.partes || []).some((p?) => p.mat)) m.set('n' + o.id, o.props || {}); /* piezas con material propio (p. ej. una cara de pared) */
     const P = A.P; const cache = new Map<any, any>();
     for (let i = 0; i < A.N; i++) { const z = P[i]; if (!z.props) continue; let pr = cache.get(z.props); if (pr === undefined) { const d = A.efectivos().get(z.props); pr = d && d.props || null; cache.set(z.props, pr); } if (es(pr) && !z.real) m.set('p' + i, pr); }
     return m;
@@ -41,7 +41,7 @@
   function piezas(k?) {
     const out = [];
     if (k[0] === 'p') { const z = A.P[+k.slice(1)]; if (!z || z.del || !A.visible(+k.slice(1))) return out; const g = /^cyl/.test(z.mesh) ? GEO.c : z.mesh === 'sph' ? GEO.s : GEO.b; for (const m4 of A.matricesEntidad(k)) out.push({ g, m: m4, c: '#' + z.c.getHexString(), t: z.mesh === 'boxT' || z.mesh === 'cylT' }); }
-    else { const o = E.nuevos().get(k.slice(1)); if (!o) return out; for (const pt of o.partes || []) { if (!pt.m || pt.f === 't' || pt.f === 'poly' || pt.f === 'l' || pt.oculta) continue; out.push({ g: pt.f === 'c' ? GEO.c : pt.f === 's' ? GEO.s : GEO.b, m: pt.m, c: pt.c || '#cccccc', t: pt.t }); } }
+    else { const o = E.nuevos().get(k.slice(1)); if (!o) return out; for (const pt of o.partes || []) { if (!pt.m || pt.f === 't' || pt.f === 'poly' || pt.f === 'l' || pt.oculta) continue; out.push({ g: pt.f === 'c' ? GEO.c : pt.f === 's' ? GEO.s : GEO.b, m: pt.m, c: pt.c || '#cccccc', t: pt.t, mat: pt.mat }); } }
     return out;
   }
   const lambert = new Map<any, any>(); const matColor = (c?, t?) => { const k = c + (t ? 't' : ''); let m = lambert.get(k); if (!m) { m = new T.MeshLambertMaterial({ color: c, transparent: !!t, opacity: t ? 0.38 : 1, depthWrite: !t, clippingPlanes: [A.clip] }); lambert.set(k, m); } return m; };
@@ -51,7 +51,8 @@
       const mid = String(pr.material || '').startsWith('u:') ? pr.material.slice(2) : null;
       const sel = A.selSet.has(k);
       for (const p of piezas(k)) {
-        let mt = mid ? material(mid, p.c) : null; if (!mt) mt = matColor(p.c, p.t);
+        const pm = String(p.mat || '').startsWith('u:') ? p.mat.slice(2) : null;
+        let mt = pm ? material(pm, p.c) : mid ? material(mid, p.c) : null; if (!mt) mt = matColor(p.c, p.t);
         if (sel) { const m0 = mt; mt = mt.clone(); mt.onBeforeCompile = m0.onBeforeCompile; mt.customProgramCacheKey = m0.customProgramCacheKey; mt.emissive = new T.Color('#ff7a00'); mt.emissiveIntensity = 0.35; }
         const me = new T.Mesh(p.g, mt); me.matrixAutoUpdate = false; me.matrix.copy(p.m); me.castShadow = pr.proyecta_sombras !== false; me.receiveShadow = pr.recibe_sombras !== false; me.userData.key = k; grupo.add(me);
       }

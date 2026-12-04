@@ -173,10 +173,28 @@ export interface AssetBiblioteca {
   mio: boolean;
   url: string;
   con_piezas?: boolean;
+  estado?: 'borrador' | 'guardado' | 'archivado' | 'papelera';
+  subcategoria?: string;
+  uso?: string;
+  apoyo?: string;
+  estilo?: string;
+  materiales?: string[];
+  licencia?: string;
+  version?: number;
+  origen_id?: string | null;
+  origen_autor?: string;
+  retirado?: boolean;
+  publicado?: boolean;
+  biblioteca?: 'base' | 'comunidad' | 'mio';
+  en_catalogo?: number | null;
+  hay_version_nueva?: boolean;
+  actualizado?: string;
 }
+export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[] }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
-export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma';
+export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft';
+export type Detalle = 'basico' | 'medio' | 'alto';
 export type V3 = [number, number, number];
 export interface Pieza {
   forma: FormaPieza;
@@ -190,7 +208,28 @@ export interface Pieza {
   brillo?: boolean;
   arriba?: number;
   nombre?: string;
+  detalle?: Detalle;
+  bisel?: number;        // m
+  irregular?: number;
+  semilla?: number;
+  perfil?: number[][];   // torno [radio, y] · extrusion [x, y]
+  camino?: number[][];   // tubo [x, y, z]
+  radio?: number;        // tubo, m
+  secciones?: number[][]; // loft [z, ancho, y0, y1, estrecho, redondo]
+  recto?: boolean;
+  textura?: TexturaPieza;                       // imagen sobre la pieza (api/app/texturas.py)
+  caras?: Partial<Record<CaraCaja, TexturaPieza>>; // solo caja: otra textura en alguna cara
 }
+export type CaraCaja = 'derecha' | 'izquierda' | 'arriba' | 'abajo' | 'frente' | 'atras';
+export interface TexturaPieza {
+  id: string;            // de la base («madera_clara») o tuya («u:<id>»)
+  escala?: number;       // metros que ocupa la imagen
+  giro?: number;         // grados
+  mover?: [number, number];
+  tinte?: string;        // #rrggbb que multiplica la imagen
+  brillo?: number;       // 0–1
+}
+export interface TexturaBiblioteca { id: string; nombre: string; base: boolean; mia?: boolean; color_medio: string; escala: number; color: string; publicada?: boolean }
 
 /* Tokens de acceso personales (api/app/rutas/tokens.py) */
 export interface TokenApi {
@@ -205,7 +244,7 @@ export interface TokenApi {
 /** Conversación con la IA (GET /api/asistente/sesiones). */
 export interface SesionIA {
   id: string;
-  origen: 'panel' | 'editor';
+  origen: 'panel' | 'editor' | 'creador';
   titulo: string;
   n_mensajes: number;
   archivada: boolean;
@@ -215,4 +254,5 @@ export interface SesionIA {
   mapa: string | null;
   asset: { id: string; nombre: string } | null;
   mensajes?: any[];
+  revisiones?: Record<string, string>;
 }

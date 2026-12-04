@@ -521,7 +521,7 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .chat-msjs .m-ia h4{margin:4px 0 6px;font-size:14.5px}.chat-msjs .m-ia a{color:var(--azul)}
 .chat-msjs .m-ia code{font:12.5px var(--mono);background:var(--panel);padding:1px 4px;border-radius:4px}
 .chat-msjs .m-her{align-self:flex-start;font-size:12.5px;color:var(--fg2);display:flex;gap:6px;align-items:center}
-.chat-msjs .m-her.ok::before{content:'✓';color:var(--ok)}.chat-msjs .m-her.err::before{content:'✕';color:var(--err)}
+.chat-msjs .m-her.ok::before{content:'✓';color:var(--ok)}.chat-msjs .m-her.err::before{content:'✕';color:var(--err)}.chat-msjs .m-her.av::before{content:'!';font-weight:700;color:var(--err)}
 .chat-msjs .m-her.va::before{content:'';width:10px;height:10px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--acc);animation:chatGira .8s linear infinite}
 @keyframes chatGira{to{transform:rotate(360deg)}}
 .chat-msjs .m-err{align-self:stretch;color:var(--err);font-size:13px;border:1px solid var(--err);border-radius:8px;padding:7px 10px}
@@ -552,3 +552,13 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .chat-pie{margin:0;padding:0 12px 10px;font-size:12px}
 @media (max-width:900px){.chat-marco{grid-template-columns:minmax(0,1fr)}.chat-lado{height:auto;min-height:0}.chat-lista{max-height:180px}}
 @media (max-width:700px){.chat{height:calc(100vh - 170px)}.chat-form{flex-direction:column}.chat-form .btn{height:40px}}
+
+.pestanas{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin:0 0 14px}
+.pestanas .pestana{all:unset;cursor:pointer;padding:9px 14px;font-size:14px;color:var(--fg2);border-bottom:2px solid transparent;white-space:nowrap}
+.pestanas .pestana.grande{font-size:15.5px;font-weight:500}
+.pestanas .pestana:hover{color:var(--fg)}
+.pestanas .pestana.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:500}
+.pestanas .pestana:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.insignia.peligro{background:color-mix(in srgb,var(--err) 15%,transparent);color:var(--err)}
+.lista-simple{margin:0;padding-left:18px;line-height:1.8}
+.aviso-form{color:var(--azul,#2a7de1);font-size:13.5px}

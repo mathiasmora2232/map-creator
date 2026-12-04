@@ -16,7 +16,7 @@
   if (window.OOEntidades && OOEntidades.ESTRUCTURA) for (const t of ['escalera', 'rampa', 'baranda']) if (!OOEntidades.ESTRUCTURA.includes(t)) OOEntidades.ESTRUCTURA.push(t);
   A.ICON.escalera = '<path d="M3 20h5v-5h5v-5h5V5h3"/>';
   A.ICON.rampa = '<path d="M3 19h18L21 8z"/>';
-  const PE = { forma: 'recta', giro: 'izq', ancho: 1.2, descanso: false, barandas: 'ambas', estilo: 'maciza', estiloBaranda: 'tubo', color: '#b9b4aa', colorBaranda: '#4a4f55', alturaBaranda: 0.9, altoLibre: 2.8 };
+  const PE: any = { forma: 'recta', giro: 'izq', ancho: 1.2, descanso: false, barandas: 'ninguna', estilo: 'maciza', estiloBaranda: 'tubo', color: '#b9b4aa', colorBaranda: '#4a4f55', alturaBaranda: 0.9, altoLibre: 2.8 };
   const PR = { pendiente: 8, ancho: 1.5, barandas: 'ambas', bordillos: true, descanso: 0, color: '#a9a49a', altoLibre: 0.5, ajuste: 'punto' };
   A.params.escalera = PE; A.params.rampa = PR;
 
@@ -60,6 +60,15 @@
   const perfil = (Mf?, pts?, z0?, z1?, c?) => ({ f: 'poly', pts: pts.map(([x, y]) => [r3(x), r3(-y)]), y: 0, grosor: Math.max(0.01, z1 - z0), c, lm: mul(Mf, tras(0, 0, z0), rotX(Math.PI / 2)).toArray() });
   /* oscurece o aclara un color #rrggbb (f < 1 oscurece) */
   function tono(hex?, f?) { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return hex || '#777777'; const n = parseInt(m[1], 16); const c = (k?) => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f))); return '#' + [16, 8, 0].map((k?) => c(k).toString(16).padStart(2, '0')).join(''); }
+  /* Barandas por lado: `barandaLados: { izq: { estilo, color, alto }, der: {…} }`. Sin ese campo (mapas de antes) valen `barandas`,
+     `estiloBaranda` y `colorBaranda` para los dos lados. Lado −1 = izq, 1 = der. */
+  function infoLado(d?, s?) {
+    const k = s < 0 ? 'izq' : 'der';
+    if (d.barandaLados) return d.barandaLados[k] || { estilo: 'ninguna' };
+    const v = d.barandas || 'ambas'; return { estilo: v === 'ambas' || v === k ? (d.estiloBaranda || 'tubo') : 'ninguna', color: d.colorBaranda, alto: d.alturaBaranda };
+  }
+  const ladosDe = (d?) => [-1, 1].filter((s?) => infoLado(d, s).estilo !== 'ninguna');
+  function conLado(d?, s?) { if (!d.barandaLados) return d; const l = infoLado(d, s); return Object.assign({}, d, { estiloBaranda: l.estilo, colorBaranda: l.color || d.colorBaranda, colorAntepecho: l.color, alturaBaranda: l.alto || d.alturaBaranda }); }
   /* baranda entre dos puntos del suelo a = [x, y, z] y b, en el marco Mf, con el estilo d.estiloBaranda:
      tubo (postes, pasamanos y travesaño), barrotes (verticales cada 12 cm), cables (4 cables horizontales), vidrio (paneles), muro (antepecho macizo) */
   function baranda(out?, Mf?, a?, b?, d?, opts?) {
@@ -70,9 +79,10 @@
     /* marco del tramo de baranda: +X a lo largo, +Z hacia fuera (para los paneles) */
     const Ms = () => mul(Mf.clone(), tras(a[0], 0, a[2]), rotY(-Math.atan2(dz, dx)));
     const panel = (y0?, y1?, grosor?, color?, transp?) => { const dy = b[1] - a[1]; const pz: any = perfil(Ms(), [[0, a[1] + y0], [L, a[1] + dy + y0], [L, a[1] + dy + y1], [0, a[1] + y1]], -grosor / 2, grosor / 2, color); if (transp) pz.t = true; out.push(pz); };
-    if (est === 'muro') { panel(0, ab, 0.1, d.color || '#c9c3b6'); out.push(barra(Mf, up(a, ab + 0.02), up(b, ab + 0.02), 0.12, tono(d.color || '#c9c3b6', 0.85))); return; }
-    out.push(barra(Mf, up(a, ab), up(b, ab), 0.05, bc)); /* pasamanos */
-    if (est === 'barrotes') { postes(0.12, 0.02, 0.06, ab); out.push(barra(Mf, up(a, 0.06), up(b, 0.06), 0.03, bc)); }
+    if (est === 'muro') { panel(0, ab, 0.1, d.colorAntepecho || d.color || '#c9c3b6'); out.push(barra(Mf, up(a, ab + 0.02), up(b, ab + 0.02), 0.12, tono(d.colorAntepecho || d.color || '#c9c3b6', 0.85))); return; }
+    out.push(barra(Mf, up(a, ab), up(b, ab), est === 'madera' ? 0.07 : 0.05, bc)); /* pasamanos */
+    if (est === 'madera') { postes(Math.max(1.1, L / Math.max(1, Math.round(L / 1.1))), 0.07); postes(0.14, 0.03, 0.08, ab); out.push(barra(Mf, up(a, 0.08), up(b, 0.08), 0.045, bc)); }
+    else if (est === 'barrotes') { postes(0.12, 0.02, 0.06, ab); out.push(barra(Mf, up(a, 0.06), up(b, 0.06), 0.03, bc)); }
     else if (est === 'cables') { postes(1.2, 0.045); for (const f of [0.18, 0.38, 0.58, 0.78]) out.push(barra(Mf, up(a, ab * f), up(b, ab * f), 0.01, '#9aa3a9')); }
     else if (est === 'vidrio') { postes(Math.max(L, 0.2), 0.05, 0, ab); panel(0.06, ab - 0.05, 0.014, '#bfe3f0', true); }
     else { postes(1.2, 0.04); out.push(barra(Mf, up(a, ab / 2), up(b, ab / 2), 0.025, bc)); }
@@ -80,7 +90,7 @@
   /* estilos de peldaño: maciza (perfil de hormigón), zanca (dos vigas laterales), zanca_central (una viga al centro), flotante (peldaños
      volados, sin vigas), madera (huella + tabica + zancas de madera), metalica (vigas de acero y peldaños de rejilla) */
   const ESTILOS = [['maciza', 'Maciza (hormigón)'], ['zanca', 'Peldaños sobre dos zancas'], ['zanca_central', 'Zanca central'], ['flotante', 'Flotante (peldaños volados)'], ['madera', 'Madera con tabica'], ['metalica', 'Metálica industrial']];
-  const ESTILOS_BARANDA = [['tubo', 'Tubo con travesaño'], ['barrotes', 'Barrotes'], ['cables', 'Cables de acero'], ['vidrio', 'Vidrio'], ['muro', 'Antepecho macizo']];
+  const ESTILOS_BARANDA = [['madera', 'Madera'], ['tubo', 'Tubo con travesaño'], ['barrotes', 'Barrotes'], ['cables', 'Cables de acero'], ['vidrio', 'Vidrio'], ['muro', 'Antepecho macizo']];
   /* un tramo: risers desde y0, huellas L[k]; devuelve el largo en planta */
   function tramo(out?, Mf?, y0?, c?, L?, W?, d?, col?, ladoBaranda?) {
     const n = L.length, pts = [[0, 0], [0, y0 + c]]; let x = 0; const narices = [];
@@ -105,15 +115,14 @@
         out.push(barra(Mf, [ini[0], ini[1] - (est === 'zanca_central' ? 0.06 : 0), z], [fin[0], fin[1] - (est === 'zanca_central' ? 0.06 : 0), z], g, zc));
         if (y0 > 0.05) out.push(caja(Mf, [0.05, y0 / 2, z], [0.08, y0, 0.08], zc)); /* tramo alto: apoyo bajo el arranque */
       }
-      if (est === 'flotante' && d.barandas !== 'ambas') { /* pletina en el lado de la pared, donde se empotran los peldaños */
-        const zp = d.barandas === 'izq' ? W / 2 + 0.01 : -W / 2 - 0.01; out.push(barra(Mf, [0, y0 + c - 0.05, zp], [x, y0 + n * c - 0.05, zp], 0.02, tono(col, 0.75)));
+      if (est === 'flotante' && ladosDe(d).length < 2) { /* pletina en el lado de la pared, donde se empotran los peldaños */
+        const zp = ladosDe(d)[0] === -1 ? W / 2 + 0.01 : -W / 2 - 0.01; out.push(barra(Mf, [0, y0 + c - 0.05, zp], [x, y0 + n * c - 0.05, zp], 0.02, tono(col, 0.75)));
       }
     }
-    const lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
-    for (const s of lados) {
+    for (const s of ladosDe(d)) {
       if (ladoBaranda && !ladoBaranda(s)) continue; const z = s * (W / 2 - 0.05);
       const ini = narices[0], fin = narices[n - 1];
-      baranda(out, Mf, [ini[0] + 0.12, ini[1], z], [fin[0] + 0.12, fin[1], z], d);
+      baranda(out, Mf, [ini[0] + 0.12, ini[1], z], [fin[0] + 0.12, fin[1], z], conLado(d, s));
     }
     return x;
   }
@@ -139,7 +148,7 @@
     const d = normalizarRampa(Object.assign({}, e)), out = [], H = d.alto, Lr = d.largo, W = d.ancho, Dz = Math.max(0, +d.descanso || 0), M0 = tras(-d.sx / 2, 0, 0);
     out.push(perfil(M0, Dz > 0 ? [[0, 0], [Lr, H], [Lr + Dz, H], [Lr + Dz, 0]] : [[0, 0], [Lr, H], [Lr, 0]], -W / 2, W / 2, col));
     if (d.bordillos !== false) for (const z of [-W / 2 + 0.05, W / 2 - 0.05]) out.push(perfil(M0, Dz > 0 ? [[0, 0], [0, 0.1], [Lr, H + 0.1], [Lr + Dz, H + 0.1], [Lr + Dz, H], [Lr, H]] : [[0, 0], [0, 0.1], [Lr, H + 0.1], [Lr, H]], z - 0.05, z + 0.05, '#8a857c'));
-    const ab = 0.9, bc = d.colorBaranda || '#4a4f55', lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
+    const ab = 0.9, bc = d.colorBaranda || '#4a4f55', lados = ladosDe(d);
     for (const s of lados) {
       const z = s * (W / 2 - 0.05), np = Math.max(2, Math.ceil(Lr / 1.5) + 1);
       for (let k = 0; k < np; k++) { const x = 0.1 + (Lr - 0.2) * k / (np - 1), y = H * x / Lr; out.push(caja(M0, [x, y + 0.1 + ab / 2, z], [0.04, ab, 0.04], bc)); }
@@ -165,23 +174,47 @@
     return [rect(0, s.sx, -W / 2, W / 2)];
   }
   const aLocalPiso = (H, [x, z]) => { const g = (+H.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g), dx = x - (+H.x || 0), dz = z - (+H.z || 0); return [r3(dx * c - dz * s), r3(dx * s + dz * c)]; };
-  function solapa(pol?, pts?) { /* algún vértice dentro del otro o centro dentro */ if (pol.some(([x, z]) => A.dentroPoligono(x, z, pts))) return true; if (pts.some(([x, z]) => A.dentroPoligono(x, z, pol))) return true; const cx = pol.reduce((s?, p?) => s + p[0], 0) / pol.length, cz = pol.reduce((s?, p?) => s + p[1], 0) / pol.length; return A.dentroPoligono(cx, cz, pts); }
+  function solapa(pol?, pts?) { if (window.OORecorte) return OORecorte.seTocan(pol, pts); /* algún vértice dentro del otro o centro dentro */ if (pol.some(([x, z]) => A.dentroPoligono(x, z, pts))) return true; if (pts.some(([x, z]) => A.dentroPoligono(x, z, pol))) return true; const cx = pol.reduce((s?, p?) => s + p[0], 0) / pol.length, cz = pol.reduce((s?, p?) => s + p[1], 0) / pol.length; return A.dentroPoligono(cx, cz, pts); }
 
   /* ---------- regla: abrir y cerrar los huecos de los pisos y techos que atraviesa (como en los Sims) ----------
      Una losa (piso de habitación, losa de planta o techo plano) se abre si la escalera llega a ella o la atraviesa: su altura está entre
      el pie + 0,5 m y lo alto de la escalera + 0,16 m, y su contorno se solapa con la huella. Funciona en los dos sentidos: al poner o mover la
      escalera y al construir o mover la losa después. `sinHueco` en la escalera lo desactiva. */
-  function losaPlana(H?) { const b = tb(H.tipo); if (b === 'habitacion') return true; if (b !== 'techo') return false; const f = H.datos.forma; return !f || f === 'plano'; }
+  function losaPlana(H?) { const b = tb(H.tipo); return b === 'habitacion' || (b === 'techo' && !['pergola', 'toldo'].includes(H.datos.forma)); }
+  const inclinado = (H?) => tb(H.tipo) === 'techo' && !!H.datos.forma && H.datos.forma !== 'plano';
   function alturaLosa(H?) { return tb(H.tipo) === 'habitacion' ? (window.OOAnclajes ? OOAnclajes.tope(H.tipo, H.datos) : +H.datos.y || 0) : +H.datos.y || 0; }
-  function cruza(dEsc?, H?) { const y0 = +dEsc.y || 0, top = y0 + (+dEsc.alto || 0), yl = alturaLosa(H); return yl > y0 + 0.5 && yl < top + 0.16; }
+  /* ¿la escalera llega a esta losa? En un techo inclinado se mira su altura justo encima de la huella, no la del alero. */
+  function cruza(dEsc?, H?, hs?) {
+    const y0 = +dEsc.y || 0, top = y0 + (+dEsc.alto || 0), dentroDe = (yl?) => yl > y0 + 0.5 && yl < top + 0.16;
+    if (!inclinado(H) || !window.OOTechos || !OOTechos.alturaEn) return dentroDe(alturaLosa(H));
+    for (const hh of hs || []) {
+      const c = [hh.reduce((s?, p?) => s + p[0], 0) / hh.length, hh.reduce((s?, p?) => s + p[1], 0) / hh.length];
+      for (const p of hh.concat([c])) { const [x, z] = aLocalPiso(H.datos, p), y = OOTechos.alturaEn(H.datos, x, z); if (y !== null && dentroDe((+H.datos.y || 0) + y)) return true; }
+    }
+    return false;
+  }
   function huecosPara(H?, ctx?, excluir?) {
     const aa = {}, pts = A.puntosMundoHab({ datos: H.datos });
     for (const [, S] of ctx.todos()) {
-      if (!ctx.esAgr(S) || tb(S.tipo) !== 'escalera' || S.datos.sinHueco || S.id_objeto === excluir || !cruza(S.datos, H)) continue;
-      const hs = huellas(S.tipo, S.datos); if (!hs.some((hh?) => solapa(hh, pts))) continue;
+      if (!ctx.esAgr(S) || tb(S.tipo) !== 'escalera' || S.datos.sinHueco || S.id_objeto === excluir) continue;
+      const hs = huellas(S.tipo, S.datos); if (!cruza(S.datos, H, hs) || !hs.some((hh?) => solapa(hh, pts))) continue;
       hs.forEach((hh?, k?) => { aa[k ? S.id_objeto + '#' + k : S.id_objeto] = hh.map((p?) => aLocalPiso(H.datos, p)); });
     }
     return aa;
+  }
+  /* repaso de todo lo que hay en el mapa (editor.ts lo llama al armarlo): así valen también las losas y escaleras que no pasaron por
+     aquí (asistente y MCP en el servidor, otra persona, mapas viejos). Cambia o.datos y devuelve los objetos tocados. */
+  function abrirHuecos(objs?) {
+    const todos = [...objs.values()], esc = todos.filter((o?) => tb(o.tipo) === 'escalera'), tocados = [];
+    const ctx = { esAgr: () => true, todos: () => esc.map((o?) => [o.docId, { tipo: o.tipo, datos: o.datos, id_objeto: o.id }]) };
+    for (const o of todos) {
+      if (!losaPlana(o) || (!esc.length && !o.datos.agujeros_auto)) continue;
+      let aa; try { aa = huecosPara(o, ctx); } catch (err) { console.warn('huecos de escalera', err); continue; }
+      const n = Object.keys(aa).length; if (JSON.stringify(n ? aa : null) === JSON.stringify(o.datos.agujeros_auto || null)) continue;
+      const limpio = o._datos === o.datos, d = Object.assign({}, o.datos); if (n) d.agujeros_auto = aa; else delete d.agujeros_auto;
+      o.datos = d; if (limpio) o._datos = d; tocados.push(o);
+    }
+    return tocados;
   }
   function ajustarAgujeros(id?, d?, ctx?, borrar?) {
     const oid = d.id_objeto, b = tb(d.tipo); const hs = borrar ? [] : huellas(d.tipo, d.datos);
@@ -189,7 +222,7 @@
       if (!ctx.esAgr(H) || !losaPlana(H) || H.id_objeto === oid) continue;
       const tieneYa = H.datos.agujeros_auto && Object.keys(H.datos.agujeros_auto).some((k?) => k === oid || k.startsWith(oid + '#'));
       const pts = A.puntosMundoHab({ datos: H.datos });
-      const toca = !borrar && b === 'escalera' && !d.datos.sinHueco && cruza(d.datos, H) && hs.some((hh?) => solapa(hh, pts));
+      const toca = !borrar && b === 'escalera' && !d.datos.sinHueco && cruza(d.datos, H, hs) && hs.some((hh?) => solapa(hh, pts));
       if (!toca && !tieneYa) continue;
       const nd = clon(H.datos); const aa = Object.assign({}, nd.agujeros_auto || {}); for (const k of Object.keys(aa)) if (k === oid || k.startsWith(oid + '#')) delete aa[k];
       if (toca) hs.forEach((hh?, k?) => { aa[k ? oid + '#' + k : oid] = hh.map((p?) => aLocalPiso(H.datos, p)); });
@@ -205,8 +238,7 @@
       const pie = fijo ? (b === 'rampa' ? (() => { const r = normalizarRampa(clon(prev.datos)), g = (+r.giroY || 0) * DEG; return [(+r.x || 0) - Math.cos(g) * r.sx / 2, (+r.z || 0) + Math.sin(g) * r.sx / 2]; })() : pieDe(normalizar(clon(prev.datos)))) : null;
       if (b === 'escalera') { normalizar(d.datos); if (pie) conPie(d.datos, pie); }
       else { normalizarRampa(d.datos); if (pie) { const g = (+d.datos.giroY || 0) * DEG; d.datos.x = r3(pie[0] + Math.cos(g) * d.datos.sx / 2); d.datos.z = r3(pie[1] - Math.sin(g) * d.datos.sx / 2); } }
-      const campos = ['x', 'y', 'z', 'giroY', 'alto', 'ancho', 'forma', 'giro', 'descanso', 'largoDescanso', 'huella', 'huellaFija', 'tramos', 'radio', 'hueco', 'sinHueco', 'pasos', 'paso'];
-      if (prev && prev.datos && campos.every((k?) => JSON.stringify(prev.datos[k]) === JSON.stringify(d.datos[k]))) return;
+      /* siempre se repasan: si una losa llegó sin hueco (de un mapa viejo, del servidor o de otra persona) también se arregla */
       if (b === 'escalera') ajustarAgujeros(id, d, ctx, false);
     });
     OOAnclajes.reglasBorrar.push((id?, prev?, ctx?) => { if (tb(prev.tipo) === 'escalera') ajustarAgujeros(id, prev, ctx, true); });
@@ -274,19 +306,21 @@
       fin: () => { pie = null; A.limpiarPrevia(); A.etqVivas = []; },
       panel: () => tipo === 'rampa'
         ? `<div class="campos">${opc('rp', 'ajuste', 'El largo sale de', PR.ajuste || 'punto', [['punto', 'Dónde hago clic (llega al borde)'], ['pendiente', 'La pendiente fija']])}${num('rp', 'altoLibre', 'Altura si no hay nada arriba (m)', PR.altoLibre || 0.5)}${(PR.ajuste || 'punto') === 'pendiente' ? num('rp', 'pendiente', 'Pendiente (%)', PR.pendiente, 0.5) : ''}${num('rp', 'ancho', 'Ancho (m)', PR.ancho)}${opc('rp', 'barandas', 'Barandas', PR.barandas, BAR)}</div>`
-        : `<div class="campos">${num('ep', 'altoLibre', 'Altura si no hay nada arriba (m)', PE.altoLibre || 2.8)}${opc('ep', 'diseno', 'Diseño', '', OPC_DISENOS)}${opc('ep', 'forma', 'Forma', PE.forma, FORMAS_ESC.filter((f?) => f[0] !== 'libre' && f[0] !== 'peldanos'))}${num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${opc('ep', 'estilo', 'Peldaños', PE.estilo, ESTILOS)}${opc('ep', 'barandas', 'Barandas', PE.barandas, BAR)}${opc('ep', 'estiloBaranda', 'Tipo de baranda', PE.estiloBaranda || 'tubo', ESTILOS_BARANDA)}</div><p class="ayuda">Para tramos y descansos a tu gusto usa «Escalera libre».</p>`
+        : `<div class="campos">${num('ep', 'altoLibre', 'Altura si no hay nada arriba (m)', PE.altoLibre || 2.8)}${opc('ep', 'diseno', 'Diseño', '', OPC_DISENOS)}${opc('ep', 'forma', 'Forma', PE.forma, FORMAS_ESC)}${num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${opc('ep', 'estilo', 'Peldaños', PE.estilo, ESTILOS)}${htmlLados('epl', PE)}</div><p class="ayuda">Para tramos y descansos a tu gusto usa «Escalera libre».</p>`
     };
   }
+  /* formas que se dibujan con su propia herramienta; en el menú hay una sola «Escalera» */
+  const HERR_FORMA = { libre: 'escalera_libre', peldanos: 'escalera_pasos' };
   const FORMAS_ESC = [['recta', 'Recta'], ['L', 'En L'], ['U', 'En U (ida y vuelta)'], ['caracol', 'De caracol'], ['libre', 'Libre (tramos y descansos a medida)'], ['peldanos', 'Escalón por escalón']]; /* (2.1 pro f5) */
   /* diseños listos: aplican estilo, barandas y colores de una vez (herramienta e inspector) */
   const DISENOS = {
-    hormigon: { n: 'Hormigón', estilo: 'maciza', estiloBaranda: 'tubo', color: '#b9b4aa', colorBaranda: '#4a4f55', barandas: 'ambas' },
-    madera: { n: 'Madera clásica', estilo: 'madera', estiloBaranda: 'barrotes', color: '#9a6b3f', colorBaranda: '#5e3d22', barandas: 'ambas' },
-    flotante: { n: 'Flotante moderna', estilo: 'flotante', estiloBaranda: 'vidrio', color: '#e6e1d8', colorBaranda: '#2f3438', barandas: 'der' },
-    central: { n: 'Zanca central', estilo: 'zanca_central', estiloBaranda: 'cables', color: '#d6cfc0', colorBaranda: '#2c3136', barandas: 'ambas' },
-    industrial: { n: 'Metálica industrial', estilo: 'metalica', estiloBaranda: 'tubo', color: '#80868b', colorBaranda: '#d4a017', barandas: 'ambas' },
-    antepecho: { n: 'Con antepecho', estilo: 'maciza', estiloBaranda: 'muro', color: '#cbc4b6', colorBaranda: '#4a4f55', barandas: 'ambas' },
-    zancas: { n: 'Zancas de acero', estilo: 'zanca', estiloBaranda: 'barrotes', color: '#a77b4f', colorBaranda: '#2f3438', barandas: 'ambas' }
+    hormigon: { n: 'Hormigón', estilo: 'maciza', estiloBaranda: 'tubo', color: '#b9b4aa', colorBaranda: '#4a4f55' },
+    madera: { n: 'Madera clásica', estilo: 'madera', estiloBaranda: 'barrotes', color: '#9a6b3f', colorBaranda: '#5e3d22' },
+    flotante: { n: 'Flotante moderna', estilo: 'flotante', estiloBaranda: 'vidrio', color: '#e6e1d8', colorBaranda: '#2f3438' },
+    central: { n: 'Zanca central', estilo: 'zanca_central', estiloBaranda: 'cables', color: '#d6cfc0', colorBaranda: '#2c3136' },
+    industrial: { n: 'Metálica industrial', estilo: 'metalica', estiloBaranda: 'tubo', color: '#80868b', colorBaranda: '#d4a017' },
+    antepecho: { n: 'Con antepecho', estilo: 'maciza', estiloBaranda: 'muro', color: '#cbc4b6', colorBaranda: '#4a4f55' },
+    zancas: { n: 'Zancas de acero', estilo: 'zanca', estiloBaranda: 'barrotes', color: '#a77b4f', colorBaranda: '#2f3438' }
   };
   const OPC_DISENOS = [['', 'Elige un diseño…']].concat(Object.entries(DISENOS).map(([k, v]) => [k, v.n]));
   const aplicarDiseno = (k?, destino?) => { const v = DISENOS[k]; if (!v) return null; const c = Object.assign({}, v); delete c.n; Object.assign(destino || {}, c); return c; };
@@ -294,6 +328,18 @@
   const num = (a?, k?, l?, v?, st?) => `<label class="campo"><span>${l}</span><input type="number" step="${st || 0.05}" data-${a}="${k}" value="${r3(+v || 0)}"></label>`;
   const opc = (a?, k?, l?, v?, lista?) => `<label class="campo ancho"><span>${l}</span><select data-${a}="${k}">${lista.map(([x, n]) => `<option value="${A.esc(x)}"${String(v) === String(x) ? ' selected' : ''}>${A.esc(n)}</option>`).join('')}</select></label>`;
   const chk = (a?, k?, l?, v?) => `<label class="chk"><input type="checkbox" data-${a}="${k}"${v ? ' checked' : ''}> ${A.esc(l)}</label>`;
+  /* un control por lado: tipo (o sin baranda), color y alto */
+  function htmlLados(a?, d?) {
+    return [[-1, 'izq', 'izquierda'], [1, 'der', 'derecha']].map(([s, k, n]) => { const l = infoLado(d, s), si = l.estilo !== 'ninguna';
+      return `<label class="campo ancho"><span>Baranda ${n}</span><select data-${a}="${k}.estilo">${[['ninguna', 'Sin baranda']].concat(ESTILOS_BARANDA).map(([x, t]) => `<option value="${x}"${l.estilo === x ? ' selected' : ''}>${A.esc(t)}</option>`).join('')}</select></label>`
+        + (si ? `<label class="campo"><span>Color</span><input type="color" data-${a}="${k}.color" value="${A.esc(l.color || '#4a4f55')}"></label><label class="campo"><span>Alto (m)</span><input type="number" step="0.05" min="0.3" max="2" data-${a}="${k}.alto" value="${r3(+l.alto || 0.9)}"></label>` : ''); }).join('');
+  }
+  /* barandaLados con un dato cambiado, a partir de lo que hay (también de los campos de antes) */
+  function ladoCambiado(d?, campo?, v?) {
+    const [k, que] = campo.split('.'), out: any = {};
+    for (const [s, kk] of [[-1, 'izq'], [1, 'der']] as any) { const l = infoLado(d, s); out[kk] = { estilo: l.estilo, color: l.color || '#4a4f55', alto: +l.alto || 0.9 }; }
+    out[k][que] = v; if (que === 'estilo' && v === 'madera' && out[k].color === '#4a4f55') out[k].color = '#8a5a2b'; return out;
+  }
   E.agregarHerramientaPropia('escalera', herramienta('escalera'));
   E.agregarHerramientaPropia('rampa', herramienta('rampa'));
   E.agregarHerramienta('construir', { h: 'escalera', n: 'Escalera' });
@@ -310,8 +356,8 @@
       <p class="ayuda" style="margin:0 0 6px">${esR ? `Largo ${A.fmt(d.largo)} m · pendiente ${A.fmt(d.pendiente, 1)} % · sube ${A.fmt(d.alto)} m` : `${d.n} peldaños · contrahuella ${A.fmt(d.contrahuella * 100, 1)} cm · huella ${A.fmt(d.huella * 100, 1)} cm · sube ${A.fmt(d.alto)} m`}${agujeros.length ? ' · abre el hueco de ' + agujeros.length + (agujeros.length > 1 ? ' losas' : ' losa') : ''}</p>
       ${d.forma === 'peldanos' ? '' : num('ei', 'alto', 'Desnivel (m)', d.alto)}${num('ei', 'ancho', 'Ancho (m)', d.ancho)}
       ${esR ? `<label class="campo"><span>Largo (m)</span><input type="number" step="0.05" data-ei-largo="1" value="${r3(d.largo)}"></label>` + num('ei', 'pendiente', 'Pendiente (%)', d.pendiente, 0.5) + num('ei', 'descanso', 'Tramo plano arriba (m)', d.descanso || 0) + chk('ei', 'bordillos', 'Bordillos', d.bordillos !== false)
-        : opc('ei', 'forma', 'Forma', d.forma || 'recta', FORMAS_ESC) + (d.forma === 'libre' || d.forma === 'peldanos' ? '' : d.forma && d.forma !== 'recta' ? opc('ei', 'giro', 'Gira hacia', d.giro || 'izq', [['izq', 'La izquierda'], ['der', 'La derecha']]) : chk('ei', 'descanso', 'Descanso a media altura', d.descanso)) + opc('ei', 'estilo', 'Peldaños', d.estilo || 'maciza', ESTILOS) + opc('ei', 'estiloBaranda', 'Tipo de baranda', d.estiloBaranda || 'tubo', ESTILOS_BARANDA) + opc('ei', 'diseno', 'Aplicar un diseño', '', OPC_DISENOS) + chk('ei', 'huellaFija', 'Huella fija', d.huellaFija) + (d.huellaFija ? num('ei', 'huella', 'Huella (m)', d.huella, 0.01) : '')}
-      ${opc('ei', 'barandas', 'Barandas', d.barandas || 'ambas', BAR)}<label class="campo"><span>Color</span><input type="color" data-ei="color" value="${A.esc(d.color || '#b9b4aa')}"></label>${esR ? '' : `<label class="campo"><span>Color de la baranda</span><input type="color" data-ei="colorBaranda" value="${A.esc(d.colorBaranda || '#4a4f55')}"></label>` + chk('ei', 'huecoAuto', 'Abrir huecos en pisos y techos', !d.sinHueco)}
+        : opc('ei', 'forma', 'Forma', d.forma || 'recta', FORMAS_ESC) + (d.forma === 'libre' || d.forma === 'peldanos' ? '' : d.forma && d.forma !== 'recta' ? opc('ei', 'giro', 'Gira hacia', d.giro || 'izq', [['izq', 'La izquierda'], ['der', 'La derecha']]) : chk('ei', 'descanso', 'Descanso a media altura', d.descanso)) + opc('ei', 'estilo', 'Peldaños', d.estilo || 'maciza', ESTILOS) + opc('ei', 'diseno', 'Aplicar un diseño', '', OPC_DISENOS) + chk('ei', 'huellaFija', 'Huella fija', d.huellaFija) + (d.huellaFija ? num('ei', 'huella', 'Huella (m)', d.huella, 0.01) : '')}
+      ${esR ? opc('ei', 'barandas', 'Barandas', d.barandas || 'ambas', BAR) : htmlLados('eil', d)}<label class="campo"><span>Color</span><input type="color" data-ei="color" value="${A.esc(d.color || '#b9b4aa')}"></label>${esR ? '' : `` + chk('ei', 'huecoAuto', 'Abrir huecos en pisos y techos', !d.sinHueco)}
       <div class="fila"><button data-ei-a="ajustar">Ajustar el desnivel al piso de arriba</button></div></div></details>`;
     const ref = c.querySelector('[data-sec="transform"]'); const sec = div.firstElementChild; if (ref && ref.nextSibling) c.insertBefore(sec, ref.nextSibling); else c.appendChild(sec);
   });
@@ -319,12 +365,36 @@
     const el = e.target; if (!el.dataset) return;
     if (el.dataset.rp === 'ajuste') { PR.ajuste = el.value; if (A.renderPanel) A.renderPanel(); return; }
     if (el.dataset.ep === 'diseno') { if (aplicarDiseno(el.value, PE)) A.pista('Diseño «' + DISENOS[el.value].n + '» listo para la próxima escalera.'); if (A.renderPanel) A.renderPanel(); return; }
+    if (el.dataset.epl || el.dataset.eil) {
+      const campo = el.dataset.epl || el.dataset.eil, v = el.type === 'number' ? Math.max(0.3, Math.min(2, parseFloat(el.value) || 0.9)) : el.value;
+      if (el.dataset.epl) { PE.barandaLados = ladoCambiado(PE, campo, v); if (A.renderPanel) A.renderPanel(); }
+      else { const o = selEsc(); if (o) cambiar(o.id, { barandaLados: ladoCambiado(o.datos, campo, v) }, 'Baranda de la escalera'); }
+      return;
+    }
+    if (el.dataset.ep === 'forma') { PE.forma = el.value; const h = HERR_FORMA[el.value] || 'escalera'; if (A.herramienta !== h) A.ponerHerramienta(h, { forzar: true }); else if (A.renderPanel) A.renderPanel(); return; }
     if (el.dataset.ep || el.dataset.rp) { const P = el.dataset.ep ? PE : PR, k = el.dataset.ep || el.dataset.rp; let v = el.type === 'number' ? parseFloat(el.value) : el.value; if (el.type === 'number' && !isFinite(v)) return; P[k] = v; return; }
     if (el.dataset.eiLargo) { const o = selEsc(); const L = parseFloat(el.value); if (o && isFinite(L) && L > 0.2) cambiar(o.id, { pendiente: r3(Math.min(100, (+o.datos.alto || 0.5) / L * 100)) }, 'Cambiar el largo de la rampa'); return; }
     if (el.dataset.ei === 'diseno') { const o = selEsc(); const c = o && aplicarDiseno(el.value); if (c) cambiar(o.id, c, 'Diseño de escalera: ' + DISENOS[el.value].n); return; }
     if (el.dataset.ei === 'huecoAuto') { const o = selEsc(); if (o) cambiar(o.id, { sinHueco: el.checked ? undefined : true }, el.checked ? 'Abrir huecos de la escalera' : 'Cerrar huecos de la escalera'); return; }
     if (el.dataset.ei === 'forma' && el.value === 'libre') { const o = selEsc(); if (o && window.OOEscalerasLibres) { cambiar(o.id, OOEscalerasLibres.desdeForma(o.datos), 'Escalera libre'); return; } }
     if (el.dataset.ei) { const o = selEsc(); if (!o) return; const k = el.dataset.ei; let v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? parseFloat(el.value) : el.value; if (el.type === 'number' && !isFinite(v)) return; cambiar(o.id, { [k]: v }); }
+  });
+  /* ---------- asas: pie, final y alto ---------- */
+  if (window.OOAsas) OOAsas.registrar(() => {
+    const o = selEsc(); if (!o || tb(o.tipo) !== 'escalera') return null;
+    const d = normalizar(Object.assign({}, o.datos)), g = (+d.giroY || 0) * DEG, y0 = +d.y || 0, recta = !d.forma || d.forma === 'recta', caracol = d.forma === 'caracol';
+    const pie = caracol ? [+d.x || 0, +d.z || 0] : pieDe(d); let nd = null;
+    const ver = (x?) => { nd = x; A.mostrarPrevia('escalera', x); };
+    const fin = { soltar: () => { A.limpiarPrevia(); if (nd) { const c = {}; for (const k of ['x', 'z', 'giroY', 'alto', 'huella', 'huellaFija', 'radio', 'n']) if (nd[k] !== o.datos[k]) c[k] = nd[k]; nd = null; cambiar(o.id, c, 'Estirar la escalera'); } }, cancelar: () => { nd = null; A.limpiarPrevia(); } };
+    const largo = recta ? d.n * d.huella : Math.max(1, +d.sx || 1), cg = Math.cos(g), sg = Math.sin(g), out: any[] = [];
+    if (!caracol) out.push(Object.assign({ id: 'esc-pie', tipo: 'plano', color: 0xf57c1f, inferir: true, titulo: 'Arrastra para mover el pie', pos: new V3(pie[0], y0 + 0.1, pie[1]),
+      mover: (p?) => ver(conPie(Object.assign({}, d), [p.x, p.z])) }, fin));
+    if (!d.forma || ['recta', 'L', 'U'].includes(d.forma)) out.push(Object.assign({ id: 'esc-fin', tipo: 'plano', color: 0x2e9e5b, titulo: recta ? 'Arrastra para estirar y girar' : 'Arrastra para girar', pos: new V3(pie[0] + cg * largo, y0 + d.alto, pie[1] - sg * largo),
+      mover: (p?) => { const dx = p.x - pie[0], dz = p.z - pie[1], L = Math.hypot(dx, dz); if (L < 0.3) return; const x: any = Object.assign({}, d, { giroY: r3(Math.atan2(-dz, dx) / DEG) }); if (recta) { x.huellaFija = true; x.huella = r3(Math.max(0.2, Math.min(0.6, (L - (d.descanso && d.n >= 4 ? Math.max(d.ancho, +d.largoDescanso || 0) : 0)) / (d.descanso && d.n >= 4 ? d.n - 1 : d.n)))); } normalizar(x); ver(conPie(x, pie)); } }, fin));
+    if (caracol) out.push(Object.assign({ id: 'esc-radio', tipo: 'plano', color: 0x2e9e5b, titulo: 'Arrastra para cambiar el radio', pos: new V3(pie[0] + (+d.radio || 1), y0 + 0.1, pie[1]), mover: (p?) => ver(normalizar(Object.assign({}, d, { radio: r3(Math.max(0.6, Math.min(4, Math.hypot(p.x - pie[0], p.z - pie[1])))) }))) }, fin));
+    if (d.forma !== 'peldanos') out.push(Object.assign({ id: 'esc-alto', tipo: 'vertical', color: 0x1f6feb, titulo: 'Arrastra para cambiar cuánto sube', pos: new V3(+d.x || 0, y0 + d.alto + 0.4, +d.z || 0),
+      mover: (p?) => { const x = normalizar(Object.assign({}, d, { alto: r3(Math.max(0.2, Math.min(30, p.y - y0 - 0.4))) })); ver(caracol ? x : conPie(x, pie)); } }, fin));
+    return out;
   });
   /* busca el piso o la plataforma más cercana encima del final y ajusta el desnivel a su cara de arriba */
   function ajustarArriba(id?) {
@@ -335,5 +405,5 @@
   }
   document.addEventListener('click', (e?) => { const b = e.target.closest && e.target.closest('[data-ei-a]'); if (!b) return; const o = selEsc(); if (o && b.dataset.eiA === 'ajustar') ajustarArriba(o.id); });
 
-  window.OOEscaleras = { _h: { tramo, caja, barra, perfil, mul, tras, rotY, baranda, tono, ESTILOS, ESTILOS_BARANDA, DISENOS, OPC_DISENOS, aplicarDiseno, BAR, num, opc, chk }, selEsc, partes, normalizar, normalizarRampa, huellas, desfase, conPie, pieDe, crear, crearRampa, conectar, cambiar, ajustarArriba, params: PE, paramsRampa: PR };
+  window.OOEscaleras = { abrirHuecos, _h: { FORMAS_ESC, ladosDe, conLado, htmlLados, tramo, caja, barra, perfil, mul, tras, rotY, baranda, tono, ESTILOS, ESTILOS_BARANDA, DISENOS, OPC_DISENOS, aplicarDiseno, BAR, num, opc, chk }, selEsc, partes, normalizar, normalizarRampa, huellas, desfase, conPie, pieDe, crear, crearRampa, conectar, cambiar, ajustarArriba, params: PE, paramsRampa: PR };
 })();

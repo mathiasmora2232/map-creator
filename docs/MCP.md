@@ -35,11 +35,37 @@ Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El m
 | Cuenta | `quien_soy` |
 | Proyectos | `listar_proyectos`, `crear_proyecto` (en blanco con relieve, desde plantilla o desde un mapa de la biblioteca), `ver_proyecto`, `renombrar_proyecto`, `duplicar_proyecto`, `mover_a_papelera` |
 | Mapa | `buscar_catalogo`, `listar_objetos`, `colocar_objetos`, `crear_paredes`, `editar_objetos`, `borrar_objetos`, `generar_terreno` |
+| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa` (exactas, calculadas en el servidor) |
 | Versiones | `guardar_version`, `listar_versiones`, `restaurar_version` (guarda antes una automática) |
 | Intercambio | `exportar_proyecto` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_proyecto` |
-| Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas: caja, cilindro, cono, esfera, cúpula, prisma; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
+| Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
 
 Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en grados alrededor de Y.
+
+### Revisor automático
+
+`api/app/espacio.py` mide y revisa sin llamar a Claude, así que no cuesta nada:
+
+- `colocar_objetos`, `crear_paredes`, `editar_objetos` y `alinear_objetos` devuelven `revision`: lo que flota o está hundido, lo que se mete
+  en otra cosa (con un sitio libre propuesto), lo que está fuera del mapa y los tamaños irreales.
+- Cuando el asistente termina un encargo, se revisa lo que creó. Se arregla solo lo seguro: apoyar lo que debe estar apoyado, en 3 vueltas
+  como máximo. El resto se avisa. En el panel lo aplica el servidor; en el editor, el navegador (se deshace con Ctrl+Z).
+- Nunca mueve lo que no creó el asistente (`props.ia`), ni lo que va en alto: pájaros, lámparas, techos, puentes, lo anclado o lo marcado
+  `en_alto` (`props.libre`). En mapas con piezas base que solo ve el editor, avisa pero no mueve.
+- Lo que dijo queda en `asistente_sesiones.revisiones`; los mensajes guardados no cambian.
+
+### Modelos: formas, detalle y realismo
+
+- Formas: caja, cilindro, cono, esfera, cúpula, prisma, **torno** (perfil girado), **extrusion** (contorno), **tubo** (curva) y **loft**
+  (secciones). Con bisel, irregular, `repetir`, `espejo` y `material`. La guía completa está en `INSTRUCCIONES_MODELO` (`mcp_servidor.py`).
+- Las mallas están dos veces, en `api/app/mallas.py` y `sitio/src/creador/mallas.ts`. `prueba_mallas.py` comprueba que son iguales.
+- `detalle`: básico (hasta 6 000 triángulos), medio (25 000) o alto (70 000). Si se pasa, baja primero el detalle de las piezas pequeñas.
+- `estilo="realista"` (normal en la IA): bordes suaves, colores menos chillones y acabados creíbles. `"caricatura"` lo deja tal cual. Lo que
+  diseña una persona a mano en el creador no se toca.
+
+![Antes y después: Mustang, banco, árbol y farola](img/antes_despues.jpg)
+
+Se generan con `python api/pruebas/muestras_modelos.py`. «Antes» imita cómo los hacía el asistente; no son los modelos guardados de nadie.
 
 ### Lo que hace el editor del navegador
 
@@ -75,8 +101,22 @@ modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con e
 ## Biblioteca
 
 - **Mapas**: las plantillas (del sistema y las publicadas). `publicar_mapa` publica el mapa de un proyecto; `crear_proyecto(plantilla=<id>)` crea uno desde él.
-- **Assets**: modelos GLB. Al subirlos son privados; `editar_asset(publicar=true)` los publica para todo el servidor. `anadir_asset_a_proyecto` los copia al proyecto (catálogo del editor → Importados → Biblioteca) y devuelve el tipo `modelo:<id>` para `colocar_objetos`.
+- **Assets**: modelos GLB, siempre privados al crearlos. **Nada publica solo, tampoco la IA**: `subir_asset`, `crear_modelo`, `editar_asset` y `publicar_mapa` se niegan a publicar. Publicar lo hace la persona (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`), que antes ve cómo lo verán los demás. `anadir_asset_a_proyecto` los copia al proyecto (catálogo del editor → Importados → Biblioteca) y devuelve el tipo `modelo:<id>` para `colocar_objetos`.
+- **Publicar** = compartir dentro del sitio: lo ven solo las personas con cuenta (todas las rutas de la biblioteca, miniaturas y archivos piden sesión; `/robots.txt` y `X-Robots-Tag` cierran el paso a los buscadores). Vale para assets y mapas.
+- **Versiones fijas**: publicar guarda una copia (`asset_versiones`). Quien añade un asset de otro a su catálogo (`catalogo_usuario`) se queda con esa versión y ve «hay versión nueva»; nunca cambia sola. Despublicar o borrar no rompe nada: los mapas guardan su copia.
+- **Bibliotecas**: assets y mapas, cada una con Base (lo del sistema), Comunidad (lo publicado por otros) y Lo mío. `buscar_biblioteca(biblioteca=…)`; `GET /api/biblioteca/assets?biblioteca=base|comunidad|mio` y `GET /api/biblioteca/mapas/{base|comunidad|mio}`.
+- **Ficha**: categoría, subcategoría, uso (puerta, ventana, baranda, mueble…), apoyo (suelo, pared, techo, mesa, agua), estilo, materiales, licencia y versión. El servidor propone la ficha sin IA (`POST /api/biblioteca/ficha-propuesta`, por palabras y materiales) y la persona la corrige. Los assets con uso puerta o ventana salen en Construir → Mis assets y se ponen en una pared como las de siempre.
+- **Estados**: borrador, guardado, archivado y papelera (borrar manda a la papelera; de ahí se borra del todo si nadie lo tiene en su catálogo). Duplicar respeta la licencia y deja crédito al autor. Reportes y retirada por un administrador.
 - **Assets del sistema**: cada `.glb` de `api/biblioteca/` (o `OO_DIR_BIBLIOTECA`) se publica al arrancar. Para hacer crecer la biblioteca, añade modelos ahí (con un `.json` opcional de metadatos, ver `api/biblioteca/LEEME.md`) y reinicia.
+
+## Texturas
+
+Una pieza puede llevar `textura: {id, escala, giro, mover, tinte, brillo}`; en una caja, `caras: {arriba|abajo|frente|atras|izquierda|derecha: textura}` cambia solo esas caras.
+
+- **Base** (`api/texturas/`): 14 texturas hechas con el mismo código que los materiales del editor (`texturas_proc.ts`), así que no dependen de licencias de terceros: madera clara y oscura, parqué, ladrillo, piedra, mármol, hormigón, pared blanca, cerámica, baldosa, acero galvanizado, metal oxidado, tela y cuero. Cada una trae color y relieve (512 px), y sus ids son los mismos que los de las paredes y suelos del editor. Se dibujaron en el navegador con `OOTexturas.lienzos` a 512 px; para añadir una, se hace igual y se apunta en `texturas.json`.
+- **Propias**: `POST /api/biblioteca/texturas` (cuerpo = la imagen). Se mira el contenido real (JPG, PNG o WebP; no el nombre), máximo 8 MB y entre 32 y 6000 px de lado. Se reduce a 1024 px, se recomprime a JPEG sin metadatos (ni GPS ni cámara) y se le calcula el relieve. Son privadas (tabla `texturas`) hasta que se publica un asset que las usa; publicadas no se borran. Hay un tope de 60 por persona y 8 por modelo.
+- **Coordenadas**: se proyectan solas desde el eje al que mira cada cara, en metros (`uv_textura` en `mallas.py` y su gemela `uvTextura` en `mallas.ts`; `prueba_mallas.py` comprueba que coinciden). El `.glb` lleva las imágenes dentro.
+- **Imágenes**: `GET /api/biblioteca/texturas` y `/api/biblioteca/texturas/{id}/{color|normal}.jpg`, con sesión.
 
 ## Implementación
 

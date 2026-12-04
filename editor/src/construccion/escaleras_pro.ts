@@ -33,7 +33,8 @@
     const u = datosU(d); return [rect(u.x0, u.x1, u.z0, u.z1)];
   }
   function partes(d?, col?, M0?) {
-    const out = [], c = d.contrahuella, n = d.n, bc = d.colorBaranda || '#4a4f55', ab = +d.alturaBaranda || 0.9;
+    const dl = H.ladosDe(d), dB = dl.length ? H.conLado(d, dl[dl.length - 1]) : d;
+    const out = [], c = d.contrahuella, n = d.n, bc = dB.colorBaranda || '#4a4f55', ab = +dB.alturaBaranda || 0.9;
     if (d.forma === 'caracol') {
       const { R, ang, s } = datosCaracol(d), Hh = d.alto, gro = 0.06, arco = (r?, a0?, a1?, k?) => { const L = []; for (let i = 0; i <= k; i++) { const a = (a0 + (a1 - a0) * i / k) * DEG; L.push([r3(r * Math.cos(a)), r3(-r * Math.sin(a))]); } return L; };
       out.push({ f: 'c', p: [0, (Hh + ab) / 2, 0], s: [RC * 2, Hh + ab, RC * 2], c: d.colorColumna || '#6b7178' });
@@ -43,7 +44,7 @@
         const pts = arco(R, a0, a1, sub).concat(arco(RC * 0.9, a1, a0, 2)); if (s < 0) pts.reverse();
         out.push({ f: 'poly', pts, y: r3(y - gro), grosor: gro, c: col });
         if (d.estilo !== 'zanca') out.push(caja(M0, [((R + RC) / 2) * Math.cos((a0 + a1) / 2 * DEG), y - gro - 0.04, -((R + RC) / 2) * Math.sin((a0 + a1) / 2 * DEG)], [0.05, 0.08, R - RC], col)); /* nervio bajo el peldaño */
-        if (d.barandas !== 'ninguna') { const am = (a0 + a1) / 2 * DEG, rb = R - 0.05, p = [rb * Math.cos(am), y, -rb * Math.sin(am)]; out.push(caja(M0, [p[0], y + ab / 2, p[2]], [0.03, ab, 0.03], bc)); top.push([p[0], y + ab, p[2]]); }
+        if (H.ladosDe(d).length) { const am = (a0 + a1) / 2 * DEG, rb = R - 0.05, p = [rb * Math.cos(am), y, -rb * Math.sin(am)]; out.push(caja(M0, [p[0], y + ab / 2, p[2]], [0.03, ab, 0.03], bc)); top.push([p[0], y + ab, p[2]]); }
       }
       for (let k = 1; k < top.length; k++) out.push(barra(M0, top[k - 1], top[k], 0.045, bc));
       return out;
@@ -54,7 +55,7 @@
     const yD = u.n1 * c; out.push(caja(M0, [(u.n1 - 1) * u.h + u.W / 2, yD / 2, u.zc / 2], [u.W, yD, 2 * u.W + u.g], col)); /* descanso que ocupa los dos tramos */
     const M2 = mul(M0.clone(), tras((u.n1 - 1) * u.h, 0, u.zc), rotY(Math.PI)), L2 = []; for (let k = 0; k < u.n2; k++) L2.push(u.h);
     tramo(out, M2, yD, c, L2, u.W, d, col, null);
-    if (d.barandas !== 'ninguna') { const xe = (u.n1 - 1) * u.h + u.W - 0.05, zA = -u.s * u.W / 2, zB = u.zc + u.s * u.W / 2; out.push(barra(M0, [xe, yD + ab, zA], [xe, yD + ab, zB], 0.05, bc)); for (const z of [zA, (zA + zB) / 2, zB]) out.push(caja(M0, [xe, yD + ab / 2, z], [0.04, ab, 0.04], bc)); }
+    if (H.ladosDe(d).length) { const xe = (u.n1 - 1) * u.h + u.W - 0.05, zA = -u.s * u.W / 2, zB = u.zc + u.s * u.W / 2; out.push(barra(M0, [xe, yD + ab, zA], [xe, yD + ab, zB], 0.05, bc)); for (const z of [zA, (zA + zB) / 2, zB]) out.push(caja(M0, [xe, yD + ab / 2, z], [0.04, ab, 0.04], bc)); }
     return out;
   }
   /* ---------- rampa con descansos ---------- */
@@ -64,7 +65,7 @@
   function partesRampa(d?, col?) {
     const out = [], W = d.ancho, M0 = tras(-d.sx / 2, 0, 0), { sup, X } = perfilRampa(d); out.push(perfil(M0, sup.concat([[X, 0]]), -W / 2, W / 2, col));
     if (d.bordillos !== false) for (const z of [-W / 2 + 0.05, W / 2 - 0.05]) out.push(perfil(M0, sup.map(([x, y]) => [x, y + 0.1]).concat(sup.slice().reverse()), z - 0.05, z + 0.05, '#8a857c'));
-    const bc = d.colorBaranda || '#4a4f55', lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
+    const bc = d.colorBaranda || '#4a4f55', lados = H.ladosDe(d);
     for (const s of lados) { const z = s * (W / 2 - 0.05); for (let i = 1; i < sup.length; i++) { const a = sup[i - 1], b = sup[i]; out.push(barra(M0, [a[0], a[1] + 1.0, z], [b[0], b[1] + 1.0, z], 0.05, bc)); out.push(barra(M0, [a[0], a[1] + 0.8, z], [b[0], b[1] + 0.8, z], 0.035, bc)); }
       for (const [x, y] of sup) out.push(caja(M0, [Math.min(X - 0.05, Math.max(0.05, x)), y + 0.5, z], [0.04, 1.0, 0.04], bc)); }
     return out;
@@ -116,8 +117,6 @@
       <label class="chk"><input type="checkbox" data-bb="paredes"${PB.paredes ? ' checked' : ''}> Saltar los lados con pared</label><label class="chk"><input type="checkbox" data-bb="escaleras"${PB.escaleras ? ' checked' : ''}> Dejar paso a escaleras y rampas</label></div>`
   });
   E.agregarHerramienta('construir', { h: 'baranda-borde', n: 'Baranda por el borde de un piso', ic: 'baranda' });
-  E.agregarHerramienta('construir', { n: 'Escalera de caracol', ic: 'escalera', fn: () => { A.params.escalera.forma = 'caracol'; A.ponerHerramienta('escalera', { forzar: true }); } });
-  E.agregarHerramienta('construir', { n: 'Escalera en U', ic: 'escalera', fn: () => { A.params.escalera.forma = 'U'; A.ponerHerramienta('escalera', { forzar: true }); } });
 
   /* ---------- inspector ---------- */
   function sel1() { if (A.sel.length !== 1 || A.sel[0][0] !== 'n') return null; return nv().get(A.sel[0].slice(1)) || null; }

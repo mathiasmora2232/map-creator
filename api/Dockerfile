@@ -18,6 +18,7 @@ COPY scripts/build.mjs scripts/catalogo.mjs ./scripts/
 COPY sitio/src ./sitio/src
 COPY editor/tsconfig.json ./editor/tsconfig.json
 COPY editor/src ./editor/src
+COPY editor/lib ./editor/lib
 RUN npm run tipos && npm run build -- --min --sin-motor
 
 # Etapa 2: la API con los estáticos ya compilados.
@@ -35,6 +36,7 @@ COPY api/migraciones ./migraciones
 COPY api/scripts ./scripts
 COPY api/plantillas ./plantillas
 COPY api/biblioteca ./biblioteca
+COPY api/texturas ./texturas
 COPY sitio /srv/sitio
 COPY --from=web /web/sitio/js /srv/sitio/js
 # Solo lo que sirve el navegador: el modo local (editor/local: servidor.py, datos_usuario…) no entra en la imagen.

@@ -59,7 +59,10 @@ const NOMBRE_HERR = {}; HERR.forEach((h?) => { if (Array.isArray(h)) NOMBRE_HERR
    elementos con OOEditor.agregarMenu(menu) y OOEditor.agregarHerramienta(idMenu, elemento). */
 const MENUS = [
   { id: 'seleccionar', n: 'Seleccionar', ic: 'sel', items: [['sel', 'Seleccionar', 'Espacio'], { a: 'gz', v: 'translate', n: 'Mover con el gizmo', k: 'M' }, { a: 'gz', v: 'rotate', n: 'Girar con el gizmo', k: 'G' }, { a: 'gz', v: 'scale', n: 'Escalar con el gizmo', k: 'K' }, { a: 'mostrar-ocultos', n: 'Mostrar lo ocultado' }] },
-  { id: 'construir', n: 'Construir', ic: 'construir', items: [{ h: 'pared', preset: 'exterior', n: 'Muro exterior (como el del juego)' }, ['pared', 'Pared', 'L'], { h: 'pared', preset: 'tabique', n: 'Tabique de oficina' }, { h: 'pared', preset: 'bloque', n: 'Pared de bloque' }, { h: 'pared', preset: 'malla', n: 'Valla de malla' }, { h: 'pared', preset: 'reja', n: 'Reja' }, ['habitacion', 'Habitación', 'H'], { h: 'habitacion', modo: 'poligono', n: 'Habitación (polígono)' }, { h: 'habitacion', modo: 'edificio', n: 'Edificio' }, ['puerta', 'Puerta', 'U'], ['ventana', 'Ventana', 'I'], ['hueco', 'Hueco en pared', 'O'], ['techo', 'Techo', 'X']] },
+  { id: 'construir', n: 'Construir', ic: 'construir', items: [{ h: 'pared', preset: 'exterior', n: 'Muro exterior (como el del juego)' }, ['pared', 'Pared', 'L'], { h: 'pared', preset: 'tabique', n: 'Tabique de oficina' }, { h: 'pared', preset: 'bloque', n: 'Pared de bloque' }, { h: 'pared', preset: 'malla', n: 'Valla de malla' }, { h: 'pared', preset: 'reja', n: 'Reja' }, ['habitacion', 'Habitación', 'H'], { h: 'habitacion', modo: 'poligono', n: 'Habitación (polígono)' }, { h: 'habitacion', modo: 'edificio', n: 'Edificio' }, ['puerta', 'Puerta', 'U'], { h: 'puerta', estilo: 'madera', n: 'Puerta de madera' }, { h: 'puerta', estilo: 'paneles', n: 'Puerta con paneles' }, { h: 'puerta', estilo: 'doble', sx: 1.6, n: 'Puerta doble' }, { h: 'puerta', estilo: 'vidrio_aluminio', n: 'Puerta de vidrio' }, { h: 'puerta', estilo: 'corrediza', sx: 1.8, n: 'Puerta corrediza' }, { h: 'puerta', estilo: 'persiana', sx: 3, sy: 3, n: 'Portón enrollable' },
+    ['ventana', 'Ventana', 'I'], { h: 'ventana', modeloVentana: 'fija', sx: 2, sy: 1.4, alfeizar: 0.6, n: 'Ventanal fijo' }, { h: 'ventana', modeloVentana: 'dos_hojas', n: 'Ventana de dos hojas' }, { h: 'ventana', modeloVentana: 'corredera', sx: 1.6, n: 'Ventana corredera' }, { h: 'ventana', modeloVentana: 'guillotina', sx: 0.9, sy: 1.4, alfeizar: 0.8, n: 'Ventana guillotina' }, { h: 'ventana', modeloVentana: 'cuadricula', n: 'Ventana con cuadrícula' }, { h: 'ventana', modeloVentana: 'contraventanas', n: 'Ventana con contraventanas' },
+    ['hueco', 'Hueco en pared', 'O'], ['techo', 'Techo', 'X'],
+    { fn: () => iniciarColocar('proc_columna_cuadrada'), item: 'proc_columna_cuadrada', grupo: 'exterior', ic: 'construir', n: 'Columna cuadrada' }, { fn: () => iniciarColocar('proc_columna_redonda'), item: 'proc_columna_redonda', grupo: 'exterior', ic: 'construir', n: 'Columna redonda' }, { fn: () => iniciarColocar('proc_viga'), item: 'proc_viga', grupo: 'exterior', ic: 'construir', n: 'Viga' }, { fn: () => iniciarColocar('proc_balcon'), item: 'proc_balcon', grupo: 'exterior', ic: 'construir', n: 'Balcón' }, { fn: () => iniciarColocar('proc_cerca_perimetral'), item: 'proc_cerca_perimetral', grupo: 'exterior', ic: 'construir', n: 'Cerca' }] },
   { id: 'modelar', n: 'Modelar', ic: 'modelar', items: [['empujar', 'Empujar / tirar', 'P'], { a: 'tab-obj', n: 'Techo o rampa con pendiente', nota: 'Selecciona una pieza: sección del inspector' }, { a: 'ctx-agrupar', n: 'Agrupar la selección', k: 'Ctrl+G' }, { a: 'ctx-desagrupar', n: 'Desagrupar', k: 'Ctrl+Mayús+G' }, { a: 'ctx-componente', n: 'Crear prefab con la selección' }, { a: 'duplicar', n: 'Duplicar', k: 'Ctrl+D' }] },
   { id: 'pintar', n: 'Pintar', ic: 'pintar', items: [['pintar', 'Pintar con material', 'B'], { a: 'tab-material', n: 'Material del objeto seleccionado' }] },
   { id: 'terreno', n: 'Terreno', ic: 'terreno', items: [['suelo', 'Suelo / calle', 'J'], { h: 'suelo', material: 'asfalto', n: 'Calle de asfalto' }, { h: 'suelo', material: 'concreto', n: 'Vereda de concreto' }, { h: 'suelo', material: 'adoquin', n: 'Adoquín' }, { h: 'suelo', material: 'cesped', n: 'Césped' }, { h: 'suelo', material: 'tierra', n: 'Tierra' }] },
@@ -98,7 +101,7 @@ const CAMPOS = {
   muro: [['sx', 'Largo (m)'], ['sy', 'Alto (m)'], ['sz', 'Grosor (m)'], ['material', 'Material', 'matmuro'], ['color', 'Color', 'color']],
   puerta: [['estilo', 'Tipo de puerta', 'opc'], ['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['apertura', 'Apertura (°, 0 = cerrada)'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de la hoja', 'color']],
   cartel: (window.OOCartel ? OOCartel.CAMPOS : [['texto', 'Texto', 'text']]),
-  ventana: [['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['alfeizar', 'Alféizar (m)'], ['color', 'Color del marco', 'color']],
+  ventana: [['modeloVentana', 'Modelo', 'opc'], ['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['alfeizar', 'Alféizar (m)'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de las contraventanas', 'color']],
   hueco: [['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['alfeizar', 'Altura desde el suelo (m)']],
   edificio: [['sx', 'Ancho X (m)'], ['sz', 'Fondo Z (m)'], ['alto', 'Alto por piso (m)'], ['pisos', 'Pisos', 'int'], ['grosor', 'Grosor muros (m)'], ['material', 'Material', 'matmuro'], ['color', 'Color', 'color']],
   calle: [['sx', 'Ancho X (m)'], ['sz', 'Largo Z (m)'], ['material', 'Superficie', 'matsuelo'], ['color', 'Color', 'color']],
@@ -182,7 +185,7 @@ const hemi = new THREE.HemisphereLight(0xdfeaf5, 0x8a8577, 0.62); scene.add(hemi
 const sol = new THREE.DirectionalLight(0xfff4e0, 0.78); sol.position.set(-80, 150, 60); scene.add(sol); scene.add(sol.target);
 const solDir = new V3(-0.45, 0.8, 0.38).normalize(); let distDibujo = 2800; /* (editor v2) dirección del sol (ambiente.js) y distancia de dibujado */
 const herrPropias = {}; /* (editor v2) herramientas de otros módulos (zonas…): {n, pista, down, move, up, fin, panel} */
-sol.shadow.bias = -0.0006; sol.shadow.normalBias = 0.02;
+/* (el margen de las sombras se calcula en actualizarSol: depende de lo que abarca la cámara de sombras) */
 const clip = new THREE.Plane(new V3(0, -1, 0), 1000);
 const tc = new THREE.TransformControls(camP, dom); tc.setSpace('local'); tc.size = 0.9; scene.add(tc);
 const ctl3 = new THREE.OrbitControls(camP, dom); ctl3.maxPolarAngle = Math.PI * 0.495; ctl3.minDistance = 1; ctl3.maxDistance = 3000; ctl3.screenSpacePanning = false;
@@ -475,7 +478,7 @@ function crearExtras(o?) {
       const geo = new THREE.ExtrudeGeometry(sh, { depth: pt.grosor || 0.03, bevelEnabled: false }); geo.rotateX(-Math.PI / 2); geo.translate(0, pt.y || 0, 0);
       _c.set(pt.c || '#cccccc'); if (selSet.has('n' + o.id)) _c.lerp(RESALTE, 0.45);
       const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: _c.clone(), clippingPlanes: [clip], polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, transparent: !!pt.t, opacity: pt.t ? 0.42 : 1, depthWrite: !pt.t, side: pt.lm ? THREE.DoubleSide : THREE.FrontSide })); /* (2.1 pro f3) cubiertas transparentes */
-      mesh.matrixAutoUpdate = false; mesh.matrix.copy(pt.m); mesh.receiveShadow = !pt.t; mesh.castShadow = !pt.t && (tipoBase(o.tipo) === 'techo' || !!pt.lm); if (pt.t) mesh.renderOrder = 2;
+      mesh.matrixAutoUpdate = false; mesh.matrix.copy(pt.m); mesh.receiveShadow = !pt.t; mesh.castShadow = !pt.t && (pt.lm || (pt.grosor || 0.03) > 0.02); /* también los pisos: la planta de arriba da sombra a la de abajo */ if (pt.t) mesh.renderOrder = 2;
       mesh.userData.key = 'n' + o.id; grupoFormas.add(mesh); o.formas.push(mesh);
     }
   }
@@ -656,6 +659,7 @@ function recompute() {
   nuevos = new Map<any, any>(); notasMarcas = [];
   const docs = [...efectivos()].filter(([, d]) => d && d.mapa === mapa).sort((a?, b?) => String(a[1].actualizado || a[1].creado || '').localeCompare(String(b[1].actualizado || b[1].creado || '')));
   for (const [id, d] of docs) { try { aplicarDoc(id, d); } catch (e) { console.warn('Cambio no aplicable', id, e); } }
+  if (window.OOEscaleras && OOEscaleras.abrirHuecos) OOEscaleras.abrirHuecos(nuevos);
   docsNoAgr = new Set<any>(docs.filter(([, d]) => d.accion !== 'agregar').map(([id]) => id)); /* (2.1 pro f3) */
   grupoDe = new Map<any, any>(); sinAuto = new Set<any>(); for (const [gid, g] of efectivos('grupos')) { if (g && g.mapa === mapa && g.sin_auto) sinAuto.add(g.sin_auto); if (g && g.mapa === mapa && Array.isArray(g.miembros)) for (const k of g.miembros) grupoDe.set(k, gid); }
   sel = sel.filter(existe); selSet = new Set<any>(sel);
@@ -718,6 +722,7 @@ function recomputeParcial(lista?) {
     for (const o of nuevos.values()) if (tipoBase(o.tipo) === 'muro' && !rehechos.has(o)) antes.set(o, firma(o));
     prepararMuros(); for (const [o, f] of antes) if (firma(o) !== f) rehechos.add(o);
   }
+  if (window.OOEscaleras && OOEscaleras.abrirHuecos) for (const o of OOEscaleras.abrirHuecos(nuevos)) rehechos.add(o);
   for (const o of rehechos) {
     o.partes = visibleNuevo(o) ? partesMundo(o) : []; const inst = o.partes.filter((pt?) => pt.f !== 't' && pt.f !== 'poly');
     const igual = o.slots.length === inst.length && inst.every((pt?, j?) => mallaDe(pt) === o.slots[j][0]);
@@ -1538,7 +1543,7 @@ function colocarHueco(e?, tipo?) {
   if (typeof muro === 'string') { const w = nuevos.get(muro); if (!w || tipoBase(w.tipo) !== 'muro') return null; base = +w.datos.y || 0; alto = +w.datos.sy; const g = (+w.datos.giroY || 0) * DEG, ux = Math.cos(g), uz = -Math.sin(g); let u = (c.x - w.datos.x) * ux + (c.z - w.datos.z) * uz; if (AJ.ajuste) u = Math.round(u / AJ.paso) * AJ.paso; const lim = Math.max(0, w.datos.sx / 2 - pr.sx / 2 - 0.1); u = Math.max(-lim, Math.min(lim, u)); c = new V3(w.datos.x + ux * u, base, w.datos.z + uz * u); }
   else { const z = P[muro]; if (!z || z.t > 1) return null; base = z.p.y - z.s.y / 2; alto = z.s.y; }
   const conAlf = tipo === 'ventana' || tipo === 'hueco'; /* (2.1) el hueco propio también tiene altura desde el suelo */
-  return { x: c.x, y: base, z: c.z, giroY: Math.atan2(n.x, n.z) / DEG, sx: pr.sx, sy: Math.min(pr.sy, alto - (conAlf ? (pr.alfeizar || 0) : 0) - (tipo === 'hueco' ? 0 : 0.1)), sz: grosor, alfeizar: conAlf ? pr.alfeizar : 0, color: pr.color, hoja: pr.hoja, muro, muro_alto: r3(alto) };
+  return { x: c.x, y: base, z: c.z, giroY: Math.atan2(n.x, n.z) / DEG, sx: pr.sx, sy: Math.min(pr.sy, alto - (conAlf ? (pr.alfeizar || 0) : 0) - (tipo === 'hueco' ? 0 : 0.1)), sz: grosor, alfeizar: conAlf ? pr.alfeizar : 0, color: pr.color, hoja: pr.hoja, muro, muro_alto: r3(alto), ...(tipo === 'puerta' && pr.estilo ? { estilo: pr.estilo } : {}), ...(tipo === 'ventana' && pr.modeloVentana ? { modeloVentana: pr.modeloVentana } : {}), ...((tipo === 'puerta' || tipo === 'ventana') && pr.modelo ? { modelo: pr.modelo } : {}) };
 }
 /* techo */
 function crearTecho(e?) {
@@ -1801,9 +1806,12 @@ function actualizarBrujula() { const dir = new V3(); cam.getWorldDirection(dir);
 function actualizarSol() {
   const t = vista === 'planta' ? ctlP.target : (vista === 'caminar' ? camP.position : ctl3.target);
   const dist = vista === 'planta' ? 100 / camO.zoom : camP.position.distanceTo(ctl3.target);
-  const S = Math.min(260, Math.max(40, dist * 0.9));
-  sol.target.position.copy(t); sol.position.copy(t).add(solDir.clone().multiplyScalar(300));
-  const sc = sol.shadow.camera; if (Math.abs(sc.right - S) > 1) { sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 10; sc.far = 800; sc.updateProjectionMatrix(); }
+  const S = Math.min(260, Math.max(18, dist * 0.9)), { texel, lejos, sesgo, normal } = OOSombras.ajuste(S, sol.shadow.mapSize.x);
+  /* el centro salta de texel en texel para que las sombras no tiemblen al moverse */
+  const c = OOSombras.anclar(t, solDir, texel);
+  sol.target.position.set(c.x, c.y, c.z); sol.position.copy(sol.target.position).addScaledVector(solDir, lejos / 2);
+  sol.shadow.bias = sesgo; sol.shadow.normalBias = normal;
+  const sc = sol.shadow.camera; if (Math.abs(sc.right - S) > 0.5 || sc.far !== lejos) { sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 1; sc.far = lejos; sc.updateProjectionMatrix(); }
   if (vista !== 'planta') { cielo.position.copy(camP.position); }
 }
 function aplicarFondo() {
@@ -1969,6 +1977,8 @@ function herrUp(e?, mov?) {
     ponerHerramienta('sel'); if (id) { seleccionar(['n' + id]); setTimeout(() => { const t = $('#notaTexto'); if (t) t.focus(); }, 50); }
   }
 }
+/* herramientas por clics: terminar(doble) acaba y guarda lo hecho; devuelve true si había algo empezado */
+function terminarPropia(doble?) { const d = herrPropias[herramienta]; return !!(d && d.terminar && d.terminar(!!doble)); }
 function ponerHerramienta(h?, opt?) {
   if (h === 'catalogo') { mostrarTab('catalogo', true); if (!params.colocar.item) { pista('Elige un objeto del catálogo de abajo (clic o arrástralo al mapa).'); h = 'sel'; } else h = 'colocar'; }
   if (herramienta === h && h !== 'sel' && h !== 'colocar' && !(opt && opt.forzar)) h = 'sel';
@@ -2070,7 +2080,7 @@ dom.addEventListener('pointerup', (e?) => {
   if (vista === 'caminar') { andar.arr = null; return; }
   if (!abajo) return; const d = abajo; abajo = null;
   const mov = Math.hypot(e.clientX - d.x, e.clientY - d.y);
-  if (d.b === 2) { if (mov < 5) { if (herramienta === 'pared' && paredEst) terminarPared(); else if (herramienta === 'habitacion' && habEst) cerrarPoligonoHab(); else abrirMenu(e); } return; }
+  if (d.b === 2) { if (mov < 5) { if (herramienta === 'pared' && paredEst) terminarPared(); else if (herramienta === 'habitacion' && habEst) cerrarPoligonoHab(); else if (!terminarPropia()) abrirMenu(e); } return; }
   if (d.tc || d.b !== 0) return;
   if (herramienta === 'sel') {
     if (d.modo === 'rect') { rectEl.hidden = true; seleccionRect(d.x, d.y, e.clientX, e.clientY, d.shift); return; }
@@ -2082,6 +2092,7 @@ dom.addEventListener('pointerleave', () => { $('#coords').textContent = ''; });
 dom.addEventListener('dblclick', (e?) => {
   if (herramienta === 'pared') { terminarPared(); return; }
   if (herramienta === 'habitacion' && habEst) { cerrarPoligonoHab(); return; }
+  if (terminarPropia(true)) return;
   if (herramienta !== 'sel' || vista === 'caminar') return;
   const h = pickEvento(e); const p = h ? h.point : puntoPlano(e, 0); if (!p) return;
   if (vista === 'planta') { const dx = p.x - camO.position.x, dz = p.z - camO.position.z; camO.position.x += dx; camO.position.z += dz; ctlP.target.x += dx; ctlP.target.z += dz; ctlP.update(); sucio = true; }
@@ -2135,6 +2146,7 @@ window.addEventListener('keydown', (e?) => {
     if (herramienta === 'pared' && paredEst) { terminarPared(); return; }
     if (herramienta === 'habitacion' && habEst) { habEst = null; limpiarPrevia(); etqVivas = []; return; }
     if (herramienta === 'medir' && medirEst) { medirEst = null; etqVivas = []; actualizarMedidas(); return; }
+    if (terminarPropia()) return;
     if (herramienta !== 'sel') { ponerHerramienta('sel'); return; }
     if (sel.length) seleccionar([]); return;
   }
@@ -2915,7 +2927,10 @@ function renderRail() {
   actualizarRail();
 }
 function actualizarRail() { const id = herramienta === 'sel' ? 'seleccionar' : menuDeHerr(herramienta); $$('#herramientas [data-rail]').forEach((b?) => b.classList.toggle('on', b.dataset.rail === id)); $$('#barraFlot [data-h]').forEach((b?) => b.classList.toggle('on', b.dataset.h === herramienta)); }
-function usarItem(it?) {
+/* la última opción elegida en un menú, mientras siga puesta su herramienta: es la única que se marca */
+let itemUsado = null;
+function usarItem(it?) { const crudo = it; aplicarItem(it); itemUsado = { it: crudo, h: herramienta }; avisar('item', crudo); }
+function aplicarItem(it?) {
   it = normItem(it);
   if (it.fn) { it.fn(it); return; }
   if (it.h && herrPropias[it.h] && herrPropias[it.h].opciones) herrPropias[it.h].opciones(it);
@@ -2924,23 +2939,27 @@ function usarItem(it?) {
   if (it.h === 'medir') { if (it.modo) params.medir.modo = it.modo; if (it.guia) params.medir.guia = it.guia; medirEst = null; }
   if (it.h === 'habitacion') params.habitacion.modo = it.modo || 'rect';
   if (it.h === 'pared' && window.OOPresetsMuro) { if (paredEst) terminarPared(); OOPresetsMuro.aplicar(params.pared, it.preset || ''); } /* (2.1) presets de muro (presets_muro.js) */
+  if ((it.h === 'puerta' || it.h === 'ventana') && !it.fn) { const pp = params[it.h]; for (const k of ['estilo', 'modeloVentana', 'sx', 'sy', 'alfeizar', 'hoja', 'color']) if (it[k] != null) pp[k] = it[k]; pp.modelo = it.modelo || ''; if (it.h === 'ventana' && it.modeloVentana == null && it.n) pp.modeloVentana = ''; }
   if (it.h === 'suelo' && it.material && MATERIALES[it.material]) { params.suelo.material = it.material; params.suelo.color = MATERIALES[it.material].c; }
   ponerHerramienta(it.h, { forzar: true });
 }
 /* Menús largos (Construir) en rejilla por secciones, con buscador: antes era una lista de 35 elementos difícil de leer. */
 const GRUPOS_MENU = {
   construir: [
-    ['Paredes', (it?) => it.h === 'pared' || it.h === 'dividir'],
+    ['Paredes', (it?) => it.h === 'pared' || it.h === 'dividir' || it.h === 'tramo'],
     ['Habitaciones, pisos y plataformas', (it?) => ['habitacion', 'piso', 'fundacion', 'plataforma'].includes(it.h)],
     ['Puertas, ventanas y huecos', (it?) => ['puerta', 'ventana', 'hueco', 'hueco_libre', 'hueco_losa', 'agujero'].includes(it.h)],
     ['Techos y cubiertas', (it?) => ['techo', 'cubierta'].includes(it.h)],
-    ['Escaleras, rampas y barandas', (it?) => /^(escalera|rampa|baranda)/.test(it.h || '')]
+    ['Escaleras, rampas y barandas', (it?) => /^(escalera|rampa|baranda)/.test(it.h || '')],
+    ['Agua', (it?) => it.h === 'agua'],
+    ['Exterior y estructura', (it?) => it.h === 'camino' || it.grupo === 'exterior'],
+    ['Mis assets', (it?) => it.grupo === 'mios']
   ]
 };
 const corto = (n?, grupo?) => { const c = String(n).replace(/^(Cubierta|Plataforma):\s*/i, ''); return c === n ? n : c.charAt(0).toUpperCase() + c.slice(1); };
 function itemMenu(m?, it?, j?, rejilla?, grupo?) {
   it = normItem(it);
-  const on = it.h && it.h === herramienta && (!it.modo || params[it.h].modo === it.modo) && (!it.guia || params.medir.guia === it.guia) && (!it.material || params.suelo.material === it.material);
+  const on = OOMenu.elegido(m.items.map(normItem), herramienta, params, itemUsado && itemUsado.h === herramienta ? m.items.indexOf(itemUsado.it) : -1) === j;
   const ic = svg(it.ic || (it.h ? (it.h === 'medir' && it.modo === 'guia' ? 'guias' : it.h) : m.ic)), nom = rejilla ? corto(it.n, grupo) : it.n;
   return `<button role="menuitem" data-rail-it="${j}" class="${on ? 'on' : ''}${rejilla ? ' baldosa' : ''}" title="${esc(it.nota || it.n)}" data-buscar="${esc(String(it.n).toLowerCase())}">${ic}<span>${esc(nom)}</span>${it.k ? `<kbd>${esc(it.k === 'Espacio' ? 'Esp' : it.k)}</kbd>` : ''}</button>`;
 }
@@ -2956,7 +2975,12 @@ function abrirMenuRail(b?) {
     const resto = m.items.map((it?, j?) => [it, j]).filter(([, j]) => !usados.has(j));
     if (resto.length) secs.push(`<section class="menu-sec" data-sec><h4>Más</h4><div class="baldosas">${resto.map(([it, j]) => itemMenu(m, it, j, true, 'Más')).join('')}</div></section>`);
     mh.innerHTML = `<div class="menu-rejilla-cab"><div class="menu-tit">${esc(m.n)}</div><input type="search" id="menuBuscar" placeholder="Buscar herramienta…" aria-label="Buscar herramienta" autocomplete="off"></div><div class="menu-rejilla">${secs.join('')}</div>`;
+    mh.insertAdjacentHTML('beforeend', '<div class="menu-previa" id="menuPrevia"><p class="ayuda">Pasa el ratón por una herramienta para ver qué hace.</p></div>');
     mh.classList.add('con-rejilla');
+    /* vista previa: miniatura (si es un objeto del catálogo) y qué hace */
+    mh.addEventListener('mouseover', (e?) => { const b2 = e.target.closest && e.target.closest('[data-rail-it]'), pv = mh.querySelector('#menuPrevia'); if (!b2 || !pv || pv.dataset.j === b2.dataset.railIt) return;
+      const it = normItem(m.items[+b2.dataset.railIt]); pv.dataset.j = b2.dataset.railIt; const cat = it.item ? itemPorId(it.item) : null; let img = ''; try { img = cat ? miniatura(cat) : (it.mini || ''); } catch (er) { img = ''; }
+      pv.innerHTML = (img ? `<img src="${esc(img)}" alt="">` : `<span class="menu-previa-ic">${svg(it.ic || it.h || m.ic)}</span>`) + `<div><b>${esc(it.n)}</b><p>${esc(it.nota || PISTAS[it.h] || (cat ? 'Clic para colocarlo en el mapa; luego se cambian sus medidas en el panel.' : ''))}</p></div>`; });
     const bus = mh.querySelector('#menuBuscar');
     bus.addEventListener('input', () => { const q = bus.value.trim().toLowerCase(); mh.querySelectorAll('[data-buscar]').forEach((x?) => { x.hidden = !!q && !x.dataset.buscar.includes(q); }); mh.querySelectorAll('[data-sec]').forEach((sec?) => { sec.hidden = ![...sec.querySelectorAll('[data-buscar]')].some((x?) => !x.hidden); }); });
     bus.addEventListener('keydown', (e?) => { if (e.key === 'Enter') { const x = [...mh.querySelectorAll('[data-rail-it]')].find((y?) => !y.hidden); if (x) x.click(); } e.stopPropagation(); });
@@ -3131,6 +3155,7 @@ Object.assign(window.OOEditor, {
   on: (ev?, f?) => { (oyentes[ev] = oyentes[ev] || []).push(f); },
   agregarMenu: (m?) => { const i = MENUS.findIndex((x?) => x.id === m.id); if (i >= 0) MENUS[i] = m; else if (m.antes) { const j = MENUS.findIndex((x?) => x.id === m.antes); MENUS.splice(j < 0 ? MENUS.length : j, 0, m); } else MENUS.push(m); renderRail(); },
   agregarHerramienta: (idMenu?, it?) => { const m = MENUS.find((x?) => x.id === idMenu); if (m) { m.items.push(it); renderRail(); } },
+  quitarHerramientas: (idMenu?, f?) => { const m = MENUS.find((x?) => x.id === idMenu); if (m) { (m as any).items = m.items.filter((it?) => !f(it)); renderRail(); } },
   agregarHerramientaPropia: (h?, def?) => { NOMBRE_HERR[h] = def.n; PISTAS[h] = def.pista || ''; herrPropias[h] = def; },
   filtrosVis, bloqueos, fuentesItems, instOcultas,
   api: {

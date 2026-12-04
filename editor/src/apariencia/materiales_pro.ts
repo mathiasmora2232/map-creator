@@ -50,6 +50,8 @@
     pintura_industrial: { n: 'Pintura industrial', g: G_MET, patron: 'pintura', color: '#e0b81a', rugosidad: 0.45, metal: 0.1, escala: 1 },
     pared_blanca: { n: 'Pared blanca', g: G_PARED, patron: 'enlucido', color: '#f0eee7', rugosidad: 0.92, escala: 2 },
     ladrillo: { n: 'Ladrillo', g: G_PARED, patron: 'ladrillo', color: '#a5553a', rugosidad: 0.9, escala: 1, relieve: 1.3 },
+    tela: { n: 'Tela', g: G_PARED, patron: 'tela', color: '#5d6f8a', rugosidad: 0.95, escala: 0.4, relieve: 0.8 },
+    cuero: { n: 'Cuero', g: G_PARED, patron: 'cuero', color: '#6b3f24', rugosidad: 0.55, escala: 0.5, relieve: 0.9 },
     bloque: { n: 'Bloque de hormigón', g: G_PARED, patron: 'bloque', color: '#cfccc4', rugosidad: 0.9, escala: 1 },
     chapa_ondulada: { n: 'Chapa ondulada', g: G_PARED, patron: 'chapa', color: '#9aa3ab', rugosidad: 0.45, metal: 0.7, escala: 1 },
     tejas_rojas: { n: 'Tejas rojas', g: G_PARED, patron: 'tejas', color: '#b24a2c', rugosidad: 0.75, escala: 1.2, relieve: 1.4 }

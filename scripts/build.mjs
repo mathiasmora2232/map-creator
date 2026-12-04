@@ -58,6 +58,9 @@ const editor = {
   // sin format: se transforma tal cual (sin import/export, sigue siendo un script clásico)
 };
 
+// Lo del editor que usa librerías de npm: se empaqueta aparte y se carga como un script más.
+const libEditor = { ...comun, entryPoints: { recorte: join(raiz, 'editor/lib/recorte.ts') }, outdir: join(raiz, 'editor/js/lib'), bundle: true, format: 'iife' };
+
 if (!watch) {
   // Que no queden .js de archivos .ts borrados o renombrados.
   for (const d of ['sitio/js', 'editor/js']) rmSync(join(raiz, d), { recursive: true, force: true });
@@ -66,10 +69,10 @@ if (!watch) {
 if (conMotor) spawnSync(process.execPath, [join(raiz, 'scripts/motor.mjs')], { stdio: 'inherit' });
 
 if (watch) {
-  const ctxs = await Promise.all([esbuild.context(sitio), esbuild.context(editor)]);
+  const ctxs = await Promise.all([esbuild.context(sitio), esbuild.context(editor), esbuild.context(libEditor)]);
   await Promise.all(ctxs.map(c => c.watch()));
   console.log('Vigilando sitio/src y editor/src… (Ctrl+C para salir)');
 } else {
-  await Promise.all([esbuild.build(sitio), esbuild.build(editor)]);
+  await Promise.all([esbuild.build(sitio), esbuild.build(editor), esbuild.build(libEditor)]);
   spawnSync(process.execPath, [join(raiz, 'scripts/catalogo.mjs')], { stdio: 'inherit' });
 }

@@ -108,7 +108,7 @@
       }
     }
     /* barandas de los descansos: unen el final de un tramo con el principio del siguiente; por fuera de la virada pasan por la esquina */
-    const lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
+    const lados = H.ladosDe(d);
     for (const l of P.losas) {
       if (l.pasillo || l.i == null) continue;
       const fa = P.tramos[l.i], fb = P.tramos[l.i + 1], sa = P.segs[l.i], sb = P.segs[l.i + 1];
@@ -123,8 +123,8 @@
           const cr = sa.dir[0] * sb.dir[1] - sa.dir[1] * sb.dir[0];
           if (Math.abs(cr) > 1e-4) { const dx = b2[0] - a2[0], dz = b2[1] - a2[1], u = (dx * sb.dir[1] - dz * sb.dir[0]) / cr; esq = [a2[0] + sa.dir[0] * u, a2[1] + sa.dir[1] * u]; }
         }
-        if (esq) { baranda(out, M0, [a2[0], ya, a2[1]], [esq[0], ya, esq[1]], d); baranda(out, M0, [esq[0], ya, esq[1]], [b2[0], yb, b2[1]], d, { sinPrimero: true }); }
-        else baranda(out, M0, [a2[0], ya, a2[1]], [b2[0], yb, b2[1]], d);
+        if (esq) { baranda(out, M0, [a2[0], ya, a2[1]], [esq[0], ya, esq[1]], H.conLado(d, s)); baranda(out, M0, [esq[0], ya, esq[1]], [b2[0], yb, b2[1]], H.conLado(d, s), { sinPrimero: true }); }
+        else baranda(out, M0, [a2[0], ya, a2[1]], [b2[0], yb, b2[1]], H.conLado(d, s));
       }
     }
     return out;
@@ -188,37 +188,40 @@
     A.mostrarPrevia('escalera', d);
     const q = lista[lista.length - 1]; A.etqVivas = [{ p: new V3(q.x, pts[0].y + d.alto + 0.5, q.z), t: etiqueta(d) }];
   }
-  function terminar(alto?) {
-    const d = datosDe(pts, alto); pts = []; A.limpiarPrevia(); A.etqVivas = []; A.ocultarInferencia();
+  function limpiar() { pts = []; A.limpiarPrevia(); A.etqVivas = []; A.ocultarInferencia(); OOEnCurso.ocultar(); }
+  function quitar() { pts.pop(); if (pts.length) { previa(ultimoE, null); avisoCurso(); } else limpiar(); }
+  function avisoCurso() { OOEnCurso.poner(pts.length > 1 ? 'Escalera: ' + (pts.length - 1) + (pts.length > 2 ? ' tramos' : ' tramo') + '. Clic para seguir.' : 'Escalera: haz clic donde termina el primer tramo.', { terminar: pts.length > 1 ? () => terminar() : null, quitar, descartar: () => { limpiar(); A.ponerHerramienta('sel'); } }); }
+  function terminar(alto?, sinSalir?) {
+    const d = datosDe(pts, alto); limpiar(); if (!sinSalir) A.ponerHerramienta('sel');
     if (!d) { A.pista('Haz al menos un tramo: clic en el pie y clic donde termina.'); return; }
-    const id = ES.crear(d, 'Crear escalera libre'); if (id) A.seleccionar(['n' + id], { sinTab: true });
+    const id = ES.crear(d, 'Crear escalera libre'); if (id && !sinSalir) A.seleccionar(['n' + id], { sinTab: true });
   }
   const num = (k?, l?, v?, st?) => `<label class="campo"><span>${l}</span><input type="number" step="${st || 0.05}" data-elp="${k}" value="${r3(+v || 0)}"></label>`;
   E.agregarHerramientaPropia('escalera_libre', {
     n: 'Escalera libre', ic: 'escalera_libre',
-    pista: 'Clic en el pie y un clic en cada esquina: si giras, ahí va un descanso con virada; si sigues recto, una pausa. El giro se imanta cada 15° (Mayús: libre). Termina con Enter, doble clic o un clic sobre el piso de arriba (toma su altura). Retroceso quita el último punto.',
-    opciones: () => { pts = []; },
+    pista: 'Clic en el pie y un clic en cada esquina: si giras, ahí va un descanso con virada; si sigues recto, una pausa. El giro se imanta cada 15° (Mayús: libre). Termina con Enter, Esc, doble clic, clic derecho o un clic sobre el piso de arriba (toma su altura). Retroceso quita el último punto.',
+    opciones: () => { if (pts.length > 1) terminar(null, true); else limpiar(); },
+    terminar: () => { if (!pts.length) return false; terminar(); return true; },
     move: (e?) => { ultimoE = e; if (!pts.length) return; const inf = A.inferir(e, pts[pts.length - 1]); if (!inf) return; previa(e, encajar(inf.p, e.shiftKey)); },
     up: (e?, mov?) => {
       if (mov > 6) return; const inf = A.inferir(e, pts.length ? pts[pts.length - 1] : null); if (!inf) return;
-      if (!pts.length) { pts = [inf.p.clone()]; A.punto3D(pts[0]); return; }
+      if (!pts.length) { pts = [inf.p.clone()]; A.punto3D(pts[0]); avisoCurso(); return; }
       const q = encajar(inf.p, e.shiftKey), hit = arriba(e);
       if (hit) { pts.push(q); terminar(hit.y - pts[0].y); return; }
       if (q.distanceTo(pts[pts.length - 1]) < 0.2) { terminar(); return; } /* doble clic en el mismo punto */
-      pts.push(q); A.punto3D(q); previa(e);
+      pts.push(q); A.punto3D(q); previa(e); avisoCurso();
     },
-    fin: () => { pts = []; A.limpiarPrevia(); A.etqVivas = []; },
+    fin: () => { if (pts.length > 1) terminar(null, true); else limpiar(); },
     panel: () => {
       const PE = ES.params;
-      return `<div class="campos">${num('alto', 'Altura a subir (m)', PL.alto)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.num('ep', 'largoDescanso', 'Largo de las pausas (m)', PE.largoDescanso || PE.ancho)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.opc('ep', 'barandas', 'Barandas', PE.barandas, H.BAR)}${H.opc('ep', 'estiloBaranda', 'Tipo de baranda', PE.estiloBaranda || 'tubo', H.ESTILOS_BARANDA)}</div>
+      return `<div class="campos">${H.opc('ep', 'forma', 'Forma', 'libre', H.FORMAS_ESC)}${num('alto', 'Altura a subir (m)', PL.alto)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.num('ep', 'largoDescanso', 'Largo de las pausas (m)', PE.largoDescanso || PE.ancho)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.htmlLados('epl', PE)}</div>
         <p class="ayuda">Si el último clic cae sobre un piso o una losa más alta, la escalera toma su altura y abre el hueco sola.</p>`;
     }
   });
-  E.agregarHerramienta('construir', { h: 'escalera_libre', n: 'Escalera libre' });
   document.addEventListener('keydown', (e?) => {
     if (A.herramienta !== 'escalera_libre' || !pts.length || /input|textarea|select/i.test((e.target && e.target.tagName) || '')) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); terminar(); }
-    else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); pts.pop(); if (pts.length) previa(ultimoE, null); else { A.limpiarPrevia(); A.etqVivas = []; } }
+    else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); quitar(); }
   }, true);
   document.addEventListener('change', (e?) => { const el = e.target; if (el && el.dataset && el.dataset.elp) { const v = parseFloat(el.value); if (isFinite(v) && v > 0) PL[el.dataset.elp] = v; } });
 
