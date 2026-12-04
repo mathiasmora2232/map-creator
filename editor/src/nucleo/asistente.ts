@@ -469,7 +469,8 @@
   }
   async function detener(): Promise<void> {
     if (!encargo) return;
-    try { encargo = masNuevo(encargo, (await pedir(ENC + encargo.id + '/detener', 'POST', {})).encargo); pintar(); }
+    /* primero la respuesta y después comparar: si se lee «encargo» antes del await, un evento que llegue mientras tanto se pisaría */
+    try { const r = await pedir(ENC + encargo.id + '/detener', 'POST', {}); encargo = masNuevo(encargo, r.encargo); pintar(); }
     catch (e: any) { añadir('m-err', esc(e.message || String(e))); }
   }
 

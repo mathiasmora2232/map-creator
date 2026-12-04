@@ -133,7 +133,8 @@ async function enviar(texto?: string): Promise<void> {
 }
 async function detener(): Promise<void> {
   if (!encargo) return;
-  try { encargo = masNuevo(encargo, (await pedir<{ encargo: Encargo }>(ENC + encargo.id + '/detener', {})).encargo); pintar(); }
+  // primero la respuesta y después comparar: si se lee «encargo» antes del await, un evento que llegue mientras tanto se pisaría
+  try { const r = await pedir<{ encargo: Encargo }>(ENC + encargo.id + '/detener', {}); encargo = masNuevo(encargo, r.encargo); pintar(); }
   catch (e: any) { anadir('m-err', esc(e.message || String(e))); }
 }
 
