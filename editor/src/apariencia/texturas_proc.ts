@@ -82,6 +82,17 @@
       const t = fbm(u, v, 3, 5, s + r.col * 3 + r.fila), vena = Math.pow(1 - Math.abs(Math.sin((u * 2 + v * 3 + t * 4) * Math.PI)), 10);
       tono(o, C, 0.97 + 0.05 * t - 0.12 * vena); o.h = 0.7;
     },
+    /* tela: trama y urdimbre cruzadas, con hilos un poco irregulares */
+    tela(u?, v?, C?, o?, s?) {
+      const n = 96, x = u * n, y = v * n, cx = Math.floor(x), cy = Math.floor(y), fx = x - cx, fy = y - cy, arriba = (cx + cy) % 2 === 0;
+      const hilo = arriba ? Math.sin(fy * Math.PI) : Math.sin(fx * Math.PI), irr = vnoise(u * 24, v * 24, 24, s + 4), fib = vstretch(u, v, arriba ? 4 : 300, arriba ? 300 : 4, s + 9);
+      tono(o, C, 0.78 + 0.18 * hilo + 0.08 * (irr - 0.5) + 0.06 * (fib - 0.5)); o.h = 0.35 + 0.5 * hilo;
+    },
+    /* cuero: granos pequeños (celdas) con arrugas suaves */
+    cuero(u?, v?, C?, o?, s?) {
+      const q = voronoi(u, v, 40, s + 2, 1), borde = Math.min(1, (q.d2 - q.d1) * 18), arr = fbm(u, v, 3, 4, s + 7), poro = vnoise(u * 160, v * 160, 160, s + 5);
+      tono(o, C, 0.8 + 0.12 * borde + 0.12 * (arr - 0.5) - (poro > 0.9 ? 0.08 : 0)); o.h = 0.45 + 0.35 * borde + 0.15 * (arr - 0.5);
+    },
     madera(u?, v?, C?, o?, s?) {
       const cols = 5, x = u * cols, col = md(Math.floor(x), cols), px = x - Math.floor(x), filas = 2, y = v * filas + hash2(col, 0, s) * filas, fila = Math.floor(y), py = y - fila;
       const tabla = hash2(col, md(fila, filas * 4), s + 3), n = fbm(u, v, 2, 3, s + col);

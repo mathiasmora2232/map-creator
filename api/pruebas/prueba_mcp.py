@@ -216,6 +216,11 @@ async def main():
         comprobar(st == 200 and d[:4] == b"glTF" and len(d) == cm["resumen"]["bytes"], "crear_modelo: el GLB se descarga")
         st, ax = Cliente().j("GET", "/api/biblioteca/assets/%s" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
         comprobar(st == 200 and str(ax.get("mini", "")).startswith("data:image/png;base64,"), "crear_modelo: miniatura PNG")
+        ct = await m.llamar("crear_modelo", nombre="Mesa con textura", piezas=[
+            {"forma": "caja", "centro": [0, 0.75, 0], "tamano": [1.2, 0.04, 0.7], "color": "#8a5a2b", "textura": {"id": "madera_clara", "escala": 0.6}},
+            {"forma": "caja", "centro": [0, 0.37, 0], "tamano": [0.06, 0.74, 0.06], "color": "#333333", "material": "acero", "espejo": "xz"}])
+        st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % ct["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
+        comprobar(st == 200 and b'"images"' in d[:4000] and b"TEXCOORD_0" in d[:4000], "MCP: crear_modelo con textura (la imagen va dentro del GLB)")
         r4 = await m.llamar("colocar_objetos", proyecto=pid, objetos=[{"tipo": cm["tipo_para_colocar"], "x": -10, "z": 5}])
         comprobar(r4.get("colocados") == 1, "MCP: colocar el modelo creado")
         cm2 = await m.llamar("crear_modelo", nombre="Columna", detalle="alto", piezas=[

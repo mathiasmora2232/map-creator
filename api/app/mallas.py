@@ -465,3 +465,37 @@ def _hacer(p):
     if f == "tubo":
         return _tubo([(x - 0.5, y - 0.5, z - 0.5) for x, y, z in p["camino"]], s, p["radio"], det, p["recto"])
     return _loft(p["secciones"], det, p["recto"])
+
+
+# ───────────── texturas: coordenadas por proyección (gemela de uvTextura en mallas.ts) ─────────────
+CARAS = ("derecha", "izquierda", "arriba", "abajo", "frente", "atras")   # +x −x +y −y +z −z
+
+
+def _eje_mayor(w) -> int:
+    """Eje al que más mira; en un empate (con margen, por el redondeo) gana el primero. Igual que ejeMayor en mallas.ts."""
+    k = 0
+    for i in (1, 2):
+        if abs(w[i]) > abs(w[k]) + 1e-9:
+            k = i
+    return k
+
+
+def cara_de(n, s) -> str:
+    """Cara de la caja hacia la que mira una normal de la malla unitaria (con la pieza ya estirada a su tamaño)."""
+    w = (n[0] / s[0], n[1] / s[1], n[2] / s[2])
+    k = _eje_mayor(w)
+    return CARAS[2 * k + (0 if w[k] >= 0 else 1)]
+
+
+def uv_textura(v, n, s, t) -> tuple:
+    """Coordenadas de textura de un vértice: se proyecta desde el eje al que más mira (en metros), luego se gira, se escala
+    (t["escala"] = metros que ocupa la imagen) y se desplaza (t["mover"], en fracciones de la imagen)."""
+    q = (v[0] * s[0], v[1] * s[1], v[2] * s[2])
+    w = (n[0] / s[0], n[1] / s[1], n[2] / s[2])
+    k = _eje_mayor(w)
+    sg = 1.0 if w[k] >= 0 else -1.0
+    u, vv = ((-sg * q[2], q[1]) if k == 0 else (q[0], -sg * q[2]) if k == 1 else (sg * q[0], q[1]))
+    a = math.radians(t["giro"])
+    c, si = math.cos(a), math.sin(a)
+    u, vv = u * c - vv * si, u * si + vv * c
+    return (u / t["escala"] + t["mover"][0], vv / t["escala"] + t["mover"][1])

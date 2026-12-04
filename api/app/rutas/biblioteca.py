@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import config, db, modelos, plataforma
+from .. import config, db, modelos, plataforma, texturas
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api/biblioteca", tags=["biblioteca"])
@@ -307,6 +307,11 @@ async def publicar(aid, usuario) -> dict:
             await con.execute("INSERT INTO asset_versiones (asset_id, version, nombre, archivo, piezas, mini, tamano_m, bytes) "
                               "SELECT id, $2, nombre, $3, piezas, mini, tamano_m, bytes FROM biblioteca_assets WHERE id = $1", p, n, rel)
             await con.execute("UPDATE biblioteca_assets SET visibilidad = 'publica', version = $2, estado = 'guardado', actualizado = now() WHERE id = $1", p, n)
+            # sus texturas subidas ya van dentro del .glb: se publican con él para que quien lo duplique pueda seguir editándolo
+            pz = await con.fetchval("SELECT piezas FROM biblioteca_assets WHERE id = $1", p)
+            tids = [u for u in (texturas.uuid_de(t) for t in texturas.ids_de(json.loads(pz) if isinstance(pz, str) else pz or [])) if u]
+            if tids:
+                await con.execute("UPDATE texturas SET publicada = true WHERE id = ANY($1::uuid[]) AND autor_id = $2", tids, usuario["id"])
     return await obtener(aid, usuario)
 
 
@@ -432,12 +437,32 @@ async def desde_proyecto(pid: str, asset_doc: str, usuario, visibilidad: str = "
     return await obtener(a["id"], usuario)
 
 
-async def _generar(piezas, nombre: str, estilo: str | None = None, detalle: str | None = None):
+async def texturas_propias(piezas, usuario) -> dict:
+    """Imágenes de las texturas subidas que usan las piezas y que esta persona puede usar (suyas o ya publicadas con un asset).
+    Las que no puede usar se quedan fuera: la pieza sale con su color."""
+    ids = [u for u in (texturas.uuid_de(t) for t in texturas.ids_de(piezas)) if u]
+    if not ids:
+        return {}
+    async with db.pool.acquire() as con:
+        filas = await con.fetch("SELECT id, archivo, archivo_normal, color_medio FROM texturas WHERE id = ANY($1::uuid[]) AND (autor_id = $2 OR publicada)",
+                                ids, usuario["id"])
+    out = {}
+    for f in filas:
+        try:
+            out["u:%s" % f["id"]] = {"color": (config.DIR_ARCHIVOS / f["archivo"]).read_bytes(), "medio": f["color_medio"], "rugosidad": 0.8,
+                                     "normal": (config.DIR_ARCHIVOS / f["archivo_normal"]).read_bytes() if f["archivo_normal"] else None}
+        except OSError:
+            continue
+    return out
+
+
+async def _generar(piezas, nombre: str, estilo: str | None = None, detalle: str | None = None, usuario=None):
     """estilo None = lo diseñó una persona: no se le cambia nada. En un hilo: dibujar la miniatura tarda cerca de un segundo."""
     try:
         if estilo or detalle:
             piezas = modelos.aplicar_estilo(piezas, estilo or "caricatura", detalle)
-        return await asyncio.to_thread(modelos.generar, piezas, nombre or "Modelo", estilo is not None)
+        propias = await texturas_propias(piezas, usuario) if usuario else {}
+        return await asyncio.to_thread(modelos.generar, piezas, nombre or "Modelo", estilo is not None, propias)
     except modelos.ErrorModelo as e:
         raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
 
@@ -448,7 +473,7 @@ async def crear_modelo(usuario, nombre: str, piezas, descripcion: str = "", cate
     """Modelo hecho con piezas simples (ver modelos.py) → asset de la biblioteca; con proyecto, además lo añade a ese proyecto."""
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
-    bruto, mini, resumen = await _generar(piezas, nombre, estilo, detalle)
+    bruto, mini, resumen = await _generar(piezas, nombre, estilo, detalle, usuario)
     etq = _etiquetas(etiquetas) + ["piezas"]
     pj = resumen.pop("piezas_json")
     a = _publico(await crear(usuario, bruto, nombre, descripcion, categoria, etq, "privada", 1, mini, pj, ficha, estado))
@@ -466,7 +491,7 @@ async def actualizar_modelo(aid, usuario, piezas, nombre: str | None = None, des
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
     nombre = (nombre or "").strip()[:80] or a["nombre"]
-    bruto, mini, resumen = await _generar(piezas, nombre)
+    bruto, mini, resumen = await _generar(piezas, nombre, usuario=usuario)
     p = parsear_uuid(a["id"])
     async with db.pool.acquire() as con:   # una versión publicada nunca cambia: si usa este archivo, el nuevo va a otro
         compartido = await con.fetchval("SELECT count(*) FROM asset_versiones WHERE asset_id = $1 AND archivo = $2", p, a["_archivo"])
@@ -592,6 +617,96 @@ async def listar(q: str = "", categoria: str = "", mios: bool = False, limite: i
                  biblioteca: str = Query("", pattern="^(|base|comunidad|mio)$"), estado: str = "", uso: str = "", usuario=Depends(usuario_actual)):
     """Sin biblioteca: mi catálogo (lo que sale al construir). base / comunidad / mio: las pestañas de la biblioteca."""
     return await buscar(usuario, q, categoria, mios, limite, biblioteca, estado, uso)
+
+
+# ───────────── texturas (base y subidas) ─────────────
+
+@router.get("/texturas")
+async def listar_texturas(usuario=Depends(usuario_actual)):
+    """Las de la base y las tuyas. Las imágenes piden sesión, como todo en la biblioteca."""
+    out = [{"id": k, "nombre": v["nombre"], "base": True, "color_medio": v["color_medio"], "escala": v["escala"],
+            "color": "/api/biblioteca/texturas/%s/color.jpg" % k} for k, v in texturas.base().items()]
+    async with db.pool.acquire() as con:
+        filas = await con.fetch("SELECT id, nombre, color_medio, ancho, alto, bytes, publicada FROM texturas WHERE autor_id = $1 ORDER BY creado DESC",
+                                usuario["id"])
+    for f in filas:
+        tid = "u:%s" % f["id"]
+        out.append({"id": tid, "nombre": f["nombre"], "base": False, "mia": True, "color_medio": f["color_medio"], "escala": 1,
+                    "ancho": f["ancho"], "alto": f["alto"], "bytes": f["bytes"], "publicada": f["publicada"],
+                    "color": "/api/biblioteca/texturas/%s/color.jpg" % tid})
+    return out
+
+
+@router.get("/texturas/{tid}/{tipo}.jpg")
+async def imagen_textura(tid: str, tipo: str, usuario=Depends(usuario_actual)):
+    if tipo not in ("color", "normal"):
+        raise HTTPException(404, {"error": "No existe.", "code": "not_found"})
+    cab = {"Cache-Control": "private, max-age=86400"}
+    if texturas.es_base(tid):
+        c, n = texturas.archivos_base(tid)
+        ruta = c if tipo == "color" else n
+        if ruta is None:
+            raise HTTPException(404, {"error": "Esta textura no tiene relieve.", "code": "not_found"})
+        return FileResponse(ruta, media_type="image/jpeg", headers=cab)
+    u = texturas.uuid_de(tid)
+    if not u:
+        raise HTTPException(404, {"error": "No existe esa textura.", "code": "not_found"})
+    async with db.pool.acquire() as con:
+        f = await con.fetchrow("SELECT archivo, archivo_normal FROM texturas WHERE id = $1 AND (autor_id = $2 OR publicada)", parsear_uuid(u), usuario["id"])
+    rel = f and (f["archivo"] if tipo == "color" else f["archivo_normal"])
+    if not rel or not (config.DIR_ARCHIVOS / rel).exists():
+        raise HTTPException(404, {"error": "No existe esa textura.", "code": "not_found"})
+    return FileResponse(config.DIR_ARCHIVOS / rel, media_type="image/jpeg", headers=cab)
+
+
+@router.post("/texturas", status_code=201)
+async def subir_textura(request: Request, usuario=Depends(usuario_actual)):
+    """Sube una imagen propia (cuerpo = la imagen; nombre en X-Nombre). Se comprueba, se recomprime sin metadatos y queda privada."""
+    datos = b""
+    async for trozo in request.stream():
+        datos += trozo
+        if len(datos) > texturas.MAX_SUBIDA:
+            raise HTTPException(413, {"error": "La imagen pesa más de %d MB." % (texturas.MAX_SUBIDA // 1024 // 1024), "code": "too_large"})
+    async with db.pool.acquire() as con:
+        n = await con.fetchval("SELECT count(*) FROM texturas WHERE autor_id = $1", usuario["id"])
+    if n >= texturas.MAX_POR_PERSONA:
+        raise HTTPException(409, {"error": "Tienes %d texturas, el máximo: borra alguna que no uses." % n, "code": "resource_exhausted"})
+    try:
+        color, normal, ancho, alto = await asyncio.to_thread(texturas.procesar, datos)
+    except texturas.ErrorTextura as e:
+        raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
+    from urllib.parse import unquote
+    nombre = re.sub(r"\.(jpe?g|png|webp)$", "", unquote(request.headers.get("x-nombre") or ""), flags=re.I).strip()[:80] or "Mi textura"
+    tid = uuid.uuid4()
+    carpeta = config.DIR_ARCHIVOS / CARPETA / "texturas"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    rc, rn = "%s/texturas/%s_color.jpg" % (CARPETA, tid), "%s/texturas/%s_normal.jpg" % (CARPETA, tid)
+    (config.DIR_ARCHIVOS / rc).write_bytes(color)
+    (config.DIR_ARCHIVOS / rn).write_bytes(normal)
+    medio = await asyncio.to_thread(texturas.color_medio, color)
+    async with db.pool.acquire() as con:
+        await con.execute("INSERT INTO texturas (id, autor_id, nombre, archivo, archivo_normal, ancho, alto, bytes, color_medio) "
+                          "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", tid, usuario["id"], nombre, rc, rn, ancho, alto, len(color) + len(normal), medio)
+    return {"id": "u:%s" % tid, "nombre": nombre, "base": False, "mia": True, "color_medio": medio, "escala": 1, "ancho": ancho, "alto": alto,
+            "bytes": len(color) + len(normal), "publicada": False, "color": "/api/biblioteca/texturas/u:%s/color.jpg" % tid}
+
+
+@router.delete("/texturas/{tid}")
+async def borrar_textura(tid: str, usuario=Depends(usuario_actual)):
+    """Borra una textura tuya que no esté publicada. Los modelos que la usaban la llevan dentro de su .glb; al volver a editarlos, esas
+    piezas quedan con su color."""
+    u = texturas.uuid_de(tid)
+    async with db.pool.acquire() as con:
+        f = u and await con.fetchrow("SELECT archivo, archivo_normal, publicada FROM texturas WHERE id = $1 AND autor_id = $2", parsear_uuid(u), usuario["id"])
+        if not f:
+            raise HTTPException(404, {"error": "No existe esa textura.", "code": "not_found"})
+        if f["publicada"]:
+            raise HTTPException(409, {"error": "Va con un asset publicado: otras personas la usan. No se puede borrar.", "code": "failed_precondition"})
+        await con.execute("DELETE FROM texturas WHERE id = $1", parsear_uuid(u))
+    for rel in (f["archivo"], f["archivo_normal"]):
+        if rel:
+            (config.DIR_ARCHIVOS / rel).unlink(missing_ok=True)
+    return {"ok": True}
 
 
 @router.get("/opciones")
@@ -720,7 +835,7 @@ async def validar_modelo(d: VistaModelo, usuario=Depends(usuario_actual)):
 @router.post("/modelos/glb")
 async def modelo_glb(datos: VistaModelo, usuario=Depends(usuario_actual)):
     """El .glb de unas piezas sin guardarlo (Descargar del creador de assets)."""
-    bruto, _mini, _r = await _generar(datos.piezas, datos.nombre)
+    bruto, _mini, _r = await _generar(datos.piezas, datos.nombre, usuario=usuario)
     nombre = re.sub(r"[^A-Za-z0-9_.\-]", "_", datos.nombre)[:70] or "modelo"
     return Response(bruto, media_type="model/gltf-binary", headers={"Content-Disposition": 'attachment; filename="%s.glb"' % nombre})
 

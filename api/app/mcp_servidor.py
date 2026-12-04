@@ -20,11 +20,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import config, db, espacio, plataforma
+from . import config, db, espacio, plataforma, texturas
 from .rutas import biblioteca as BIB
 from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
 
-INSTRUCCIONES_MODELO = """crear_modelo arma un modelo 3D con piezas y lo guarda en la biblioteca (privado salvo publicar=true);
+INSTRUCCIONES_MODELO = """crear_modelo arma un modelo 3D con piezas y lo guarda en Mis assets, siempre privado (publicar lo decide la persona);
 con proyecto, lo añade también al proyecto y devuelve el tipo 'modelo:<id>' para colocar_objetos. Piezas en metros, con la base del modelo
 en y = 0: cada pieza tiene forma, centro [x, y, z] (el centro de la pieza, así que una caja de alto 1 apoyada en el suelo va en y = 0.5),
 tamano [ancho X, alto Y, fondo Z], giro [rx, ry, rz] en grados, y material o color #rrggbb, rugosidad, metal, opacidad, brillo (luces).
@@ -43,6 +43,11 @@ variacion 0–0.5 (pequeñas diferencias de tono, tamaño y giro); espejo "x", "
 material: madera, madera_oscura, madera_clara, corteza, acero, acero_pulido, cromo, hierro_forjado, aluminio, laton, cobre, oxido,
 pintura_coche, pintura_mate, goma, plastico, vidrio, vidrio_tintado, agua, piedra, hormigon, ladrillo, marmol, ceramica, teja, yeso, tela,
 cuero, follaje, tierra, luz (trae color, rugosidad y metal; color lo cambia).
+textura (imagen de verdad sobre la pieza, con relieve): {"id": …, "escala": metros que ocupa la imagen, "giro": grados, "tinte": "#rrggbb"
+que la oscurece o colorea, "brillo": 0–1}. Ids: """ + ", ".join(texturas.base()) + """ (o "u:<id>" de una que subió la persona).
+En una caja, caras {"arriba"|"abajo"|"frente"|"atras"|"izquierda"|"derecha": textura} cambia solo esas caras (tablero de madera sobre
+patas de metal, muro de ladrillo con remate de piedra). Úsala en superficies grandes que se vean (suelos, muros, tableros, telas, cuero);
+en lo pequeño basta el material. Como mucho 8 texturas distintas por modelo.
 Realismo (salvo que pidan caricatura, entonces estilo="caricatura"): medidas y proporciones reales, bordes suaves en vez de cubos, formas
 curvas donde el objeto las tiene (loft y torno antes que cajas para coches, muebles torneados o plantas), detalle por capas (volumen
 principal, luego juntas, marcos y molduras, luego tornillos, manijas y rejillas), colores naturales y apagados, vidrio y metal de verdad,

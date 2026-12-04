@@ -217,7 +217,19 @@ export interface Pieza {
   radio?: number;        // tubo, m
   secciones?: number[][]; // loft [z, ancho, y0, y1, estrecho, redondo]
   recto?: boolean;
+  textura?: TexturaPieza;                       // imagen sobre la pieza (api/app/texturas.py)
+  caras?: Partial<Record<CaraCaja, TexturaPieza>>; // solo caja: otra textura en alguna cara
 }
+export type CaraCaja = 'derecha' | 'izquierda' | 'arriba' | 'abajo' | 'frente' | 'atras';
+export interface TexturaPieza {
+  id: string;            // de la base («madera_clara») o tuya («u:<id>»)
+  escala?: number;       // metros que ocupa la imagen
+  giro?: number;         // grados
+  mover?: [number, number];
+  tinte?: string;        // #rrggbb que multiplica la imagen
+  brillo?: number;       // 0–1
+}
+export interface TexturaBiblioteca { id: string; nombre: string; base: boolean; mia?: boolean; color_medio: string; escala: number; color: string; publicada?: boolean }
 
 /* Tokens de acceso personales (api/app/rutas/tokens.py) */
 export interface TokenApi {

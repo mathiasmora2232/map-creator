@@ -9,8 +9,8 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { api, aviso, esc, ErrorApi } from '../comun';
 import { $, $$, ls } from '../dom';
-import type { FormaPieza, Pieza, Proyecto, V3 } from '../tipos';
-import { colocar, geometria, ICONOS, malla, NOMBRES, pintarMaterial, PISTAS } from './formas';
+import type { CaraCaja, FormaPieza, Pieza, Proyecto, TexturaBiblioteca, TexturaPieza, V3 } from '../tipos';
+import { colocar, fijarEscalas, geometria, ICONOS, malla, NOMBRES, pintarMalla, PISTAS } from './formas';
 import { chatGuardado, iniciarChat } from './chat';
 import { ACABADOS, acabadoDe, CATEGORIAS, EJEMPLOS_IA, PALETA, PLANTILLAS } from './plantillas';
 
@@ -144,7 +144,7 @@ const grupo = new THREE.Group();
 escena.add(grupo);
 
 function pintarTodo(): void {
-  for (const m of mallas) { grupo.remove(m); (m.material as THREE.Material).dispose(); }
+  for (const m of mallas) { grupo.remove(m); for (const x of ([] as THREE.Material[]).concat(m.material)) x.dispose(); }
   mallas = piezas.map((p, i) => { const m = malla(p); m.userData.i = i; grupo.add(m); return m; });
   sel = sel.filter(i => i < piezas.length);
   seleccionar(sel, false);
@@ -154,7 +154,7 @@ function actualizarMalla(i: number): void {
   const p = piezas[i], m = mallas[i];
   if (!m) return;
   m.geometry = geometria(p);
-  pintarMaterial(m.material as THREE.MeshStandardMaterial, p);
+  pintarMalla(m, p);
   colocar(m, p);
 }
 
@@ -394,6 +394,7 @@ function panelPropiedades(): void {
     <h3 class="cr-sub">Color</h3>
     <div class="cr-paleta">${PALETA.map(c => `<button data-color="${c}" style="background:${c}" class="${c === p.color.toLowerCase() ? 'activa' : ''}" title="${c}" aria-label="Color ${c}"></button>`).join('')}
       <label class="cr-color-libre" title="Otro color"><input type="color" data-campo="color" value="${esc(p.color)}"><span>+</span></label></div>
+    ${panelTextura(p)}
     <h3 class="cr-sub">Acabado</h3>
     <div class="cr-acabados">${ACABADOS.map(a => `<button data-acabado="${a.id}" class="${a.id === ac ? 'activa' : ''}"><i class="ac-${a.id}" style="--c:${esc(p.color)}"></i>${a.nombre}</button>`).join('')}</div>
     ${varias ? '<p class="cr-ayuda">Con varias piezas elegidas puedes moverlas juntas y cambiarles el color y el acabado. Para el tamaño y el giro, elige una sola.</p>' : `
@@ -418,6 +419,61 @@ function panelPropiedades(): void {
       ${deslizador('metal', 'Metal', p.metal ?? 0, 0, 1, 0.05, '')}
       ${deslizador('opacidad', 'Opacidad', p.opacidad ?? 1, 0.05, 1, 0.05, '')}
     </details>`}`;
+}
+
+/* ───────────── texturas (la misma base que paredes y suelos del editor; ver api/app/texturas.py) ───────────── */
+let texs: TexturaBiblioteca[] = [], caraTex: CaraCaja | '' = '';
+const NOMBRE_CARA: Record<CaraCaja, string> = { arriba: 'Arriba', abajo: 'Abajo', frente: 'Frente', atras: 'Atrás', izquierda: 'Izquierda', derecha: 'Derecha' };
+async function cargarTexturas(): Promise<void> {
+  try { texs = await api<TexturaBiblioteca[]>('/api/biblioteca/texturas'); fijarEscalas(Object.fromEntries(texs.map(t => [t.id, t.escala]))); } catch { texs = []; }
+}
+const texActual = (p: Pieza): TexturaPieza | undefined => (caraTex ? p.caras?.[caraTex] : p.textura);
+function panelTextura(p: Pieza): string {
+  if (p.forma !== 'caja' || sel.length > 1) caraTex = '';
+  const t = texActual(p), heredada = caraTex && !t && p.textura;
+  const caras = p.forma === 'caja' && sel.length === 1 ? `<div class="cr-acabados cr-caras"><button data-tex-cara="" class="${caraTex ? '' : 'activa'}">Toda la pieza</button>${(Object.keys(NOMBRE_CARA) as CaraCaja[]).map(c =>
+    `<button data-tex-cara="${c}" class="${c === caraTex ? 'activa' : ''}${p.caras?.[c] ? ' con' : ''}">${NOMBRE_CARA[c]}</button>`).join('')}</div>` : '';
+  const muestras = `<div class="cr-texturas"><button data-tex="" class="${t ? '' : 'activa'}" title="${caraTex ? 'Como el resto de la pieza' : 'Sin textura: solo el color'}"><i class="sin"></i><span>${caraTex ? 'Igual' : 'Ninguna'}</span></button>${texs.map(x =>
+    `<button data-tex="${esc(x.id)}" class="${t?.id === x.id ? 'activa' : ''}" title="${esc(x.nombre)}"><i style="background-image:url('${esc(x.color)}');background-color:${esc(x.color_medio)}"></i><span>${esc(x.nombre)}</span></button>`).join('')}
+    <button data-a="subir-textura" title="JPG, PNG o WebP. Se guarda privada y sin los datos de la foto."><i class="mas">+</i><span>Tu imagen</span></button></div>`;
+  const aj = t ? `${deslizador('tx-escala', 'Escala', t.escala ?? (texs.find(x => x.id === t.id)?.escala || 1), 0.05, 10, 0.05)}
+    ${deslizador('tx-giro', 'Girar', t.giro || 0, -180, 180, 1, '°')}
+    ${deslizador('tx-mx', 'Mover ↔', t.mover?.[0] || 0, -1, 1, 0.01, '')}
+    ${deslizador('tx-my', 'Mover ↕', t.mover?.[1] || 0, -1, 1, 0.01, '')}
+    ${deslizador('tx-brillo', 'Brillo', t.brillo || 0, 0, 1, 0.05, '')}
+    <label class="cr-desl"><span>Tinte</span><input type="color" data-campo="tx-tinte" value="${esc(t.tinte || '#ffffff')}"><button class="btn peq fantasma" data-tex-sintinte="1"${t.tinte ? '' : ' disabled'}>Sin tinte</button></label>` : '';
+  return `<h3 class="cr-sub">Textura</h3>${caras}${heredada ? '<p class="cr-ayuda">Esta cara usa la textura de la pieza. Elige otra para cambiar solo esta cara.</p>' : ''}${muestras}${aj}`;
+}
+function ponerTextura(p: Pieza, t: TexturaPieza | undefined): void {
+  if (caraTex) { const c = { ...(p.caras || {}) }; if (t) c[caraTex] = t; else delete c[caraTex]; if (Object.keys(c).length) p.caras = c; else delete p.caras; }
+  else if (t) p.textura = t; else delete p.textura;
+}
+function aplicarTex(k: string, valor: string): void {
+  const n = parseFloat(valor);
+  cambiar(p => {
+    const t = texActual(p); if (!t) return; const u = { ...t };
+    if (k === 'tx-tinte') u.tinte = valor.toLowerCase() === '#ffffff' ? undefined : valor;
+    else if (!Number.isFinite(n)) return;
+    else if (k === 'tx-escala') u.escala = Math.max(0.02, n);
+    else if (k === 'tx-giro') u.giro = n || undefined;
+    else if (k === 'tx-brillo') u.brillo = n || undefined;
+    else if (k === 'tx-mx' || k === 'tx-my') { const m: [number, number] = [...(u.mover || [0, 0])] as [number, number]; m[k === 'tx-mx' ? 0 : 1] = n; u.mover = m[0] || m[1] ? m : undefined; }
+    for (const x of Object.keys(u) as (keyof TexturaPieza)[]) if (u[x] === undefined) delete u[x];
+    ponerTextura(p, u);
+  }, false);
+}
+async function subirTextura(): Promise<void> {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/jpeg,image/png,image/webp';
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    aviso('Subiendo «' + f.name + '»…');
+    try {
+      const r = await fetch('/api/biblioteca/texturas', { method: 'POST', body: f, credentials: 'same-origin', headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Nombre': encodeURIComponent(f.name) } });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'No se pudo subir.');
+      texs.push(j as TexturaBiblioteca); cambiar(p => ponerTextura(p, { id: j.id })); panelPropiedades(); aviso('Textura subida. Es privada hasta que publiques un asset que la use.');
+    } catch (ex) { aviso((ex as Error).message, 'err'); }
+  };
+  inp.click();
 }
 
 // valores de los campos tras mover con el gizmo (sin repintar el panel: no se pierde el foco)
@@ -453,7 +509,7 @@ const props = $('#crProps');
 props.addEventListener('input', e => {
   const el = e.target as HTMLInputElement, k = el.dataset.campo;
   if (!k) return;
-  aplicarCampo(k, el.value);
+  if (k.startsWith('tx-')) aplicarTex(k, el.value); else aplicarCampo(k, el.value);
   // el deslizador y la casilla del mismo campo van juntos
   for (const o of $$(`#crProps [data-campo="${k}"]`)) if (o !== el) o.value = el.value;
   if (k === 'nombre') lista();
@@ -463,6 +519,10 @@ props.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('button');
   if (!b) return;
   if (b.dataset.color) { cambiar(p => { p.color = b.dataset.color as string; }); panelPropiedades(); }
+  else if (b.dataset.texCara !== undefined) { caraTex = b.dataset.texCara as CaraCaja | ''; panelPropiedades(); }
+  else if (b.dataset.tex !== undefined) { const id = b.dataset.tex; cambiar(p => ponerTextura(p, id ? { ...(texActual(p)?.id === id ? texActual(p) : {}), id } : undefined)); panelPropiedades(); }
+  else if (b.dataset.texSintinte) { aplicarTex('tx-tinte', '#ffffff'); confirmar(); panelPropiedades(); }
+  else if (b.dataset.a === 'subir-textura') subirTextura();
   else if (b.dataset.acabado) {
     const a = ACABADOS.find(x => x.id === b.dataset.acabado);
     if (a) { cambiar(p => { Object.assign(p, a.valores); if (!p.brillo) delete p.brillo; }); panelPropiedades(); }
@@ -732,6 +792,7 @@ async function arrancar(): Promise<void> {
   iaOpciones();
 
   try { const yo = await api<{ id: string }>('/api/cuenta/yo'); claveBorrador += ':' + yo.id; } catch { /* sin sesión: api() ya redirige */ }
+  await cargarTexturas();
   const id = params.get('id');
   if (id) {
     try {

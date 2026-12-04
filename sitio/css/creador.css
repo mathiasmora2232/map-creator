@@ -165,3 +165,12 @@ body.creador{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direct
 .cr-previa-pub{display:flex;gap:12px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:10px;margin:8px 0}
 .cr-previa-pub img{width:88px;height:88px;object-fit:contain;border-radius:8px;background:var(--bg2);flex:none}
 .cr-previa-pub p{margin:6px 0 0;font-size:13px}
+.cr-texturas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 10px}
+.cr-texturas button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font-size:11px;cursor:pointer;min-width:0}
+.cr-texturas button.activa{border-color:var(--acento,#e8742c);box-shadow:0 0 0 1px var(--acento,#e8742c)}
+.cr-texturas i{display:block;width:100%;aspect-ratio:1;border-radius:6px;background-size:cover}
+.cr-texturas i.sin{background:repeating-linear-gradient(45deg,var(--bg2) 0 6px,transparent 6px 12px)}
+.cr-texturas i.mas{display:grid;place-items:center;font-style:normal;font-size:20px;background:var(--bg2)}
+.cr-texturas span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-caras{flex-wrap:wrap}
+.cr-caras button.con{font-weight:600}

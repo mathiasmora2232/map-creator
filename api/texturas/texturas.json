@@ -1,0 +1,114 @@
+{
+ "madera_clara": {
+  "nombre": "Madera clara",
+  "color_medio": "#a4845e",
+  "escala": 1,
+  "rugosidad": 0.6,
+  "metal": 0,
+  "normal": true
+ },
+ "madera_oscura": {
+  "nombre": "Madera oscura",
+  "color_medio": "#573c26",
+  "escala": 1,
+  "rugosidad": 0.55,
+  "metal": 0,
+  "normal": true
+ },
+ "parque": {
+  "nombre": "Parqué",
+  "color_medio": "#835f3c",
+  "escala": 1,
+  "rugosidad": 0.45,
+  "metal": 0,
+  "normal": true
+ },
+ "ladrillo": {
+  "nombre": "Ladrillo",
+  "color_medio": "#9f5f47",
+  "escala": 1,
+  "rugosidad": 0.9,
+  "metal": 0,
+  "normal": true
+ },
+ "piedra": {
+  "nombre": "Piedra",
+  "color_medio": "#817c73",
+  "escala": 2,
+  "rugosidad": 0.9,
+  "metal": 0,
+  "normal": true
+ },
+ "marmol": {
+  "nombre": "Mármol",
+  "color_medio": "#e4e1db",
+  "escala": 2,
+  "rugosidad": 0.15,
+  "metal": 0,
+  "normal": true
+ },
+ "hormigon_nuevo": {
+  "nombre": "Hormigón nuevo",
+  "color_medio": "#b8b4ac",
+  "escala": 2,
+  "rugosidad": 0.88,
+  "metal": 0,
+  "normal": true
+ },
+ "pared_blanca": {
+  "nombre": "Pared blanca",
+  "color_medio": "#eae8e1",
+  "escala": 2,
+  "rugosidad": 0.92,
+  "metal": 0,
+  "normal": true
+ },
+ "ceramica": {
+  "nombre": "Cerámica",
+  "color_medio": "#eae4da",
+  "escala": 1.2,
+  "rugosidad": 0.25,
+  "metal": 0,
+  "normal": true
+ },
+ "baldosa": {
+  "nombre": "Baldosa",
+  "color_medio": "#d7d1c3",
+  "escala": 1.2,
+  "rugosidad": 0.55,
+  "metal": 0,
+  "normal": true
+ },
+ "acero_galvanizado": {
+  "nombre": "Acero galvanizado",
+  "color_medio": "#b3b9be",
+  "escala": 1,
+  "rugosidad": 0.38,
+  "metal": 0.9,
+  "normal": true
+ },
+ "metal_oxidado": {
+  "nombre": "Metal oxidado",
+  "color_medio": "#825135",
+  "escala": 1.5,
+  "rugosidad": 0.85,
+  "metal": 0.45,
+  "normal": true
+ },
+ "tela": {
+  "nombre": "Tela",
+  "color_medio": "#53647c",
+  "escala": 0.4,
+  "rugosidad": 0.95,
+  "metal": 0,
+  "normal": true
+ },
+ "cuero": {
+  "nombre": "Cuero",
+  "color_medio": "#613921",
+  "escala": 0.5,
+  "rugosidad": 0.55,
+  "metal": 0,
+  "normal": true
+ }
+}
