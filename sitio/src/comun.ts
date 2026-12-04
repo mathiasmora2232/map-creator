@@ -83,6 +83,18 @@ export function miniatura(semilla: string, opciones: { ancho?: number; alto?: nu
 export const LOGO = '<svg class="logo-ic" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--acc)"/><path d="M8 9h9v6h7v8H8z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M17 15v8" stroke="#fff" stroke-width="1.4"/><path d="M12 23a4 4 0 0 1 4-4" fill="none" stroke="#fff" stroke-width="1.2" stroke-dasharray="1.6 1.6"/></svg>';
 
 /** ?siguiente= solo si es una ruta de esta web. */
+/** Una ruta propia del sitio («/…», nunca «//otro.sitio»), o el valor por defecto. */
+export const rutaSegura = (s: string | null | undefined, defecto: string): string => (s && /^\/(?!\/)/.test(s) && !s.includes('\\') ? s : defecto);
+/** Dirección del creador de assets. «volver» es a dónde lleva su botón de salir (si falta: el mapa si viene de uno, o Mis assets). */
+export const urlCreador = (o: { id?: string | null; proyecto?: string | null; volver?: string | null } = {}): string => {
+  const q = new URLSearchParams();
+  if (o.id) q.set('id', o.id);
+  if (o.proyecto) q.set('proyecto', o.proyecto);
+  if (o.volver) q.set('volver', o.volver);
+  const t = q.toString(); return '/creador' + (t ? '?' + t : '');
+};
+/** Mis assets con un asset marcado. */
+export const urlMisAssets = (id?: string | null): string => '/app#assets' + (id ? '?a=' + encodeURIComponent(id) : '');
 export const siguiente = (defecto = '/app'): string => {
   const s = new URLSearchParams(location.search).get('siguiente') || '';
   return /^\/(?!\/)/.test(s) && !s.includes('\\') ? s : defecto;

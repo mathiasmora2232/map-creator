@@ -399,7 +399,7 @@ a la papelera algo que el usuario no haya nombrado claramente.
 - El terreno y las exportaciones 3D los calcula el editor del navegador: dilo y da el enlace del editor que devuelven las herramientas.
 - Responde en el idioma del usuario (normalmente español), breve y claro, también en los comentarios entre herramientas. Al terminar, \
 resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la url tal cual la devuelve la herramienta (es una ruta como \
-/editor/?p=…: no le pongas dominio delante). No inventes ids: salen de las herramientas."""
+/editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. No inventes ids: salen de las herramientas."""
 
 # Herramientas del MCP que no tienen sentido en el chat (JSON enormes o archivos en base64)
 FUERA_DEL_PANEL = {"exportar_proyecto", "importar_proyecto", "subir_asset"}
@@ -528,7 +528,8 @@ def _con_latidos(tarea_coro) -> StreamingResponse:
         except Exception:
             res = {"error": "Falló la generación. Prueba otra vez.", "code": "internal", "status": 500}
         yield json.dumps(res, ensure_ascii=False).encode()
-    # Content-Encoding: identity → sin gzip: comprimida, los espacios se quedaban en el búfer y Cloudflare cortaba a los 100 s.
+    # Content-Encoding: identity → sin gzip (GZipMiddleware y Caddy no la tocan). Comprimida, los espacios se quedaban en el búfer del gzip,
+    # no salía nada mientras Claude trabajaba y Cloudflare cortaba el turno a los 100 s («se agotó el tiempo»).
     return StreamingResponse(flujo(), media_type="application/json",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "Content-Encoding": "identity"})
 

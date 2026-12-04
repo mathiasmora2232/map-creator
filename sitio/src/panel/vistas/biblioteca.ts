@@ -4,7 +4,9 @@
    - Lo mío: lo tuyo (los assets se gestionan en «Mis assets»).
    Un asset de otra persona solo te aparece al construir si lo añades a tu catálogo. Se añade una versión fija: si el autor publica otra,
    sale «Hay versión nueva» y tú decides. «Duplicar y editar» crea tu copia con crédito (si la licencia lo permite). Se puede reportar. */
-import { api, aviso, esc, fechaRel } from '../../comun';
+import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
+// crear un asset desde aquí: al salir del creador se vuelve a la Biblioteca
+const CREAR = esc(urlCreador({ volver: '/app#biblioteca' }));
 import { $ } from '../../dom';
 import type { AssetBiblioteca, Plantilla } from '../../tipos';
 import { abrirNuevo } from '../dialogos/nuevo';
@@ -54,7 +56,7 @@ async function cargar(): Promise<void> {
     lista = await api<AssetBiblioteca[]>('/api/biblioteca/assets?' + new URLSearchParams({ biblioteca: pestana, q: filtro, limite: '120' }));
     c.innerHTML = lista.length ? `<div class="tarjetas">${lista.map(tarjetaAsset).join('')}</div>`
       : `<div class="vacio"><h3>${filtro ? 'Nada coincide con «' + esc(filtro) + '»' : pestana === 'comunidad' ? 'Nadie ha publicado assets todavía' : pestana === 'mio' ? 'Todavía no tienes assets' : 'No hay assets base'}</h3>
-         ${pestana !== 'base' ? '<p>Crea uno con el <a href="/creador">creador de assets</a> o pídeselo al asistente, y publícalo desde <a href="#assets">Mis assets</a>.</p>' : ''}</div>`;
+         ${pestana !== 'base' ? '<p>Crea uno con el <a href="' + CREAR + '">creador de assets</a> o pídeselo al asistente, y publícalo desde <a href="#assets">Mis assets</a>.</p>' : ''}</div>`;
   } else {
     mapas = await api<Plantilla[]>('/api/biblioteca/mapas/' + pestana + '?' + new URLSearchParams({ q: filtro }));
     c.innerHTML = mapas.length ? `<div class="plantillas">${mapas.map(tarjetaMapa).join('')}</div>`
@@ -69,7 +71,7 @@ export async function vistaBiblioteca(): Promise<void> {
   if (q.get('tipo') === 'mapas' || q.get('tipo') === 'assets') tipo = q.get('tipo') as Tipo;
   principal.innerHTML = cabecera('Biblioteca', 'Assets y mapas para tus proyectos. Lo de la Comunidad solo lo ven las personas con cuenta en Map Creator.',
     `<input type="search" id="bibBuscar" placeholder="Buscar ${tipo === 'assets' ? 'assets' : 'mapas'}…" aria-label="Buscar" value="${esc(filtro)}">
-     ${tipo === 'assets' ? '<a class="btn prim" href="/creador">Crear asset</a><label class="btn"><input type="file" accept=".glb,model/gltf-binary" id="bibSubir" hidden>Subir modelo (.glb)</label>' : ''}`)
+     ${tipo === 'assets' ? '<a class="btn prim" href="' + CREAR + '">Crear asset</a><label class="btn"><input type="file" accept=".glb,model/gltf-binary" id="bibSubir" hidden>Subir modelo (.glb)</label>' : ''}`)
     + `<div class="pestanas" role="tablist">${([['assets', 'Assets'], ['mapas', 'Mapas']] as [Tipo, string][]).map(([k, n]) => `<button role="tab" class="pestana grande${k === tipo ? ' on' : ''}" data-a="bib-tipo" data-id="${k}">${n}</button>`).join('')}</div>`
     + `<div class="pestanas" role="tablist">${([['base', 'Base'], ['comunidad', 'Comunidad'], ['mio', 'Lo mío']] as [Pestana, string][]).map(([k, n]) => `<button role="tab" class="pestana${k === pestana ? ' on' : ''}" aria-selected="${k === pestana}" data-a="bib-pestana" data-id="${k}">${n}</button>`).join('')}</div>`
     + '<div id="bibLista"><div class="cargando">Cargando…</div></div>';
@@ -83,7 +85,7 @@ export async function vistaBiblioteca(): Promise<void> {
     try {
       const r = await fetch('/api/biblioteca/assets?' + new URLSearchParams({ nombre: nombre || f.name }), { method: 'POST', body: f, credentials: 'same-origin', headers: { 'Content-Type': 'model/gltf-binary' } });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'No se pudo subir.');
-      aviso('Subido, privado. Está en Mis assets.'); location.hash = '#assets';
+      aviso('Subido, privado. Está en Mis assets.'); location.hash = urlMisAssets(j.id).slice(4);
     } catch (ex: any) { aviso(ex.message, 'err'); }
   });
   if (!enlazado) { enlazado = true; principal.addEventListener('change', async e => {
@@ -107,7 +109,7 @@ export function clicBiblioteca(a: string, id: string, b: HTMLElement): boolean {
   if (a === 'bib-pestana') { pestana = id as Pestana; vistaBiblioteca().catch(fallo); return true; }
   if (a === 'bib-anadir' || a === 'bib-actualizar') { api('/api/biblioteca/catalogo/' + id, { method: 'POST' }).then(() => { aviso(a === 'bib-anadir' ? 'Añadido a tu catálogo: ya te aparece al construir.' : 'Ahora usas la versión nueva.'); return cargar(); }).catch(fallo); return true; }
   if (a === 'bib-quitar') { api('/api/biblioteca/catalogo/' + id, { method: 'DELETE' }).then(() => { aviso('Quitado de tu catálogo. Los mapas que ya lo usan no cambian.'); return cargar(); }).catch(fallo); return true; }
-  if (a === 'bib-duplicar') { api<AssetBiblioteca>('/api/biblioteca/assets/' + id + '/duplicar', { method: 'POST', json: {} }).then(c => { aviso('Copia creada (con crédito al autor).'); if (c.con_piezas) location.href = '/creador?id=' + encodeURIComponent(c.id); else location.hash = '#assets'; }).catch(fallo); return true; }
+  if (a === 'bib-duplicar') { api<AssetBiblioteca>('/api/biblioteca/assets/' + id + '/duplicar', { method: 'POST', json: {} }).then(c => { aviso('Copia creada (con crédito al autor).'); if (c.con_piezas) location.href = urlCreador({ id: c.id, volver: urlMisAssets(c.id) }); else location.hash = urlMisAssets(c.id).slice(4); }).catch(fallo); return true; }
   if (a === 'bib-reportar') { reportar('asset', id); return true; }
   if (a === 'bib-reportar-mapa') { reportar('mapa', id); return true; }
   if (a === 'pl-visibilidad' && tipo === 'mapas') {
