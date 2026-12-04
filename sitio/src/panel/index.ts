@@ -11,6 +11,7 @@ import {
   aplicarTema, app, cargarProyectos, cargarYo, copiar, guardarPref, nav, pintarAvatarMenu, plantillas, ponerModoVista, ponerPlantillas,
   pref, principal, proyectos, recargarPlantillas, urlEditor, yo, type ModoVista
 } from './estado';
+import { importarChats } from './importar-chat';
 import { recorridoPanel } from './recorrido-panel';
 import { vistaAdmin } from './vistas/admin';
 import { vistaAtajos } from './vistas/atajos';
@@ -18,14 +19,14 @@ import { pintarSesiones, ponerPestanaCuenta, vistaCuenta } from './vistas/cuenta
 import { vistaInicio } from './vistas/inicio';
 import { vistaLista, vistaPapelera } from './vistas/mapas';
 import { vistaPlantillas } from './vistas/plantillas';
-import { vistaAsistente } from './vistas/asistente';
+import { refrescarLista, vistaAsistente } from './vistas/asistente';
 import { clicBiblioteca, vistaBiblioteca } from './vistas/biblioteca';
 import { clicConexiones } from './vistas/conexiones';
 
 const TITULOS: Record<string, string> = { inicio: 'Inicio', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
-  let vista = (location.hash || '#inicio').slice(1);
+  let vista = (location.hash || '#inicio').slice(1).split('?')[0];
   if (!TITULOS[vista]) vista = 'inicio';
   $$('.menu a[data-vista]').forEach(a => a.classList.toggle('on', a.dataset.vista === vista));
   app.classList.remove('menu-abierto');
@@ -116,5 +117,6 @@ addEventListener('hashchange', mostrar);
   try { const [, , pl] = await Promise.all([cargarYo(), cargarProyectos(), api<Plantilla[]>('/api/plantillas')]); ponerPlantillas(pl); }
   catch (ex: any) { principal.innerHTML = `<div class="vacio"><h3>No se pudo conectar</h3><p>${esc(ex.message)}</p></div>`; return; }
   await mostrar();
+  importarChats().then(n => { if (n) { aviso(n === 1 ? 'Tu conversación con la IA quedó guardada en tu cuenta.' : 'Tus ' + n + ' conversaciones con la IA quedaron guardadas en tu cuenta.'); refrescarLista(); } });
   if (!pref('recorrido_panel') && !pref('sin_recorridos')) setTimeout(recorridoPanel, 400);
 })();

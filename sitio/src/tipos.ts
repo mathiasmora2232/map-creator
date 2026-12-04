@@ -201,3 +201,18 @@ export interface TokenApi {
   ultimo_uso: string | null;
   token?: string;
 }
+
+/** Conversación con la IA (GET /api/asistente/sesiones). */
+export interface SesionIA {
+  id: string;
+  origen: 'panel' | 'editor';
+  titulo: string;
+  n_mensajes: number;
+  archivada: boolean;
+  creado: string;
+  actualizado: string;
+  proyecto: { id: string; nombre: string; mapa: string; rol: string } | null;
+  mapa: string | null;
+  asset: { id: string; nombre: string } | null;
+  mensajes?: any[];
+}

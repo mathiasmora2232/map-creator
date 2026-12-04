@@ -1,6 +1,6 @@
 """Asistente del editor: Claude con herramientas que se ejecutan en el editor del usuario (generar terreno, colocar objetos…).
 
-El bucle lo lleva el navegador (`editor/src/nucleo/asistente.ts`): manda la conversación, este endpoint llama a la API de Claude con
+El bucle lo lleva el navegador (`editor/src/nucleo/asistente.ts`): manda el mensaje nuevo, este endpoint carga la sesión, llama a la API de Claude con
 el prompt del sistema y las herramientas, y devuelve la respuesta tal cual. Si Claude pide herramientas, el editor las ejecuta y vuelve
 a llamar con los resultados. Así la API key se queda en el servidor y el estado del mapa en el editor.
 
@@ -15,12 +15,14 @@ import time
 from collections import defaultdict, deque
 
 import anthropic
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from .. import config, modelos
+from .. import config, db, modelos
 from ..mcp_servidor import INSTRUCCIONES_MODELO
-from ..seguridad import exigir_rol, usuario_actual
+from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
+from . import sesiones_asistente as SES
 
 router = APIRouter(prefix="/api/proyectos", tags=["asistente"])
 
@@ -114,15 +116,132 @@ def _limitar(uid: str):
     cola.append(ahora)
 
 
-def _validar(mensajes) -> list:
-    if not isinstance(mensajes, list) or not mensajes or len(mensajes) > MAX_MENSAJES:
-        raise HTTPException(400, {"error": "Conversación vacía o demasiado larga: empieza una nueva.", "code": "invalid_argument"})
-    for m in mensajes:
-        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant") or "content" not in m:
-            raise HTTPException(400, {"error": "Mensaje con formato no válido.", "code": "invalid_argument"})
-    if mensajes[0]["role"] != "user":
-        raise HTTPException(400, {"error": "La conversación tiene que empezar con un mensaje del usuario.", "code": "invalid_argument"})
-    return mensajes
+# ───────────── un turno de conversación ─────────────
+# El historial vive en la base (rutas/sesiones_asistente.py) y solo crece. El navegador manda el id de la sesión, cuántos mensajes tiene
+# («desde», para detectar que otra pestaña siguió) y el mensaje nuevo; el servidor añade, llama a Claude y guarda la respuesta.
+# Un texto del usuario se guarda junto con la respuesta (si Claude falla, no queda a medias); los resultados de herramientas, antes de
+# llamar, porque ya se ejecutaron.
+
+_ocupadas: set = set()
+_tareas: set = set()
+MAX_TEXTO = 20_000
+
+
+def _mensaje_nuevo(m) -> list | None:
+    """Los bloques del mensaje del usuario, o None si solo hay que continuar."""
+    if m is None:
+        return None
+    if isinstance(m, str):
+        if not m.strip() or len(m) > MAX_TEXTO:
+            raise HTTPException(400, {"error": "Mensaje vacío o demasiado largo.", "code": "invalid_argument"})
+        return [{"type": "text", "text": m.strip()}]
+    if isinstance(m, list) and m and all(isinstance(b, dict) and b.get("type") == "tool_result" and isinstance(b.get("tool_use_id"), str)
+                                         and isinstance(b.get("content"), str) for b in m):
+        return [{"type": "tool_result", "tool_use_id": b["tool_use_id"], "content": b["content"], **({"is_error": True} if b.get("is_error") else {})}
+                for b in m]
+    raise HTTPException(400, {"error": "Mensaje con formato no válido.", "code": "invalid_argument"})
+
+
+def _sin_responder(mensajes: list) -> list[str]:
+    """Herramientas que pidió el último mensaje y que aún no tienen resultado."""
+    if not mensajes or mensajes[-1]["role"] != "assistant" or isinstance(mensajes[-1]["content"], str):
+        return []
+    return [b["id"] for b in mensajes[-1]["content"] if b.get("type") == "tool_use"]
+
+
+def _contexto(f) -> str:
+    partes = []
+    if f["proyecto_nombre"]:
+        partes.append("proyecto «%s» (id %s, mapa %s)" % (f["proyecto_nombre"], f["proyecto_id"], f["mapa"] or f["mapa_inicial"]))
+    if f["asset_nombre"]:
+        partes.append("modelo de la biblioteca «%s» (id %s)" % (f["asset_nombre"], f["asset_id"]))
+    return "Esta conversación es sobre: " + " y ".join(partes) + "." if partes else ""
+
+
+async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingResponse:
+    cuerpo = await _cuerpo(request)
+    if not isinstance(cuerpo, dict) or "sesion" not in cuerpo:
+        raise HTTPException(400, {"error": "El asistente se actualizó: recarga la página.", "code": "invalid_argument"})
+    bloques = _mensaje_nuevo(cuerpo.get("mensaje"))
+    sid, uid = parsear_uuid(cuerpo["sesion"]), usuario["id"]
+    if sid in _ocupadas:
+        raise HTTPException(409, {"error": "Esta conversación está trabajando en otra pestaña o dispositivo. Espera a que termine.", "code": "ocupada"})
+    _ocupadas.add(sid)
+    try:
+        async with db.pool.acquire() as con:
+            f = await SES.ficha(con, sid, uid)
+            mensajes = await SES.mensajes_de(con, sid)
+            guardado = await con.fetchrow("SELECT sistema, contexto FROM asistente_sesiones WHERE id = $1", sid)
+        if f["origen"] != origen or (pid and f["proyecto_id"] != pid):
+            raise HTTPException(409, {"error": "Esta conversación es de otro sitio: ábrela desde allí.", "code": "failed_precondition"})
+        if cuerpo.get("desde") != len(mensajes):
+            raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo. Ya está al día: vuelve a enviar tu mensaje.", "code": "desactualizada"})
+        if len(mensajes) >= MAX_MENSAJES or sum(len(json.dumps(m["content"])) for m in mensajes) > MAX_CUERPO:
+            raise HTTPException(413, {"error": "La conversación es demasiado larga: empieza una nueva.", "code": "resource_exhausted"})
+        pendientes, contexto = _sin_responder(mensajes), guardado["contexto"]
+        hay_texto = bool(bloques) and bloques[0]["type"] == "text"
+        dados = {} if hay_texto or not bloques else {b["tool_use_id"]: b for b in bloques}
+        if set(dados) - set(pendientes):
+            raise HTTPException(409, {"error": "Esos resultados no corresponden a la conversación.", "code": "desactualizada"})
+        if bloques is None and (not mensajes or pendientes):
+            raise HTTPException(400, {"error": "No hay nada que continuar.", "code": "invalid_argument"})
+        nuevo = [dados.get(i) or {"type": "tool_result", "tool_use_id": i, "is_error": True,
+                                  "content": "Se interrumpió antes de terminar. Comprueba cómo quedó antes de repetirlo."} for i in pendientes]
+        if hay_texto:
+            if origen == "panel" and _contexto(f) != contexto:
+                contexto = _contexto(f)
+                nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + (contexto or "Esta conversación ya no es sobre nada en concreto.") + "</contexto>"})
+            nuevo += bloques
+        sistema = guardado["sistema"] or (SISTEMA if origen == "editor" else SISTEMA_PANEL + "\n\nUsuario: %s. La conversación empezó el %s."
+                                          % (usuario["nombre"] or "sin nombre", f["creado"].strftime("%Y-%m-%d")))
+        _limitar(str(uid))
+        n = len(mensajes)
+        nuevos = [{"role": "user", "content": nuevo}] if nuevo else []
+        if nuevos and not hay_texto:
+            async with db.pool.acquire() as con, con.transaction():
+                await SES.anadir(con, sid, n, nuevos)
+    except asyncpg.UniqueViolationError:
+        _ocupadas.discard(sid)
+        raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
+    except BaseException:
+        _ocupadas.discard(sid)
+        raise
+
+    async def seguir() -> dict:
+        nonlocal n
+        try:
+            r = await _llamar_claude(sistema, HERRAMIENTAS if origen == "editor" else await herramientas_panel(), mensajes + nuevos)
+            if hay_texto:
+                guardar = nuevos
+            else:
+                guardar, n = [], n + len(nuevos)
+            if r["content"]:     # la API no acepta un mensaje vacío en el historial
+                guardar = guardar + [{"role": "assistant", "content": r["content"]}]
+            titulo = f["titulo"] or (SES.titulo_de(bloques) if hay_texto else "")
+            async with db.pool.acquire() as con, con.transaction():
+                await SES.anadir(con, sid, n, guardar)
+                await con.execute("UPDATE asistente_sesiones SET sistema = $2, contexto = $3, titulo = CASE WHEN titulo = '' THEN $4 ELSE titulo END, "
+                                  "titulo_buscar = CASE WHEN titulo = '' THEN $5 ELSE titulo_buscar END WHERE id = $1",
+                                  sid, sistema, contexto, titulo, SES.normalizar(titulo))
+            n += len(guardar)
+            resultados, acciones = [], []
+            if origen == "panel" and r.get("stop_reason") == "tool_use":
+                for b in r["content"]:
+                    if b.get("type") != "tool_use":
+                        continue
+                    texto, error = await ejecutar_herramienta(str(uid), b.get("name", ""), b.get("input") or {})
+                    resultados.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": texto, **({"is_error": True} if error else {})})
+                    acciones.append({"herramienta": b.get("name"), "ok": not error, "detalle": texto[:300] if error else ""})
+                if resultados:
+                    async with db.pool.acquire() as con, con.transaction():
+                        await SES.anadir(con, sid, n, [{"role": "user", "content": resultados}])
+                    n += 1
+            return dict(r, resultados=resultados, acciones=acciones, n=n, titulo=titulo)
+        except asyncpg.UniqueViolationError:
+            raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
+        finally:
+            _ocupadas.discard(sid)
+    return _con_latidos(seguir())
 
 
 @router.post("/{pid}/asistente")
@@ -130,10 +249,7 @@ async def asistente(pid: str, request: Request, usuario=Depends(usuario_actual))
     if not config.ASISTENTE_ACTIVO:
         raise HTTPException(503, {"error": "El asistente no está configurado en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
     await exigir_rol(pid, usuario, escritura=True)
-    cuerpo = await _cuerpo(request)
-    mensajes = _validar(cuerpo.get("mensajes"))
-    _limitar(str(usuario["id"]))
-    return await _llamar_claude(SISTEMA, HERRAMIENTAS, mensajes)
+    return await _turno(request, usuario, "editor", parsear_uuid(pid))
 
 
 async def _cuerpo(request: Request) -> dict:
@@ -197,7 +313,8 @@ Piensa las medidas reales y compón con bastantes piezas para que se reconozca: 
 a la papelera algo que el usuario no haya nombrado claramente.
 - El terreno y las exportaciones 3D los calcula el editor del navegador: dilo y da el enlace del editor que devuelven las herramientas.
 - Responde en el idioma del usuario (normalmente español), breve y claro, también en los comentarios entre herramientas. Al terminar, \
-resume qué hiciste y deja los enlaces al editor en formato [texto](url). No inventes ids: salen de las herramientas."""
+resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la url tal cual la devuelve la herramienta (es una ruta como \
+/editor/?p=…: no le pongas dominio delante). No inventes ids: salen de las herramientas."""
 
 # Herramientas del MCP que no tienen sentido en el chat (JSON enormes o archivos en base64)
 FUERA_DEL_PANEL = {"exportar_proyecto", "importar_proyecto", "subir_asset"}
@@ -246,21 +363,7 @@ async def asistente_panel(request: Request, usuario=Depends(usuario_actual)):
     a la conversación y vuelve a llamar mientras stop_reason sea tool_use)."""
     if not config.ASISTENTE_ACTIVO:
         raise HTTPException(503, {"error": "El asistente no está configurado en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
-    cuerpo = await _cuerpo(request)
-    mensajes = _validar(cuerpo.get("mensajes"))
-    uid = str(usuario["id"])
-    _limitar(uid)
-    sistema = SISTEMA_PANEL + "\n\nUsuario: %s. Hoy es %s." % (usuario["nombre"] or "sin nombre", time.strftime("%Y-%m-%d"))
-    r = await _llamar_claude(sistema, await herramientas_panel(), mensajes)
-    resultados, acciones = [], []
-    if r.get("stop_reason") == "tool_use":
-        for b in r.get("content") or []:
-            if b.get("type") != "tool_use":
-                continue
-            texto, error = await ejecutar_herramienta(uid, b.get("name", ""), b.get("input") or {})
-            resultados.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": texto, **({"is_error": True} if error else {})})
-            acciones.append({"herramienta": b.get("name"), "ok": not error, "detalle": texto[:300] if error else ""})
-    return dict(r, resultados=resultados, acciones=acciones)
+    return await _turno(request, usuario, "panel")
 
 
 # ───────────── IA del creador de assets ─────────────
@@ -328,8 +431,12 @@ async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: lis
 
 
 def _con_latidos(tarea_coro) -> StreamingResponse:
+    """La tarea arranca ya y termina aunque el navegador se vaya."""
+    tarea = asyncio.ensure_future(tarea_coro)
+    _tareas.add(tarea)
+    tarea.add_done_callback(_tareas.discard)
+
     async def flujo():
-        tarea = asyncio.ensure_future(tarea_coro)
         while True:
             hecho, _ = await asyncio.wait({tarea}, timeout=10)
             if hecho:

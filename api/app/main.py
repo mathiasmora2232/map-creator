@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import admin, asistente, biblioteca, cuenta, editor_datos, intercambio, invitaciones, plantillas, proyectos, tokens
+from .rutas import admin, asistente, biblioteca, cuenta, editor_datos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
 from . import mcp_servidor
 from .seguridad import usuario_opcional, verificado
 
@@ -52,6 +52,8 @@ async def cabeceras_y_origen(request: Request, siguiente):
         origen = request.headers.get("origin")
         if origen and urlparse(origen).netloc != request.headers.get("host"):
             return JSONResponse({"error": "Origen no permitido", "code": "permission_denied"}, 403)
+    # enlaces del MCP: salen del origen por el que entró la petición (si no hay OO_URL_PUBLICA)
+    mcp_servidor.origen_peticion.set(mcp_servidor.origen_valido(request.url.scheme, request.headers.get("host")))
     respuesta = await siguiente(request)
     if request.url.path.startswith("/sitio/"):
         respuesta.headers["Cache-Control"] = "no-cache"
@@ -80,6 +82,7 @@ app.include_router(proyectos.router)
 app.include_router(editor_datos.router)
 app.include_router(asistente.router)
 app.include_router(asistente.panel)
+app.include_router(sesiones_asistente.router)
 app.include_router(biblioteca.router)
 app.include_router(tokens.router)
 app.include_router(intercambio.router)

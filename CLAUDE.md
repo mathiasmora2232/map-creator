@@ -31,7 +31,8 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   asistente queda desactivado y el botón no aparece.
 - Servidor: `api/app/rutas/asistente.py` (prompt del sistema, herramientas, llamada a la API). Editor: `editor/src/nucleo/asistente.ts`
   (panel, bucle y ejecución de las herramientas en el mapa).
-- Pruebas sin gastar: un servidor que imita la API (`ANTHROPIC_BASE_URL=http://127.0.0.1:<puerto>`) y `ANTHROPIC_API_KEY` falsa. No
+- Sesiones guardadas en la base: `api/app/rutas/sesiones_asistente.py`. El historial solo crece; no reescribas mensajes ya guardados.
+- Pruebas sin gastar: `api/pruebas/falso_claude.py` imita la API y `prueba_asistente.py` la usa (`ANTHROPIC_BASE_URL=http://127.0.0.1:<puerto>`) y `ANTHROPIC_API_KEY` falsa. No
   pruebes contra la API real sin que el dueño lo pida (cuesta dinero).
 
 ## MCP y biblioteca

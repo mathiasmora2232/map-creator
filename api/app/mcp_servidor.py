@@ -7,6 +7,7 @@ Las herramientas trabajan sobre los datos del servidor con los mismos permisos q
 motor 3D del navegador (calcular el terreno, exportar GLB/Unity/Godot) se deja pedido y lo hace el editor al abrir el mapa.
 """
 import json
+import re
 from contextvars import ContextVar
 from typing import Any, Literal
 
@@ -53,10 +54,38 @@ class Verificador:
         return AccessToken(token=token, client_id="map-creator", scopes=[], subject=str(u["id"])) if u else None
 
 
-url_base = (config.URL_PUBLICA or "http://localhost:8000").rstrip("/")
-mcp = MCPServer("Map Creator", title="Map Creator", instructions=INSTRUCCIONES, website_url=url_base, version="1.0",
+# Dirección absoluta solo para quien la tiene configurada. Nunca se inventa una (localhost): sin OO_URL_PUBLICA los enlaces salen del origen
+# de cada petición (ver base_enlaces) y el SDK no anuncia ninguna. El emisor es obligatorio en AuthSettings, pero no se publica en ningún sitio.
+mcp = MCPServer("Map Creator", title="Map Creator", instructions=INSTRUCCIONES, website_url=config.URL_PUBLICA or None, version="1.0",
                 token_verifier=Verificador(),
-                auth=AuthSettings(issuer_url=url_base, resource_server_url=url_base + "/mcp", required_scopes=[], validate_token_resource=False))
+                auth=AuthSettings(issuer_url=config.URL_PUBLICA or "https://map-creator.invalid",
+                                  resource_server_url=config.URL_PUBLICA + "/mcp" if config.URL_PUBLICA else None,
+                                  required_scopes=[], validate_token_resource=False))
+
+# Origen («https://host») de la petición en curso. Lo pone el middleware de main.py después de validarlo con origen_valido.
+origen_peticion: ContextVar[str] = ContextVar("origen_peticion", default="")
+_RE_HOST = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?", re.I)
+
+
+def origen_valido(esquema: str, host: str | None) -> str:
+    """Origen para los enlaces, o "" (enlaces relativos) si la cabecera Host no es un host normal o, en producción, apunta a la propia máquina."""
+    host = (host or "").strip()
+    if not _RE_HOST.fullmatch(host):
+        return ""
+    if config.COOKIE_SEGURA:
+        nombre = host.rsplit(":", 1)[0].lower()
+        if nombre == "localhost" or nombre.endswith(".localhost") or re.fullmatch(r"[\d.]+", nombre):
+            return ""
+        esquema = "https"
+    return "%s://%s" % (esquema if esquema in ("http", "https") else "https", host)
+
+
+def base_enlaces() -> str:
+    """Lo que va delante de «/editor/…» en los enlaces. En el chat de la web, nada: son rutas de la misma página."""
+    if usuario_sesion.get():
+        return ""
+    return config.URL_PUBLICA or origen_peticion.get()
+
 
 LEER = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 CREAR = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -96,7 +125,7 @@ async def _proy(proyecto: str, escritura: bool = False):
 
 
 def _editor(p) -> str:
-    return "%s/editor/?p=%s&m=%s" % (url_base, p["id"], p["mapa_inicial"])
+    return "%s/editor/?p=%s&m=%s" % (base_enlaces(), p["id"], p["mapa_inicial"])
 
 
 async def _llamar(f, *a, **k):
@@ -115,7 +144,7 @@ def _sin_internos(d):
 @mcp.tool(description="Quién eres en Map Creator (nombre, correo, si eres administrador).", annotations=LEER)
 async def quien_soy() -> dict:
     u = await _usuario()
-    return {"id": str(u["id"]), "nombre": u["nombre"], "email": u["email"], "admin": u["es_admin"], "servidor": url_base}
+    return {"id": str(u["id"]), "nombre": u["nombre"], "email": u["email"], "admin": u["es_admin"], "servidor": base_enlaces()}
 
 
 @mcp.tool(description="Tus proyectos y los compartidos contigo (id, nombre, rol, mapa, última edición). papelera=true lista los borrados.", annotations=LEER)
@@ -124,7 +153,7 @@ async def listar_proyectos(papelera: bool = False) -> dict:
     u = await _usuario()
     lista = await P.listar(papelera=papelera, usuario=u)
     return {"proyectos": [{"id": p["id"], "nombre": p["nombre"], "rol": p["rol"], "mapa": p["mapa_inicial"], "plantilla": p["plantilla"],
-                           "actualizado": p["actualizado"], "editor": "%s/editor/?p=%s&m=%s" % (url_base, p["id"], p["mapa_inicial"])} for p in lista]}
+                           "actualizado": p["actualizado"], "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), p["id"], p["mapa_inicial"])} for p in lista]}
 
 
 @mcp.tool(description="Crea un proyecto. plantilla: 'vacio' (en blanco, con ancho/largo en metros), una plantilla del sistema (complejo, "
@@ -141,7 +170,7 @@ async def crear_proyecto(nombre: str, plantilla: str = "vacio", ancho: float = 1
         p = await P.crear(P.NuevoProyecto(nombre=nombre, plantilla=plantilla, ancho=ancho, largo=largo, terreno=terreno, generar=gen), u)
     except HTTPException as e:
         raise ToolError(_msg(e))
-    return {"id": p["id"], "nombre": p["nombre"], "mapa": p["mapa_inicial"], "editor": "%s/editor/?p=%s&m=%s" % (url_base, p["id"], p["mapa_inicial"]),
+    return {"id": p["id"], "nombre": p["nombre"], "mapa": p["mapa_inicial"], "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), p["id"], p["mapa_inicial"]),
             "relieve": "se generará al abrir el editor" if gen else None}
 
 
@@ -181,7 +210,7 @@ async def duplicar_proyecto(proyecto: str) -> dict:
     from .rutas import proyectos as P
     u, pid, p, rol = await _proy(proyecto)
     r = await _llamar(P.duplicar, str(pid), u)
-    return {"id": r["id"], "nombre": r["nombre"], "editor": "%s/editor/?p=%s&m=%s" % (url_base, r["id"], r["mapa_inicial"])}
+    return {"id": r["id"], "nombre": r["nombre"], "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), r["id"], r["mapa_inicial"])}
 
 
 @mcp.tool(description="Manda un proyecto tuyo a la papelera (se puede restaurar desde la web).", annotations=CAMBIAR)
@@ -280,7 +309,7 @@ async def restaurar_version(proyecto: str, version: str) -> dict:
 async def exportar_proyecto(proyecto: str, incluir_archivos: bool = False) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     d = await plataforma.exportar(pid, incluir_archivos)
-    url = "%s/api/proyectos/%s/exportar%s" % (url_base, pid, "?archivos=1" if incluir_archivos else "")
+    url = "%s/api/proyectos/%s/exportar%s" % (base_enlaces(), pid, "?archivos=1" if incluir_archivos else "")
     crudo = json.dumps(d, ensure_ascii=False)
     resumen = {"documentos": len(d["documentos"]), "archivos": len(d["archivos"]), "bytes": len(crudo), "url_descarga": url}
     return dict(resumen, exportacion=d) if len(crudo) <= 1_000_000 else resumen
@@ -294,7 +323,7 @@ async def importar_proyecto(exportacion_json: str, nombre: str | None = None) ->
     except ValueError:
         raise ToolError("exportacion_json no es JSON válido.")
     r = await _llamar(plataforma.importar, datos, u, nombre)
-    r["editor"] = "%s/editor/?p=%s&m=%s" % (url_base, r["proyecto"], r["mapa"])
+    r["editor"] = "%s/editor/?p=%s&m=%s" % (base_enlaces(), r["proyecto"], r["mapa"])
     return r
 
 
@@ -312,7 +341,7 @@ async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: 
     assets = await BIB.buscar(u, texto, categoria, solo_mios, limite)
     for a in assets:
         a.pop("mini", None)
-        a["url"] = url_base + a["url"]
+        a["url"] = base_enlaces() + a["url"]
     return {"assets": assets, "uso": "anadir_asset_a_proyecto(asset, proyecto) y luego colocar_objetos con tipo 'modelo:<id>'"}
 
 
@@ -338,7 +367,7 @@ async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | Non
     else:
         raise ToolError("Pasa url o glb_base64.")
     a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "publica" if publicar else "privada")
-    return _sin_internos(dict(a, url=url_base + a["url"], mini=None))
+    return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
 @mcp.tool(description="Crea un modelo 3D (asset) con piezas simples y lo guarda en tu biblioteca. " + INSTRUCCIONES_MODELO, annotations=CREAR)
@@ -347,7 +376,7 @@ async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: s
     u = await _usuario()
     r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "publica" if publicar else "privada", proyecto)
     a = r["asset"]
-    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": url_base + a["url"]},
+    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"]},
            "resumen": r["resumen"]}
     if r.get("proyecto"):
         out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
@@ -367,14 +396,14 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
     cambios = {"nombre": nombre, "descripcion": descripcion, "categoria": categoria, "etiquetas": etiquetas,
                "visibilidad": None if publicar is None else ("publica" if publicar else "privada")}
     a = await _llamar(BIB.cambiar, asset, u, cambios)
-    return _sin_internos(dict(a, url=url_base + a["url"], mini=None))
+    return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
 @mcp.tool(description="Publica en la biblioteca un modelo importado en un proyecto (su id de modelos_importados en ver_proyecto, sin 'modelo:').", annotations=CREAR)
 async def publicar_asset_de_proyecto(proyecto: str, asset: str, nombre: str | None = None, descripcion: str = "", categoria: str = "general", publicar: bool = True) -> dict:
     u = await _usuario()
     a = await _llamar(BIB.desde_proyecto, proyecto, asset.removeprefix("modelo:"), u, "publica" if publicar else "privada", nombre, descripcion, categoria)
-    return _sin_internos(dict(a, url=url_base + a["url"], mini=None))
+    return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
 @mcp.tool(description="Publica el mapa de un proyecto en la biblioteca de mapas (como plantilla para que otros creen proyectos desde él). "

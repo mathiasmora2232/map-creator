@@ -87,7 +87,7 @@ no sabe si está en local o en la nube.
 
 ## Asistente del editor (Claude)
 
-- El bucle de herramientas lo lleva el navegador: `nucleo/asistente.ts` manda la conversación a `POST /api/proyectos/<p>/asistente`;
+- El bucle de herramientas lo lleva el navegador: `nucleo/asistente.ts` manda el mensaje nuevo a `POST /api/proyectos/<p>/asistente`;
   el servidor (`rutas/asistente.py`) llama a la API de Claude (SDK `anthropic`, `client.beta.messages.create`, modelo
   `claude-opus-5-5`, esfuerzo `medium`, caché del prompt, `fallbacks: "default"` por si el modelo rechaza la petición) con el
   prompt del sistema y 8 herramientas, y devuelve la respuesta. Si hay `tool_use`, el editor ejecuta las herramientas sobre el mapa
@@ -95,7 +95,11 @@ no sabe si está en local o en la nube.
 - Herramientas: estado_mapa, buscar_catalogo, generar_terreno (OOProcedural), colocar_objetos, pintar_vegetacion, borrar_objetos
   (solo objetos añadidos), guardar_version, deshacer. Cada colocación o borrado es un paso de deshacer con etiqueta «Asistente: …».
 - No se usa Managed Agents porque las herramientas tienen que ejecutarse en el editor del usuario, no en un contenedor remoto.
-- La conversación se reenvía sin tocar (los bloques de razonamiento con su firma) y vive en sessionStorage por proyecto.
+- Las conversaciones viven en la base (`asistente_sesiones` y `asistente_mensajes`, `rutas/sesiones_asistente.py`): privadas de cada usuario,
+  con proyecto, mapa o asset opcionales. El historial solo crece (los bloques de razonamiento no se tocan; por eso `contenido` es `json` y no
+  `jsonb`, y cada sesión guarda las instrucciones con las que empezó). El navegador manda `{sesion, desde, mensaje}`; `desde` detecta que otra
+  pestaña siguió (409). Lo mismo vale para el chat del panel. Entran en el `pg_dump` del despliegue (`api/pruebas/prueba_respaldo.sh`).
+- Lo que el navegador guardaba antes se sube una vez (`POST /api/asistente/sesiones/importar`) y se borra allí solo cuando el servidor confirma.
 - Solo editores y dueños; límite de llamadas por usuario y hora (en memoria).
 
 ## Versiones del mapa
