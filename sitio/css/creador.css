@@ -160,3 +160,8 @@ body.creador{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direct
 .vb-lista small{display:block;color:var(--fg2)}
 @media (max-width:900px){.vb-burbuja{right:16px}.vb-ventana{right:16px}}
 @media (max-width:699px){.vb-ventana{left:8px;right:8px;bottom:8px;width:auto;height:60vh;resize:none}}
+
+.cr-ayuda{margin:-4px 0 10px;font-size:13px;color:var(--fg3)}
+.cr-previa-pub{display:flex;gap:12px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:10px;margin:8px 0}
+.cr-previa-pub img{width:88px;height:88px;object-fit:contain;border-radius:8px;background:var(--bg2);flex:none}
+.cr-previa-pub p{margin:6px 0 0;font-size:13px}

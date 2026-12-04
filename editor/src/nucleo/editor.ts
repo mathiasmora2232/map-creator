@@ -1543,7 +1543,7 @@ function colocarHueco(e?, tipo?) {
   if (typeof muro === 'string') { const w = nuevos.get(muro); if (!w || tipoBase(w.tipo) !== 'muro') return null; base = +w.datos.y || 0; alto = +w.datos.sy; const g = (+w.datos.giroY || 0) * DEG, ux = Math.cos(g), uz = -Math.sin(g); let u = (c.x - w.datos.x) * ux + (c.z - w.datos.z) * uz; if (AJ.ajuste) u = Math.round(u / AJ.paso) * AJ.paso; const lim = Math.max(0, w.datos.sx / 2 - pr.sx / 2 - 0.1); u = Math.max(-lim, Math.min(lim, u)); c = new V3(w.datos.x + ux * u, base, w.datos.z + uz * u); }
   else { const z = P[muro]; if (!z || z.t > 1) return null; base = z.p.y - z.s.y / 2; alto = z.s.y; }
   const conAlf = tipo === 'ventana' || tipo === 'hueco'; /* (2.1) el hueco propio también tiene altura desde el suelo */
-  return { x: c.x, y: base, z: c.z, giroY: Math.atan2(n.x, n.z) / DEG, sx: pr.sx, sy: Math.min(pr.sy, alto - (conAlf ? (pr.alfeizar || 0) : 0) - (tipo === 'hueco' ? 0 : 0.1)), sz: grosor, alfeizar: conAlf ? pr.alfeizar : 0, color: pr.color, hoja: pr.hoja, muro, muro_alto: r3(alto) };
+  return { x: c.x, y: base, z: c.z, giroY: Math.atan2(n.x, n.z) / DEG, sx: pr.sx, sy: Math.min(pr.sy, alto - (conAlf ? (pr.alfeizar || 0) : 0) - (tipo === 'hueco' ? 0 : 0.1)), sz: grosor, alfeizar: conAlf ? pr.alfeizar : 0, color: pr.color, hoja: pr.hoja, muro, muro_alto: r3(alto), ...(tipo === 'puerta' && pr.estilo ? { estilo: pr.estilo } : {}), ...(tipo === 'ventana' && pr.modeloVentana ? { modeloVentana: pr.modeloVentana } : {}), ...((tipo === 'puerta' || tipo === 'ventana') && pr.modelo ? { modelo: pr.modelo } : {}) };
 }
 /* techo */
 function crearTecho(e?) {
@@ -2939,7 +2939,7 @@ function aplicarItem(it?) {
   if (it.h === 'medir') { if (it.modo) params.medir.modo = it.modo; if (it.guia) params.medir.guia = it.guia; medirEst = null; }
   if (it.h === 'habitacion') params.habitacion.modo = it.modo || 'rect';
   if (it.h === 'pared' && window.OOPresetsMuro) { if (paredEst) terminarPared(); OOPresetsMuro.aplicar(params.pared, it.preset || ''); } /* (2.1) presets de muro (presets_muro.js) */
-  if ((it.h === 'puerta' || it.h === 'ventana') && !it.fn) { const pp = params[it.h]; for (const k of ['estilo', 'modeloVentana', 'sx', 'sy', 'alfeizar', 'hoja', 'color']) if (it[k] != null) pp[k] = it[k]; if (it.h === 'ventana' && it.modeloVentana == null && it.n) pp.modeloVentana = ''; }
+  if ((it.h === 'puerta' || it.h === 'ventana') && !it.fn) { const pp = params[it.h]; for (const k of ['estilo', 'modeloVentana', 'sx', 'sy', 'alfeizar', 'hoja', 'color']) if (it[k] != null) pp[k] = it[k]; pp.modelo = it.modelo || ''; if (it.h === 'ventana' && it.modeloVentana == null && it.n) pp.modeloVentana = ''; }
   if (it.h === 'suelo' && it.material && MATERIALES[it.material]) { params.suelo.material = it.material; params.suelo.color = MATERIALES[it.material].c; }
   ponerHerramienta(it.h, { forzar: true });
 }
@@ -3155,6 +3155,7 @@ Object.assign(window.OOEditor, {
   on: (ev?, f?) => { (oyentes[ev] = oyentes[ev] || []).push(f); },
   agregarMenu: (m?) => { const i = MENUS.findIndex((x?) => x.id === m.id); if (i >= 0) MENUS[i] = m; else if (m.antes) { const j = MENUS.findIndex((x?) => x.id === m.antes); MENUS.splice(j < 0 ? MENUS.length : j, 0, m); } else MENUS.push(m); renderRail(); },
   agregarHerramienta: (idMenu?, it?) => { const m = MENUS.find((x?) => x.id === idMenu); if (m) { m.items.push(it); renderRail(); } },
+  quitarHerramientas: (idMenu?, f?) => { const m = MENUS.find((x?) => x.id === idMenu); if (m) { (m as any).items = m.items.filter((it?) => !f(it)); renderRail(); } },
   agregarHerramientaPropia: (h?, def?) => { NOMBRE_HERR[h] = def.n; PISTAS[h] = def.pista || ''; herrPropias[h] = def; },
   filtrosVis, bloqueos, fuentesItems, instOcultas,
   api: {

@@ -173,7 +173,24 @@ export interface AssetBiblioteca {
   mio: boolean;
   url: string;
   con_piezas?: boolean;
+  estado?: 'borrador' | 'guardado' | 'archivado' | 'papelera';
+  subcategoria?: string;
+  uso?: string;
+  apoyo?: string;
+  estilo?: string;
+  materiales?: string[];
+  licencia?: string;
+  version?: number;
+  origen_id?: string | null;
+  origen_autor?: string;
+  retirado?: boolean;
+  publicado?: boolean;
+  biblioteca?: 'base' | 'comunidad' | 'mio';
+  en_catalogo?: number | null;
+  hay_version_nueva?: boolean;
+  actualizado?: string;
 }
+export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[] }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
 export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft';

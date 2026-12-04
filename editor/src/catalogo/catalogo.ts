@@ -311,6 +311,7 @@
       }
       case 'puerta': case 'ventana': {
         const w = +e.sx, h = +e.sy, g = (+e.sz || 0.2) + 0.03, fw = MARCO, al = base === 'ventana' ? (+e.alfeizar || 0) : 0;
+        if (e.modelo) return [B(0, al + h / 2, 0, w, h, Math.max(0.06, g - 0.02), col, { oculta: true, asset: String(e.modelo) })]; /* puerta o ventana hecha en el creador de assets: el GLB llena el hueco */
         const a = [B(-w / 2 - fw / 2, al + h / 2, 0, fw, h, g, col), B(w / 2 + fw / 2, al + h / 2, 0, fw, h, g, col), B(0, al + h + fw / 2, 0, w + 2 * fw, fw, g, col)];
         if (base === 'ventana') { a.push(B(0, al - fw / 2, 0, w + 2 * fw, fw, g + 0.06, col)); a.push(...modeloVentana(e.modeloVentana || '', w, h, al, g, col, e.hoja)); }
         else if (e.estilo === 'simple') { const ang = -(+e.apertura || 0) * Math.PI / 180; const dx = Math.cos(-ang), dz = Math.sin(-ang); a.push(B(-w / 2 + dx * w / 2, h / 2, dz * w / 2 + (ang ? g / 2 : 0), w, h - 0.02, 0.04, e.hoja || '#8b6a4a', { r: [0, ang, 0] })); }

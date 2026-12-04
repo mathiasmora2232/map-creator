@@ -37,7 +37,11 @@ let mallas: THREE.Mesh[] = [];
 let sel: number[] = [];
 let assetId: string | null = null;     // asset que se está editando (si es mío, Guardar lo actualiza)
 let assetMio = false;
-let meta = { descripcion: '', categoria: 'general', visibilidad: 'privada' };
+type Meta = { descripcion: string; categoria: string; visibilidad: string; uso?: string; apoyo?: string; subcategoria?: string; estilo?: string; materiales?: string[]; version?: number; mini?: string };
+const META0: Meta = { descripcion: '', categoria: 'general', visibilidad: 'privada' };
+let meta: Meta = { ...META0 };
+const USOS: [string, string][] = [['', '—'], ['puerta', 'Puerta'], ['ventana', 'Ventana'], ['baranda', 'Baranda'], ['mueble', 'Mueble'], ['decoracion', 'Decoración'], ['iluminacion', 'Iluminación'], ['vegetacion', 'Vegetación'], ['vehiculo', 'Vehículo'], ['estructura', 'Estructura'], ['señal', 'Señal'], ['equipo', 'Equipo'], ['otro', 'Otro']];
+const APOYOS: [string, string][] = [['', '—'], ['suelo', 'En el suelo'], ['pared', 'En la pared'], ['techo', 'Colgado del techo'], ['mesa', 'Sobre una mesa'], ['agua', 'En el agua']];
 let historia: string[] = [], hPos = -1;
 let iman = true, guardadoEn = '';
 let iaActiva = false, iaOcupada = false;
@@ -536,8 +540,17 @@ async function abrirGuardar(): Promise<void> {
   (f.elements.namedItem('nombre') as HTMLInputElement).value = nombre();
   ($('#crCategoria') as HTMLSelectElement).innerHTML = CATEGORIAS.map(c => `<option${c === meta.categoria ? ' selected' : ''}>${esc(c)}</option>`).join('');
   (f.elements.namedItem('descripcion') as HTMLTextAreaElement).value = meta.descripcion;
-  (f.elements.namedItem('visibilidad') as HTMLSelectElement).value = meta.visibilidad;
-  (f.elements.namedItem('visibilidad') as HTMLSelectElement).disabled = !!(assetId && assetMio);
+  if (!(assetId && assetMio) && !meta.uso) {   // ficha propuesta por el servidor (sin IA): la persona la corrige
+    try { const p = await api<{ categoria: string; subcategoria: string; uso: string; apoyo: string; materiales: string[] }>('/api/biblioteca/ficha-propuesta', { method: 'POST', json: { nombre: nombre(), piezas } });
+      meta = { ...meta, ...p, categoria: meta.categoria !== 'general' ? meta.categoria : p.categoria }; } catch { /* sin propuesta */ }
+    if (!CATEGORIAS.includes(meta.categoria)) ($('#crCategoria') as HTMLSelectElement).insertAdjacentHTML('afterbegin', `<option selected>${esc(meta.categoria)}</option>`);
+    else ($('#crCategoria') as HTMLSelectElement).value = meta.categoria;
+  }
+  ($('#crUso') as HTMLSelectElement).innerHTML = USOS.map(([k, n]) => `<option value="${k}"${k === (meta.uso || '') ? ' selected' : ''}>${n}</option>`).join('');
+  ($('#crApoyo') as HTMLSelectElement).innerHTML = APOYOS.map(([k, n]) => `<option value="${k}"${k === (meta.apoyo || '') ? ' selected' : ''}>${n}</option>`).join('');
+  (f.elements.namedItem('subcategoria') as HTMLInputElement).value = meta.subcategoria || '';
+  (f.elements.namedItem('estilo') as HTMLInputElement).value = meta.estilo || '';
+  (f.elements.namedItem('materiales') as HTMLInputElement).value = (meta.materiales || []).join(', ');
   $('#crGuardarErr').textContent = '';
   $('#crGuardarOk').textContent = assetId && assetMio ? 'Guardar cambios' : 'Guardar';
   $('#crGuardarCopia').hidden = !(assetId && assetMio);
@@ -553,15 +566,20 @@ async function abrirGuardar(): Promise<void> {
 async function guardar(comoNuevo: boolean): Promise<void> {
   const f = $('#crGuardarForm') as unknown as HTMLFormElement, fd = new FormData(f);
   const nom = String(fd.get('nombre') || '').trim() || nombre(), proyecto = String(fd.get('proyecto') || '') || null;
-  meta = { descripcion: String(fd.get('descripcion') || ''), categoria: String(fd.get('categoria') || 'general'), visibilidad: String(fd.get('visibilidad') || meta.visibilidad) };
+  meta = { ...meta, descripcion: String(fd.get('descripcion') || ''), categoria: String(fd.get('categoria') || 'general'), uso: String(fd.get('uso') || ''), apoyo: String(fd.get('apoyo') || ''),
+    subcategoria: String(fd.get('subcategoria') || ''), estilo: String(fd.get('estilo') || ''), materiales: String(fd.get('materiales') || '').split(',').map(x => x.trim()).filter(Boolean) };
+  const ficha = { uso: meta.uso, apoyo: meta.apoyo, subcategoria: meta.subcategoria, estilo: meta.estilo, materiales: meta.materiales }, borrador = fd.get('borrador') === 'on';
   ($('#crNombre') as HTMLInputElement).value = nom;
   const btns = $$('#crGuardar .cr-dialogo-pie .btn'); btns.forEach(b => b.setAttribute('disabled', ''));
   try {
     const actualizar = assetId && assetMio && !comoNuevo;
     const r = actualizar
       ? await api(`/api/biblioteca/modelos/${encodeURIComponent(assetId as string)}`, { method: 'PUT', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto } })
-      : await api('/api/biblioteca/modelos', { method: 'POST', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, visibilidad: meta.visibilidad, proyecto } });
+      : await api('/api/biblioteca/modelos', { method: 'POST', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto, ficha, borrador } });
     assetId = r.asset.id; assetMio = true;
+    if (actualizar) await api('/api/biblioteca/assets/' + encodeURIComponent(assetId as string), { method: 'PATCH', json: { ...ficha, ...(borrador ? { estado: 'borrador' } : {}) } });
+    meta.visibilidad = r.asset.visibilidad; meta.version = r.asset.version; meta.mini = r.asset.mini;
+    botonPublicar();
     chatGuardado(r.asset.id);
     // el servidor apoya el modelo en el suelo y lo centra: el creador enseña lo que quedó guardado
     if (Array.isArray(r.piezas) && JSON.stringify(r.piezas) !== JSON.stringify(piezas)) { const s = sel; cargar(r.piezas, { encuadrar: false }); seleccionar(s); }
@@ -569,7 +587,7 @@ async function guardar(comoNuevo: boolean): Promise<void> {
     guardadoEn = JSON.stringify(piezas) + nombre();
     guardarBorrador(); estado();
     ($('#crGuardar') as unknown as HTMLDialogElement).close();
-    aviso(proyecto ? `Guardado y añadido al mapa. En el editor: catálogo → Importados.` : actualizar ? 'Cambios guardados en tu biblioteca.' : 'Guardado en tu biblioteca.');
+    aviso(proyecto ? `Guardado y añadido al mapa. En el editor: catálogo → Importados.` : (actualizar ? 'Cambios guardados.' : 'Guardado en Mis assets, privado.') + (meta.visibilidad === 'publica' ? ' Lo publicado no cambia hasta que vuelvas a publicar.' : ''));
   } catch (e) {
     $('#crGuardarErr').textContent = e.message || 'No se pudo guardar.';
   } finally { btns.forEach(b => b.removeAttribute('disabled')); }
@@ -618,6 +636,7 @@ document.addEventListener('click', e => {
     case 'suelo': alSuelo(); break;
     case 'todo': seleccionar(piezas.map((_, i) => i)); break;
     case 'guardar': abrirGuardar(); break;
+    case 'publicar': abrirPublicarCr(); break;
     case 'descargar': descargar(); break;
     case 'iman': iman = !iman; b.classList.toggle('activa', iman); ajustarIman(); break;
     case 'persona': persona.visible = !persona.visible; b.classList.toggle('activa', persona.visible); break;
@@ -625,7 +644,7 @@ document.addEventListener('click', e => {
     case 'ver-plantillas': e.preventDefault(); (document.querySelector('[data-pestana=plantillas]') as HTMLElement).click(); break;
     case 'nuevo':
       if (piezas.length && guardadoEn !== JSON.stringify(piezas) + nombre() && !confirm('¿Empezar un objeto nuevo? Lo que no hayas guardado se pierde.')) return;
-      assetId = null; assetMio = false; meta = { descripcion: '', categoria: 'general', visibilidad: 'privada' }; guardadoEn = '';
+      assetId = null; assetMio = false; meta = { ...META0 }; guardadoEn = ''; botonPublicar();
       history.replaceState(null, '', '/creador' + (params.get('proyecto') ? '?proyecto=' + encodeURIComponent(params.get('proyecto') as string) : ''));
       cargar([], { nombre: 'Mi objeto', reiniciar: true });
       $('#crIaMsj').hidden = true;
@@ -635,6 +654,34 @@ document.addEventListener('click', e => {
 
 $('#crNombre').addEventListener('input', () => { guardarBorrador(); estado(); });
 $('#crIa').addEventListener('submit', e => { e.preventDefault(); pedirIa(($('#crIaTexto') as HTMLInputElement).value); });
+/* Publicar va aparte de Guardar: enseña cómo lo verán los demás antes de compartirlo (solo con quien tiene cuenta). */
+function botonPublicar(): void {
+  const b = $('#crPublicarBtn'); if (!b) return; b.hidden = !(assetId && assetMio);
+  b.textContent = meta.visibilidad === 'publica' ? 'Publicado · v' + (meta.version || 1) : 'Publicar';
+}
+async function abrirPublicarCr(): Promise<void> {
+  if (!assetId || !assetMio) { aviso('Guárdalo primero.', 'err'); return; }
+  if (guardadoEn !== JSON.stringify(piezas) + nombre()) { aviso('Tienes cambios sin guardar: guárdalos antes de publicar.', 'err'); return; }
+  const pub = meta.visibilidad === 'publica', d = $('#crPublicar') as unknown as HTMLDialogElement;
+  $('#crPublicarTit').textContent = pub ? 'Ya está publicado' : 'Publicar «' + nombre() + '»';
+  const ficha = [meta.categoria !== 'general' ? meta.categoria : '', meta.subcategoria, meta.uso, meta.apoyo, meta.estilo, (meta.materiales || []).join(', ')].filter(Boolean).map(x => esc(String(x))).join(' · ');
+  $('#crPublicarCuerpo').innerHTML = (pub ? `<p>Las personas con cuenta lo ven en la Comunidad (versión ${meta.version || 1}). Puedes publicar los cambios guardados como versión nueva o despublicarlo.</p>`
+    : '<p>Así lo verán las personas con cuenta en la <b>Comunidad</b>. Nunca lo verán personas sin cuenta ni buscadores.</p>')
+    + `<div class="cr-previa-pub">${meta.mini ? `<img src="${esc(meta.mini)}" alt="">` : ''}<div><b>${esc(nombre())}</b><br><small>${ficha || 'Sin ficha: complétala al guardar para que lo encuentren.'}</small>${meta.descripcion ? `<p>${esc(meta.descripcion)}</p>` : ''}</div></div>`;
+  $('#crPublicarOk').textContent = pub ? 'Publicar versión nueva' : 'Publicar';
+  const f = $('#crPublicarForm') as unknown as HTMLFormElement;
+  f.querySelector('[value="despublicar"]')?.remove();
+  if (pub) f.querySelector('.cr-dialogo-pie')!.insertAdjacentHTML('afterbegin', '<button class="btn fantasma" value="despublicar">Despublicar</button>');
+  $('#crPublicarErr').textContent = ''; d.showModal();
+}
+$('#crPublicarForm').addEventListener('submit', async e => {
+  const v = (e as SubmitEvent).submitter?.getAttribute('value'); if (v === 'cancelar') return; e.preventDefault();
+  try {
+    const r = await api<{ visibilidad: string; version: number }>(`/api/biblioteca/assets/${encodeURIComponent(assetId as string)}/${v === 'despublicar' ? 'despublicar' : 'publicar'}`, { method: 'POST' });
+    meta.visibilidad = r.visibilidad; meta.version = r.version; botonPublicar(); ($('#crPublicar') as unknown as HTMLDialogElement).close();
+    aviso(v === 'despublicar' ? 'Despublicado. Quien ya lo tenía conserva su versión.' : 'Publicado (versión ' + r.version + ') para las personas con cuenta.');
+  } catch (ex) { $('#crPublicarErr').textContent = ex.message || 'No se pudo.'; }
+});
 $('#crGuardarForm').addEventListener('submit', e => {
   const v = (e as SubmitEvent).submitter?.getAttribute('value');
   if (v === 'cancelar') return;
@@ -692,6 +739,8 @@ async function arrancar(): Promise<void> {
       const copia = params.get('copia') === '1' || !a.mio;
       assetId = copia ? null : a.id; assetMio = !copia;
       meta = { descripcion: a.descripcion, categoria: a.categoria, visibilidad: copia ? 'privada' : a.visibilidad };
+      if (!copia) { try { const f = await api<Meta & { uso: string }>(`/api/biblioteca/assets/${encodeURIComponent(id)}`); meta = { ...meta, uso: f.uso, apoyo: f.apoyo, subcategoria: f.subcategoria, estilo: f.estilo, materiales: f.materiales, version: f.version, mini: f.mini }; } catch { /* sin ficha */ } }
+      botonPublicar();
       cargar(a.piezas, { nombre: copia ? a.nombre + ' (copia)' : a.nombre, reiniciar: true });
       if (!copia) guardadoEn = JSON.stringify(piezas) + nombre();
       estado();

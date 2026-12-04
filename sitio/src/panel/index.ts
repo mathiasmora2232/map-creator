@@ -8,7 +8,7 @@ import { abrirMenuProyecto, accion, alternarFavorito, cerrarMenu, menuAbierto } 
 import { abrirNuevo } from './dialogos/nuevo';
 import { abrirPublicar } from './dialogos/publicar';
 import {
-  aplicarTema, app, cargarProyectos, cargarYo, copiar, guardarPref, nav, pintarAvatarMenu, plantillas, ponerModoVista, ponerPlantillas,
+  aplicarTema, app, vistaActual, cargarProyectos, cargarYo, copiar, guardarPref, nav, pintarAvatarMenu, plantillas, ponerModoVista, ponerPlantillas,
   pref, principal, proyectos, recargarPlantillas, urlEditor, yo, type ModoVista
 } from './estado';
 import { importarChats } from './importar-chat';
@@ -21,9 +21,10 @@ import { vistaLista, vistaPapelera } from './vistas/mapas';
 import { vistaPlantillas } from './vistas/plantillas';
 import { refrescarLista, vistaAsistente } from './vistas/asistente';
 import { clicBiblioteca, vistaBiblioteca } from './vistas/biblioteca';
+import { clicAssets, vistaAssets } from './vistas/assets';
 import { clicConexiones } from './vistas/conexiones';
 
-const TITULOS: Record<string, string> = { inicio: 'Inicio', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
+const TITULOS: Record<string, string> = { inicio: 'Inicio', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
   let vista = (location.hash || '#inicio').slice(1).split('?')[0];
@@ -35,6 +36,7 @@ async function mostrar(): Promise<void> {
     if (vista === 'mapas' || vista === 'compartidos' || vista === 'favoritos') vistaLista(vista);
     else if (vista === 'plantillas') vistaPlantillas();
     else if (vista === 'biblioteca') await vistaBiblioteca();
+    else if (vista === 'assets') await vistaAssets();
     else if (vista === 'asistente') await vistaAsistente();
     else if (vista === 'papelera') await vistaPapelera();
     else if (vista === 'atajos') vistaAtajos();
@@ -76,7 +78,7 @@ document.addEventListener('click', e => {
     case 'paso-favorito': location.hash = '#mapas'; break;
     case 'pl-editar': { const pl = plantillas.find(x => x.id === id); if (pl) abrirPublicar(null, pl); break; }
     case 'pl-actualizar': aviso('Actualizando…'); api('/api/plantillas/' + id, { method: 'PATCH', json: { actualizar: true } }).then(recargarYMostrar('Plantilla actualizada con el mapa tal como está ahora.')).catch(fallo); break;
-    case 'pl-visibilidad': api('/api/plantillas/' + id, { method: 'PATCH', json: { visibilidad: b.dataset.v } }).then(recargarYMostrar(b.dataset.v === 'publica' ? 'Ahora la puede usar cualquiera.' : 'Ahora solo la ves tú.')).catch(fallo); break;
+    case 'pl-visibilidad': if (vistaActual() === 'biblioteca' && clicBiblioteca(a, id, b)) break; api('/api/plantillas/' + id, { method: 'PATCH', json: { visibilidad: b.dataset.v } }).then(recargarYMostrar(b.dataset.v === 'publica' ? 'Ahora la puede usar cualquiera.' : 'Ahora solo la ves tú.')).catch(fallo); break;
     case 'pl-borrar': if (confirm('¿Borrar esta plantilla? Los mapas ya creados con ella no cambian.')) api('/api/plantillas/' + id, { method: 'DELETE' }).then(recargarYMostrar('Plantilla borrada.')).catch(fallo); break;
     case 'plazo-miembro': plazoMiembro(b, id); break;
     case 'inv-op': operarEnlace(b, id); break;
@@ -94,7 +96,7 @@ document.addEventListener('click', e => {
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
     case 'copiar-registro': copiar(($('#registroUrl') as HTMLInputElement).value); break;
     case 'nuevo-registro': abrirRegistro(); break;
-    default: if (!clicConexiones(a, id)) clicBiblioteca(a, id, b);
+    default: if (!clicConexiones(a, id) && !clicAssets(a, id)) clicBiblioteca(a, id, b);
   }
 });
 
