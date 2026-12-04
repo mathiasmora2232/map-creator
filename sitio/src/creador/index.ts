@@ -49,7 +49,22 @@ const params = new URLSearchParams(location.search);
 
 /* ───────────── escena ───────────── */
 const vista = $('#crVista');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+/* Si el navegador no puede crear gráficos 3D (WebGL apagado, driver agotado…), lo dice en vez de quedarse en negro. */
+function sinGraficos(perdidos = false): void {
+  if (document.getElementById('sinGraficos')) return;
+  const d = document.createElement('div'); d.id = 'sinGraficos'; d.className = 'cr-sin-graficos'; d.setAttribute('role', 'alert');
+  d.innerHTML = `<div><h2>${perdidos ? 'Se perdieron los gráficos 3D' : 'Tu navegador no pudo activar los gráficos 3D'}</h2>
+    <p>${perdidos ? 'El navegador apagó los gráficos 3D (WebGL). Recarga la página; lo que guardaste no se pierde.'
+      : 'El creador necesita WebGL. Reinicia el navegador o revisa que la aceleración por hardware esté activada en sus ajustes.'}</p>
+    <button class="btn prim" type="button">Recargar</button></div>`;
+  d.querySelector('button')?.addEventListener('click', () => location.reload());
+  document.body.appendChild(d);
+}
+let rendererCreado: THREE.WebGLRenderer;
+try { rendererCreado = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); }
+catch (e) { sinGraficos(); throw e; }
+const renderer = rendererCreado;
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); sinGraficos(true); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -330,24 +345,33 @@ function panelIzquierdo(): void {
   miniPlantillas();
 }
 
-// miniaturas de las plantillas: se pintan una vez con un renderizador aparte
+// miniaturas de las plantillas: se pintan una vez con el mismo renderizador de la vista, en una textura aparte (otro renderizador
+// gastaría otro contexto WebGL y el navegador solo da unos pocos)
 function miniPlantillas(): void {
-  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  r.setSize(160, 120); r.toneMapping = THREE.ACESFilmicToneMapping;
+  const W = 160, H = 120, destino = new THREE.WebGLRenderTarget(W, H), px = new Uint8Array(W * H * 4);
+  const lienzo = document.createElement('canvas'); lienzo.width = W; lienzo.height = H;
+  const g2 = lienzo.getContext('2d'); if (!g2) return;
+  const img = g2.createImageData(W, H);
   const e = new THREE.Scene(); e.environment = escena.environment;
   e.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.8));
   const l = new THREE.DirectionalLight(0xffffff, 1.6); l.position.set(5, 8, 6); e.add(l);
-  const c = new THREE.PerspectiveCamera(35, 4 / 3, 0.05, 500);
+  const c = new THREE.PerspectiveCamera(35, W / H, 0.05, 500);
+  const fondo = new THREE.Color(), alfa = renderer.getClearAlpha(); renderer.getClearColor(fondo);
+  renderer.setClearColor(0x000000, 0);
   for (const p of PLANTILLAS) {
     const g = new THREE.Group(); p.piezas.forEach(q => g.add(malla(q))); e.add(g);
     const b = new THREE.Box3().setFromObject(g), s = b.getBoundingSphere(new THREE.Sphere());
     c.position.copy(s.center).add(new THREE.Vector3(1, 0.7, 1.25).normalize().multiplyScalar(s.radius * 3)); c.lookAt(s.center);
-    r.render(e, c);
+    renderer.setRenderTarget(destino); renderer.render(e, c);
+    renderer.readRenderTargetPixels(destino, 0, 0, W, H, px);
+    for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // la textura viene de abajo arriba
+    g2.putImageData(img, 0, 0);
     const el = document.querySelector<HTMLElement>(`[data-mini="${p.id}"]`);
-    if (el) el.innerHTML = `<img src="${r.domElement.toDataURL()}" alt="">`;
+    if (el) el.innerHTML = `<img src="${lienzo.toDataURL()}" alt="">`;
     e.remove(g);
   }
-  r.dispose();
+  renderer.setRenderTarget(null); renderer.setClearColor(fondo, alfa);
+  destino.dispose();
 }
 
 function lista(): void {

@@ -176,3 +176,4 @@ body.creador{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direct
 .cr-texturas span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cr-caras{flex-wrap:wrap}
 .cr-caras button.con{font-weight:600}
+.cr-sin-graficos{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:color-mix(in srgb,var(--bg,#111) 92%,transparent);text-align:center}.cr-sin-graficos>div{max-width:460px}.cr-sin-graficos h2{margin:0 0 8px;font-size:19px}
