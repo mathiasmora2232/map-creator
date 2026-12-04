@@ -113,6 +113,19 @@ comprobar(s2 not in listar(ana) and listar(ana, "?archivadas=true") == [s2], "ar
 ana.j("PATCH", SES + "/" + s2, {"archivada": False})
 comprobar(s2 in listar(ana) and not listar(ana, "?archivadas=true"), "recuperar una archivada")
 
+# ── conversación vieja tras un despliegue (firmas de thinking atadas a otra conversación) ──
+s3 = nueva(ana, titulo="Firmas")
+st, r = turno(ana, s3, 0, "hola")
+comprobar(st == 200 and r["content"][0]["type"] == "thinking", "la respuesta trae su bloque thinking firmado")
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:18080/_cambiar_firmas", data=b"{}", method="POST"))   # como si cambiaran las herramientas
+st, r = turno(ana, s3, 2, "sigo aquí")
+comprobar(st == 200 and "Eco" in visible(r), "la conversación vieja sigue respondiendo aunque su thinking ya no valga (antes: 400 bound to a different conversation)")
+f = falso()
+comprobar("thinking-binding-controls-2026-08-01" in f["betas"] and f["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+          "la petición pide drop_block con su cabecera")
+v = ana.j("GET", SES + "/" + s3)[1]
+comprobar(v["n_mensajes"] == 4 and v["mensajes"][1]["content"][0]["type"] == "thinking", "no se borra nada de lo guardado")
+
 # ── fallos y dos pestañas ──
 st, r = turno(ana, s2, 0, "falla por favor")
 comprobar(st == 400 and ana.j("GET", SES + "/" + s2)[1]["n_mensajes"] == 0, "si Claude falla, no queda un mensaje a medias")

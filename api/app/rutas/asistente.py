@@ -404,7 +404,11 @@ async def _llamar_claude(sistema: str, herramientas: list, mensajes: list) -> di
             messages=mensajes,
             output_config={"effort": config.ASISTENTE_ESFUERZO},
             cache_control={"type": "ephemeral"},
-            betas=["server-side-fallback-2026-07-01"],
+            # Cada bloque thinking va atado a lo que había antes de él (system, tools y mensajes). Si un despliegue cambia las
+            # herramientas, los bloques de conversaciones viejas dejan de valer: con drop_block la API quita solo esos bloques
+            # (se pierde ese razonamiento viejo, no la conversación) en vez de rechazar la petición con un 400.
+            thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+            betas=["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"],
             fallbacks="default",
         )
     except anthropic.AuthenticationError:
@@ -420,6 +424,9 @@ async def _llamar_claude(sistema: str, herramientas: list, mensajes: list) -> di
     except anthropic.APIConnectionError:
         raise HTTPException(502, {"error": "No se pudo conectar con la API de Claude.", "code": "unavailable"})
     d = r.model_dump(mode="json", exclude_none=True)
+    tirados = [t.get("path") for t in d.get("input_transformations") or [] if isinstance(t, dict) and t.get("type") == "thinking_dropped"]
+    if tirados:
+        log.info("asistente: la API quitó %d bloque(s) thinking de una conversación vieja (%s)", len(tirados), ", ".join(map(str, tirados[:5])))
     return {"content": d.get("content", []), "stop_reason": d.get("stop_reason"), "stop_details": d.get("stop_details"),
             "model": d.get("model"), "usage": d.get("usage")}
 

@@ -4,12 +4,45 @@
 
 Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
 el editor); «modelo …» → definir_modelo (la ejecuta el creador); «falla» → error 400; «lento» → tarda 3 s; lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
+
+Firmas de los bloques thinking, como la API real: cada firma queda atada a lo que había antes del bloque (system, tools y mensajes).
+Si al reenviar ya no coincide, responde el mismo 400 que la API («bound to a different conversation»), salvo que la petición lleve la
+cabecera thinking-binding-controls-2026-08-01 y thinking.block_binding.prefix_mismatch_behavior = "drop_block": entonces quita el bloque y
+lo apunta en input_transformations. POST /_cambiar_firmas cambia la clave: imita un despliegue que cambió las herramientas.
 """
+import hashlib
 import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ultima = {}
+clave = ["k0"]
+CABECERA = "thinking-binding-controls-2026-08-01"
+
+
+def firma(c, n):
+    previo = json.dumps([c.get("system"), c.get("tools"), c["messages"][:n]], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256((clave[0] + previo).encode()).hexdigest()[:32]
+
+
+def revisar_firmas(c, betas):
+    """Devuelve (mensaje de error | None, transformaciones). Quita en su sitio los bloques que no valen si se pidió drop_block."""
+    tirar = ((c.get("thinking") or {}).get("block_binding") or {}).get("prefix_mismatch_behavior") == "drop_block" and CABECERA in betas
+    cambios = []
+    for i, m in enumerate(c["messages"]):
+        if m["role"] != "assistant" or not isinstance(m["content"], list):
+            continue
+        quedan = []
+        for j, b in enumerate(m["content"]):
+            if b.get("type") == "thinking" and b.get("signature") != firma(c, i):
+                if not tirar:
+                    return ("messages.%d.content.%d: Invalid `signature` in `thinking` block. The block is bound to a different conversation. "
+                            "Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"." % (i, j)), []
+                cambios.append({"type": "thinking_dropped", "path": "messages.%d.content.%d" % (i, j), "reason": "prefix_binding_mismatch"})
+                continue
+            quedan.append(b)
+        m["content"] = quedan
+    return None, cambios
 
 
 def texto(t):
@@ -67,13 +100,26 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         c = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/_cambiar_firmas":
+            clave[0] = "k%d" % (int(clave[0][1:]) + 1)
+            return self._json(200, {"clave": clave[0]})
+        betas = self.headers.get("anthropic-beta", "")
         ultima.clear()
-        ultima.update(system=c.get("system"), messages=c["messages"])
+        ultima.update(system=c.get("system"), messages=json.loads(json.dumps(c["messages"])), thinking=c.get("thinking"), betas=betas)
+        error, cambios = revisar_firmas(c, betas)
+        if error:
+            return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": error}})
         r = responder(c)
         if r is None:
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "petición rechazada"}})
-        self._json(200, {"id": "msg_falso", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": r[0],
-                         "stop_reason": r[1], "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}})
+        for b in r[0]:
+            if b.get("type") == "thinking":
+                b["signature"] = firma(c, len(c["messages"]))
+        cuerpo = {"id": "msg_falso", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": r[0],
+                  "stop_reason": r[1], "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+        if CABECERA in betas:
+            cuerpo["input_transformations"] = cambios
+        self._json(200, cuerpo)
 
     def log_message(self, *a):
         pass
