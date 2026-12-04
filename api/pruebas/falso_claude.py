@@ -9,6 +9,7 @@ Firmas de los bloques thinking, como la API real: cada firma queda atada a lo qu
 Si al reenviar ya no coincide, responde el mismo 400 que la API («bound to a different conversation»), salvo que la petición lleve la
 cabecera thinking-binding-controls-2026-08-01 y thinking.block_binding.prefix_mismatch_behavior = "drop_block": entonces quita el bloque y
 lo apunta en input_transformations. POST /_cambiar_firmas cambia la clave: imita un despliegue que cambió las herramientas.
+POST /_rechazar_thinking: la próxima petición con bloques thinking da 400 igual (imita un cambio de modelo que no los acepta).
 """
 import hashlib
 import json
@@ -17,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ultima = {}
 clave = ["k0"]
+rechazar = [False]   # POST /_rechazar_thinking: la próxima petición con thinking da 400 aunque pida drop_block (p. ej. otro modelo)
 CABECERA = "thinking-binding-controls-2026-08-01"
 
 
@@ -29,6 +31,9 @@ def revisar_firmas(c, betas):
     """Devuelve (mensaje de error | None, transformaciones). Quita en su sitio los bloques que no valen si se pidió drop_block."""
     tirar = ((c.get("thinking") or {}).get("block_binding") or {}).get("prefix_mismatch_behavior") == "drop_block" and CABECERA in betas
     cambios = []
+    if rechazar[0] and any(b.get("type") == "thinking" for m in c["messages"] if isinstance(m["content"], list) for b in m["content"]):
+        rechazar[0] = False
+        return "messages.1.content.0: Invalid `signature` in `thinking` block. The block was produced by a model that cannot be read here.", []
     for i, m in enumerate(c["messages"]):
         if m["role"] != "assistant" or not isinstance(m["content"], list):
             continue
@@ -100,6 +105,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         c = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/_rechazar_thinking":
+            rechazar[0] = True
+            return self._json(200, {"ok": True})
         if self.path == "/_cambiar_firmas":
             clave[0] = "k%d" % (int(clave[0][1:]) + 1)
             return self._json(200, {"clave": clave[0]})
