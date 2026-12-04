@@ -74,7 +74,14 @@ jobs:
             $COMPOSE up -d --remove-orphans
 
             for i in $(seq 1 40); do
-              if curl --fail --silent --output /dev/null http://127.0.0.1:8000/; then echo "map-creator responde"; docker image prune -f >/dev/null; exit 0; fi
+              if curl --fail --silent --output /dev/null http://127.0.0.1:8000/; then
+                echo "map-creator responde"
+                # Comprobación sin datos personales: últimas migraciones, cuántos mapas y assets hay y si sus archivos siguen ahí
+                $COMPOSE exec -T db psql -U mapcreator -d mapcreator -tAc "SELECT 'migracion ' || nombre FROM migraciones ORDER BY nombre DESC LIMIT 5" || true
+                $COMPOSE exec -T db psql -U mapcreator -d mapcreator -tAc "SELECT 'proyectos ' || (SELECT count(*) FROM proyectos) || ' · documentos ' || (SELECT count(*) FROM documentos) || ' · assets ' || (SELECT count(*) FROM biblioteca_assets) || ' · publicados con version ' || (SELECT count(*) FROM biblioteca_assets WHERE visibilidad = 'publica' AND version > 0) || ' · mapas publicados ' || (SELECT count(*) FROM plantillas WHERE visibilidad = 'publica')" || true
+                $COMPOSE exec -T app python scripts/comprobar_despliegue.py || true
+                docker image prune -f >/dev/null; exit 0
+              fi
               sleep 3
             done
             $COMPOSE logs --tail=100
