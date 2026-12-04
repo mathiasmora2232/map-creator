@@ -170,7 +170,40 @@ const params = {
 
 /* ====================== escena ====================== */
 const vistaEl = $('#vista');
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+/* Si el navegador no puede crear gráficos 3D (WebGL apagado, driver agotado…), lo dice en vez de quedarse en negro o cargando. */
+function sinGraficos(perdidos?: boolean): void {
+  if (document.getElementById('sinGraficos')) return;
+  const d = document.createElement('div'); d.id = 'sinGraficos'; d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,12,16,.92);color:#eee;font:15px/1.5 system-ui,sans-serif;text-align:center';
+  d.innerHTML = '<div style="max-width:460px"><h2 style="margin:0 0 8px;font-size:19px">' + (perdidos ? 'Se perdieron los gráficos 3D' : 'Tu navegador no pudo activar los gráficos 3D')
+    + '</h2><p style="margin:0 0 14px">' + (perdidos ? 'El navegador apagó los gráficos 3D (WebGL). Recarga la página; tus cambios guardados no se pierden.'
+      : 'El editor necesita WebGL. Reinicia el navegador o revisa que la aceleración por hardware esté activada en sus ajustes.')
+    + '</p><button type="button" onclick="location.reload()" style="padding:8px 16px;border-radius:8px;border:0;background:#e8721c;color:#fff;font:inherit;cursor:pointer">Recargar</button></div>';
+  (document.body || document.documentElement).appendChild(d);
+}
+window.OOSinGraficos = sinGraficos;
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); }
+catch (e) { sinGraficos(); throw e; }
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); sinGraficos(true); });
+/* Un solo renderizador para todas las miniaturas y vistas previas (catálogo, modelos, materiales, importar): cada uno aparte gasta un
+   contexto WebGL y el navegador solo da unos pocos. modo: «plano» (colores tal cual), «realista» (sRGB + ACES si el color realista está
+   activo) o «material» (siempre sRGB, ACES si realista). Devuelve null si no hay WebGL: quien lo usa se queda sin miniatura. */
+let rendCompartido = null, sinMini = false;
+window.OOMini = {
+  preparar(w: number, h: number, modo = 'plano') {
+    if (sinMini) return null;
+    try { if (!rendCompartido) { rendCompartido = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rendCompartido.setPixelRatio(1); } }
+    catch (e) { sinMini = true; console.warn('miniaturas sin WebGL', e); return null; }
+    const r = rendCompartido, real = !!(window.OOColor && OOColor.realista);
+    r.setSize(w, h, false);
+    r.outputEncoding = modo === 'material' || (modo === 'realista' && real) ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    r.toneMapping = modo !== 'plano' && real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    r.toneMappingExposure = 1.45;
+    r.setClearColor(0x000000, 0);
+    return r;
+  }
+};
 renderer.localClippingEnabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 /* (color realista, nucleo/color.ts) imagen en sRGB con mapeo de tonos ACES; la exposición compensa que ACES oscurece algo */
@@ -2491,7 +2524,7 @@ const miniaturas = {}; let rendMini = null;
 function miniatura(it?) {
   if (miniaturas[it.id]) return miniaturas[it.id];
   try {
-    if (!rendMini) { rendMini = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rendMini.setSize(128, 128, false); rendMini.setPixelRatio(1); if (window.OOColor && OOColor.realista) { rendMini.outputEncoding = THREE.sRGBEncoding; rendMini.toneMapping = THREE.ACESFilmicToneMapping; rendMini.toneMappingExposure = 1.45; } }
+    rendMini = OOMini.preparar(128, 128, 'realista'); if (!rendMini) return '';
     const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0x777777, 0.9)); const dl = new THREE.DirectionalLight(0xffffff, 0.6); dl.position.set(-3, 5, 4); sc.add(dl);
     const datos = Object.assign({ x: 0, y: 0, z: 0, giroY: 0 }, clon(it.datos)); if (it.tipo === 'copia') datos.y = datos.d0[1] / 2;
     const parts = partesMundo({ tipo: it.tipo, datos, fotos: [] }); const box = new THREE.Box3();

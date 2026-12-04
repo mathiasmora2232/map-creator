@@ -79,7 +79,7 @@
     let rend = null;
     function miniatura(obj?) {
       try {
-        if (!rend) { rend = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rend.setSize(128, 128, false); }
+        rend = OOMini.preparar(128, 128); if (!rend) return '';
         const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x777777, 0.9)); const dl = new T.DirectionalLight(0xffffff, 0.7); dl.position.set(-3, 5, 4); sc.add(dl);
         const g = obj.clone(true); sc.add(g); g.updateMatrixWorld(true);
         const box = new T.Box3().setFromObject(g), c = box.getCenter(new T.Vector3()), r = Math.max(0.05, box.getSize(new T.Vector3()).length() / 2);

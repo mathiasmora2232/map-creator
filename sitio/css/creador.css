@@ -145,6 +145,8 @@ body.creador{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direct
 /* burbuja y ventana flotante del asistente */
 .vb-burbuja{position:fixed;right:316px;bottom:20px;z-index:40;width:52px;height:52px;border-radius:50%;border:0;background:var(--acc);color:var(--acc-fg);font-size:22px;cursor:pointer;box-shadow:var(--sombra-g)}
 .vb-burbuja:hover{filter:brightness(1.08)}
+.vb-burbuja.trabajando{animation:vbLatir 1.6s ease-in-out infinite}@keyframes vbLatir{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--acc) 30%,transparent)}}
+.vb-ventana .m-err button{margin-left:6px;background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:1px 8px;cursor:pointer;font:inherit}
 .vb-ventana{position:fixed;right:316px;bottom:84px;z-index:41;width:370px;height:min(540px,calc(100vh - 150px));min-width:280px;min-height:280px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sombra-g);overflow:hidden;resize:both}
 .vb-ventana[hidden]{display:none}
 .vb-cab{display:flex;align-items:center;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line);cursor:move;user-select:none}
@@ -174,3 +176,4 @@ body.creador{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direct
 .cr-texturas span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cr-caras{flex-wrap:wrap}
 .cr-caras button.con{font-weight:600}
+.cr-sin-graficos{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:color-mix(in srgb,var(--bg,#111) 92%,transparent);text-align:center}.cr-sin-graficos>div{max-width:460px}.cr-sin-graficos h2{margin:0 0 8px;font-size:19px}

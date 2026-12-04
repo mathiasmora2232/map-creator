@@ -1,7 +1,9 @@
 /* Asistente del editor (bot con Claude). Solo en modo nube (?p=<proyecto>) y si el servidor tiene ANTHROPIC_API_KEY (/api/config).
-   El bucle va aquí: se manda el mensaje nuevo a /api/proyectos/<p>/asistente (api/app/rutas/asistente.py), y si Claude pide
-   herramientas se ejecutan en este editor y se vuelve a llamar con los resultados. Las conversaciones se guardan en
-   la base (/api/asistente/sesiones), con su proyecto y mapa; ?chat=<id> abre una.
+   El trabajo corre en el SERVIDOR (api/app/rutas/encargos.py): enviar crea un encargo y esta página solo mira su avance por eventos
+   (/api/asistente/sesiones/<id>/vivo, se reconectan solos) y lo retoma al volver. Las herramientas de este editor las ejecuta una sola
+   pestaña del mapa: cuando el encargo queda «esperando», la que llega primero las toma, las ejecuta y entrega los resultados. Si no hay
+   ninguna abierta, el encargo espera hasta que se abra el mapa. Las conversaciones se guardan en la base (/api/asistente/sesiones),
+   con su proyecto y mapa; ?chat=<id> abre una.
    Herramientas: estado_mapa, buscar_catalogo, generar_terreno, colocar_objetos, pintar_vegetacion, borrar_objetos, guardar_version,
    crear_modelo (piezas → biblioteca y proyecto, por /api/biblioteca/modelos), deshacer. API: OOAsistente.abrir(), enviar(texto), herramientas (para las pruebas). */
 (function () {
@@ -10,10 +12,14 @@
   const A = E.api, esc = A.esc;
   const PROYECTO = new URLSearchParams(location.search).get('p');
   if (!PROYECTO) return;
-  const CLAVE = 'mc-asistente-' + PROYECTO, MAX_VUELTAS = 20;
-  const RUTA = '/api/asistente/sesiones';
+  const CLAVE = 'mc-asistente-' + PROYECTO;
+  const RUTA = '/api/asistente/sesiones', ENC = '/api/asistente/encargos/';
+  const PESTANA = Math.random().toString(36).slice(2) + Date.now().toString(36);   /* para tomar las herramientas que esperan al editor */
   let historial: any[] = [], revisiones: Record<string, string> = {}, sesion: any = null, cargada = false, importado: Promise<void> | null = null;
-  let ocupado = false;
+  let ocupado = false, enviando = false, encargo: any = null, fuente: EventSource | null = null, ejecutando = false, revisando = false, enCurso = '';
+  const activo = (e: any): boolean => !!e && ['en_cola', 'trabajando', 'esperando'].includes(e.estado);
+  /* la respuesta de un POST puede llegar después del evento que ya trae un estado más nuevo: gana el más reciente */
+  const masNuevo = (viejo: any, nuevo: any): any => (viejo && nuevo && viejo.id === nuevo.id && viejo.actualizado > nuevo.actualizado ? viejo : nuevo);
 
   /* ───────── herramientas ───────── */
   const sinTilde = (s: any): string => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -45,13 +51,15 @@
     try { const r = await espacio('revisar', ids ? { ids: sinN(ids) } : {}); return r.pendiente.length ? { pendiente: r.pendiente.map(conN), mas: r.mas_pendientes || undefined } : { todo_bien: true }; }
     catch (e: any) { return { aviso: 'No se pudo revisar: ' + e.message }; }
   }
-  /** Al terminar un encargo: arregla lo seguro de lo que colocó el asistente (un paso de deshacer) y dice qué queda. */
-  async function revisionFinal(): Promise<void> {
-    if (!creados.length || !sesion) return;
-    const r = await espacio('revisar', { ids: sinN(creados), propios: true }, { sesion: sesion.id, n: historial.length });
+  /** Al terminar un encargo: arregla lo seguro de lo que colocó el asistente (un paso de deshacer) y dice qué queda. La hace una sola
+      pestaña (la que pide /revisar primero); ids y n vienen del servidor. */
+  async function revisionFinal(ids: string[], n: number): Promise<void> {
+    if (!ids.length || !sesion) return;
+    creados = ids;
+    const r = await espacio('revisar', { ids: sinN(ids), propios: true }, { sesion: sesion.id, n });
     const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); return o && cambioDe(o, { y: c.y }); }).filter(Boolean);
     if (lista.length) A.guardar(lista, { etiqueta: 'Revisor: apoyar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
-    revisiones[String(historial.length)] = r.resumen; añadir('m-her ' + (r.pendiente.length ? 'av' : 'ok'), esc(r.resumen));
+    revisiones[String(n)] = r.resumen; pintar();
   }
 
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
@@ -230,7 +238,11 @@
   #asis form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
   #asis textarea{flex:1;resize:none;min-height:40px;max-height:140px;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13.5px}
   #asis form button{background:var(--acc);color:var(--acc-fg,#fff);border:0;border-radius:8px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}
-  #asis form button:disabled{opacity:.5;cursor:default}`;
+  #asis form button:disabled{opacity:.5;cursor:default}
+  #asis form button.detener{background:var(--err,#c0392b)}
+  #asis .asis-estado button{margin-left:6px;background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:1px 8px;cursor:pointer;font:inherit}
+  #asisBurbuja.trabajando{animation:asisLatir 1.6s ease-in-out infinite}
+  @keyframes asisLatir{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--acc) 30%,transparent)}}`;
   document.head.appendChild(css);
   const caja = document.createElement('section'); caja.id = 'asis'; caja.hidden = true; caja.setAttribute('aria-label', 'Asistente');
   caja.innerHTML = `<div class="asis-cab"><span>✦ Asistente</span><button type="button" data-asis="lista" title="Tus conversaciones de este proyecto">Conversaciones</button><button type="button" data-asis="nueva" title="Empezar una conversación nueva">Nueva</button><button type="button" data-asis="cerrar" aria-label="Cerrar">✕</button></div>
@@ -257,6 +269,8 @@
       return;
     }
     const rev = (i: number): void => { const t = revisiones[String(i)]; if (t) añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); };
+    const res = new Map<string, any>();
+    for (const m of historial) if (m.role === 'user' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') res.set(b.tool_use_id, b);
     for (const [i, m] of historial.entries()) {
       rev(i);
       if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
@@ -264,23 +278,116 @@
         if (b.type === 'text' && b.text && m.role === 'user' && b.text.startsWith('<contexto>')) continue;
         if (b.type === 'text' && b.text && m.role === 'assistant') añadir('m-ia', formato(b.text));
         else if (b.type === 'text' && b.text && m.role === 'user') añadir('m-yo', esc(b.text));
-        else if (b.type === 'tool_use') añadir('m-her ok', esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
+        else if (b.type === 'tool_use') {
+          const r = res.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
+          if (r && r.is_error) el.title = String(r.content || '');
+        }
       }
     }
     rev(historial.length);
   }
+  /** Qué hace ahora el encargo, en palabras. */
+  function actividad(e: any): string {
+    const [que, mas] = String(e.actividad || '').split(/:(.*)/s);
+    if (e.estado === 'en_cola') return 'En cola…';
+    if (que === 'reintentando') return 'La API de Claude no responde; reintento ' + mas + ' de 3…';
+    if (que === 'revisando') return 'Revisando lo que hizo…';
+    if (e.estado === 'esperando') {
+      if (ejecutando) return (enCurso || 'Trabajando en este editor') + '…';
+      if (e.tomado) return 'Otra pestaña de este mapa está ejecutando: ' + (mas || '').split(',').join(', ') + '…';
+      if (sesion && sesion.mapa && sesion.mapa !== A.mapa) return 'Esperando a que abras el mapa «' + sesion.mapa + '» para seguir.';
+      return 'Esperando al editor…';
+    }
+    return 'Pensando…';
+  }
+  function pintarEstado(): void {
+    const e = encargo; if (!e) return;
+    if (activo(e)) { añadir('m-her va asis-estado', esc(actividad(e)) + (e.pasos ? ` <small>· paso ${e.pasos}</small>` : '')); return; }
+    if (e.estado === 'error') añadir('m-err asis-estado', esc(e.error || 'Falló el asistente.') + ' <button type="button" data-asis="reintentar">Reintentar</button>');
+    else if (e.error && e.actualizado && Date.now() - Date.parse(e.actualizado) < 36e5) añadir('m-err asis-estado', esc(e.error));
+    else if (e.estado === 'detenido' && e.motivo === 'detenido' && historial.length && Date.now() - Date.parse(e.actualizado) < 36e5) añadir('m-her av asis-estado', 'Detenido.');
+  }
+  function pintar(): void { const abajoYa = msjs.scrollHeight - msjs.scrollTop - msjs.clientHeight < 40; pintarTodo(); pintarEstado(); if (abajoYa) abajo(); estadoForm(); }
+  function estadoForm(): void {
+    const trabajando = activo(encargo);
+    bEnviar.disabled = enviando || (ocupado && !trabajando);
+    bEnviar.textContent = trabajando ? 'Detener' : 'Enviar';
+    bEnviar.classList.toggle('detener', trabajando);
+    document.getElementById('asisBurbuja')?.classList.toggle('trabajando', trabajando);
+  }
 
   async function pedir(ruta: string, metodo = 'GET', json?: any): Promise<any> {
     const r = await fetch(ruta, { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: json ? { 'Content-Type': 'application/json' } : {}, body: json ? JSON.stringify(json) : undefined });
-    const j = await r.json().catch(() => ({ error: 'Se cortó la conexión. Lo que terminó está guardado.' }));   /* llegan espacios mientras Claude piensa */
-    if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
+    const j = await r.json().catch(() => ({ error: 'Se cortó la conexión. Lo que terminó está guardado.' }));
+    if (!r.ok || j.error) throw Object.assign(new Error(j.error || ('Error ' + r.status)), { code: j.code, datos: j });
     return j;
   }
-  const llamar = (mensaje: any): Promise<any> => pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', 'POST', { sesion: sesion.id, desde: historial.length, mensaje });
   async function abrirSesion(id: string): Promise<void> {
     const s = await pedir(RUTA + '/' + encodeURIComponent(id));
     if (s.origen !== 'editor' || !s.proyecto || s.proyecto.id !== PROYECTO) throw new Error('Esa conversación no es de este proyecto.');
-    sesion = s; historial = s.mensajes || []; revisiones = s.revisiones || {};
+    sesion = s; historial = s.mensajes || []; revisiones = s.revisiones || {}; encargo = s.encargo || null;
+  }
+
+  /* ───────── el encargo en el servidor: eventos, herramientas de este editor y revisión final ───────── */
+  function cerrarFuente(): void { if (fuente) { fuente.close(); fuente = null; } }
+  /** Mira la conversación abierta: mensajes nuevos, estado del encargo y lo que dijo el revisor. EventSource se reconecta solo
+      y manda Last-Event-ID, así el servidor sigue justo donde se quedó. */
+  function mirar(): void {
+    cerrarFuente();
+    if (!sesion) return;
+    const sid = sesion.id, f = new EventSource(RUTA + '/' + encodeURIComponent(sid) + '/vivo?desde=' + historial.length);
+    fuente = f;
+    const mia = (): boolean => fuente === f && !!sesion && sesion.id === sid;
+    f.addEventListener('mensaje', (ev: MessageEvent) => {
+      if (!mia()) return;
+      const d = JSON.parse(ev.data);
+      if (d.n === historial.length) { historial.push({ role: d.role, content: d.content }); pintar(); }
+      else if (d.n > historial.length) abrirSesion(sid).then(() => { pintar(); mirar(); }).catch(() => { /* lo intenta el próximo evento */ });
+    });
+    f.addEventListener('encargo', (ev: MessageEvent) => { if (mia()) { encargo = JSON.parse(ev.data); alCambiar(); } });
+    f.addEventListener('revisiones', (ev: MessageEvent) => { if (mia()) { revisiones = JSON.parse(ev.data) || {}; pintar(); } });
+  }
+  function alCambiar(): void {
+    pintar();
+    const e = encargo; if (!e) return;
+    if (e.estado === 'esperando' && !e.tomado) ejecutarPendientes();
+    else if (e.revisar && !activo(e)) revisarFinal();
+    if (!activo(e) && caja.hidden && !e.revisar) cerrarFuente();
+  }
+  /** Las herramientas que esperan al editor: esta pestaña las toma (solo una puede), las ejecuta y entrega los resultados. */
+  async function ejecutarPendientes(): Promise<void> {
+    const e = encargo;
+    if (ejecutando || !e || !sesion || (sesion.mapa && sesion.mapa !== A.mapa)) return;
+    ejecutando = true; let renovar = 0;
+    try {
+      const t = await pedir(ENC + e.id + '/tomar', 'POST', { pestana: PESTANA });
+      if (!t.tomado) return;
+      pintar();
+      renovar = window.setInterval(() => { pedir(ENC + e.id + '/tomar', 'POST', { pestana: PESTANA }).catch(() => { /* el plazo lo cubre */ }); }, Math.max(1000, t.plazo * 1000 / 3));
+      const resultados = [];
+      for (const b of t.herramientas) resultados.push(await ejecutar(b));
+      await pedir(ENC + e.id + '/resultados', 'POST', { pestana: PESTANA, resultados });
+    } catch (ex: any) { añadir('m-err', esc(ex.message || String(ex))); }
+    finally { clearInterval(renovar); ejecutando = false; enCurso = ''; pintar(); }
+  }
+  async function revisarFinal(): Promise<void> {
+    const e = encargo;
+    if (revisando || !e) return;
+    revisando = true;
+    try { const r = await pedir(ENC + e.id + '/revisar', 'POST', {}); if (r.ids && r.ids.length) await revisionFinal(r.ids, r.n); }
+    catch { /* la respuesta ya está: sin revisión no se pierde nada */ }
+    finally { revisando = false; if (!activo(encargo) && caja.hidden) cerrarFuente(); }
+  }
+  /** Al abrir el editor: si un encargo de este mapa sigue trabajando o espera al editor, lo retoma (aunque el chat esté cerrado). */
+  async function retomar(): Promise<void> {
+    try {
+      const r = await pedir('/api/asistente/encargos?proyecto=' + encodeURIComponent(PROYECTO as string));
+      const e = (r.encargos || []).find((x: any) => x.origen === 'editor' && (!x.mapa || x.mapa === A.mapa));
+      if (!e || sesion || ocupado) return;
+      cargada = true;
+      await (importado || (importado = importar()));
+      await abrirSesion(e.sesion); mirar(); if (!caja.hidden) pintar();
+    } catch { /* sin encargos que retomar */ }
   }
   /* Lo que quedó en el navegador (antes vivía ahí) sube una vez; se borra solo si el servidor confirma que guardó lo mismo. */
   async function importar(): Promise<void> {
@@ -307,9 +414,9 @@
         const u = (await consulta()).sesiones.find((s: any) => s.origen === 'editor' && (!s.mapa || s.mapa === A.mapa));
         if (u) await abrirSesion(u.id);
       }
-      pintarTodo();
-    } catch (e: any) { pintarTodo(); añadir('m-err', esc(e.message || String(e))); }
-    finally { ocupado = false; bEnviar.disabled = false; }
+      ocupado = false; pintar(); mirar();
+    } catch (e: any) { ocupado = false; pintar(); añadir('m-err', esc(e.message || String(e))); }
+    finally { ocupado = false; estadoForm(); }
   }
   async function pintarLista(): Promise<void> {
     msjs.innerHTML = '<div class="asis-lista"><input type="search" placeholder="Buscar…" aria-label="Buscar conversaciones"><div></div></div>';
@@ -327,70 +434,71 @@
     await cargar();
   }
   async function ejecutar(b: any): Promise<any> {
-    const f = herramientas[b.name], et = añadir('m-her va', esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
+    const f = herramientas[b.name];
+    enCurso = (ETIQUETAS[b.name] || (() => b.name))(b.input || {}); pintar();
     try {
       if (!f) throw new Error('Herramienta desconocida: ' + b.name);
-      const res = await f(b.input || {}); et.className = 'm-her ok';
+      const res = await f(b.input || {});
       return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(res ?? { ok: true }) };
     } catch (e: any) {
-      et.className = 'm-her err'; et.title = e.message || String(e);
       return { type: 'tool_result', tool_use_id: b.id, content: 'Error: ' + (e.message || String(e)), is_error: true };
     }
   }
 
-  /** Manda un mensaje y sigue el bucle hasta que Claude termina. */
-  async function enviar(texto: string): Promise<void> {
-    texto = String(texto || '').trim(); if (!texto || ocupado) return;
-    ocupado = true; bEnviar.disabled = true; creados = [];
-    if (historial.length) pintarTodo(); else msjs.innerHTML = '';
-    añadir('m-yo', esc(texto));
-    let pensando: HTMLElement | null = añadir('m-her va', 'Pensando'), enviado = false, mensaje: any = texto;
+  /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
+  async function enviar(texto?: string): Promise<void> {
+    const t = String(texto || '').trim();
+    if (enviando || ocupado || activo(encargo) || (texto !== undefined && !t)) return;
+    enviando = true; estadoForm();
+    if (t) { creados = []; if (historial.length) pintarTodo(); else msjs.innerHTML = ''; añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
     try {
       if (!sesion) sesion = await pedir(RUTA, 'POST', { origen: 'editor', proyecto: PROYECTO, mapa: A.mapa || undefined });
-      for (let v = 0; v < MAX_VUELTAS; v++) {
-        const r = await llamar(mensaje);
-        enviado = true; pensando?.remove(); pensando = null;
-        if (mensaje) historial.push({ role: 'user', content: mensaje });
-        if ((r.content || []).length) historial.push({ role: 'assistant', content: r.content });
-        mensaje = undefined;
-        if (historial.length !== r.n) await abrirSesion(sesion.id);
-        for (const b of r.content || []) if (b.type === 'text' && b.text) añadir('m-ia', formato(b.text));
-        if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
-        if (r.stop_reason === 'pause_turn') continue;
-        if (r.stop_reason === 'max_tokens') { añadir('m-err', 'La respuesta se cortó por larga. Pídele que siga.'); break; }
-        if (r.stop_reason !== 'tool_use') { await revisionFinal().catch(() => { /* la respuesta ya está */ }); break; }
-        const usos = (r.content || []).filter((b: any) => b.type === 'tool_use'), resultados = [];
-        for (const b of usos) resultados.push(await ejecutar(b));
-        mensaje = resultados;
-        if (v === MAX_VUELTAS - 1) añadir('m-err', 'El asistente llevaba demasiados pasos seguidos y se detuvo. Escríbele para que siga.');
-      }
+      const r = await pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', 'POST',
+        { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, clave: PESTANA + '-' + Date.now() });
+      encargo = masNuevo(encargo, r.encargo);
+      if (!fuente) mirar();
+      pintar();
     } catch (e: any) {
-      if (sesion) await abrirSesion(sesion.id).catch(() => { /* se queda lo que había */ });   /* el servidor manda: así queda como está guardado */
-      pintarTodo(); añadir('m-err', esc(e.message || String(e)));
-      if (!enviado && !ta.value) ta.value = texto;
+      if (e.code === 'ocupada' && e.datos && e.datos.encargo) encargo = masNuevo(encargo, e.datos.encargo);
+      else if (e.code === 'desactualizada' && sesion) await abrirSesion(sesion.id).catch(() => { /* se queda lo que había */ });
+      if (sesion) mirar();
+      pintar(); añadir('m-err', esc(e.message || String(e)));
+      if (t && !ta.value) ta.value = t;
     }
-    finally { ocupado = false; bEnviar.disabled = false; ta.focus(); }
+    finally { enviando = false; estadoForm(); ta.focus(); }
+  }
+  async function detener(): Promise<void> {
+    if (!encargo) return;
+    /* primero la respuesta y después comparar: si se lee «encargo» antes del await, un evento que llegue mientras tanto se pisaría */
+    try { const r = await pedir(ENC + encargo.id + '/detener', 'POST', {}); encargo = masNuevo(encargo, r.encargo); pintar(); }
+    catch (e: any) { añadir('m-err', esc(e.message || String(e))); }
   }
 
-  form.addEventListener('submit', (e) => { e.preventDefault(); const t = ta.value; if (ocupado) return; ta.value = ''; enviar(t); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (activo(encargo)) { detener(); return; }
+    const t = ta.value; if (ocupado || enviando || !t.trim()) return; ta.value = ''; enviar(t);
+  });
   ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   caja.addEventListener('keydown', (e) => e.stopPropagation()); /* que los atajos del editor no salten mientras escribes */
   caja.addEventListener('click', (e) => {
     const t = e.target as HTMLElement, s = t.closest<HTMLElement>('[data-sug]'), a = t.closest<HTMLElement>('[data-asis]');
     if (s) enviar(s.dataset.sug || '');
-    else if (a && a.dataset.asis === 'cerrar') caja.hidden = true;
+    else if (a && a.dataset.asis === 'cerrar') cerrar();
+    else if (a && a.dataset.asis === 'reintentar') enviar();
     else if (a && !ocupado) accion(a.dataset.asis || '', a).catch((ex: any) => añadir('m-err', esc(ex.message || String(ex))));
   });
   async function accion(q: string, a: HTMLElement): Promise<void> {
     const id = a.dataset.sid || '';
-    if (q === 'nueva') { historial = []; revisiones = {}; sesion = null; pintarTodo(); ta.focus(); }
+    if (q === 'nueva') { cerrarFuente(); historial = []; revisiones = {}; sesion = null; encargo = null; pintar(); ta.focus(); }
     else if (q === 'lista') await pintarLista();
     else if (q === 'abrir' && a.dataset.origen !== 'editor') window.open('/app#asistente?s=' + encodeURIComponent(id), '_blank', 'noopener');
-    else if (q === 'abrir') { await abrirSesion(id); pintarTodo(); ta.focus(); }
+    else if (q === 'abrir') { await abrirSesion(id); pintar(); mirar(); ta.focus(); }
     else if (q === 'renombrar') { const t = prompt('Nombre de la conversación', a.dataset.titulo || ''); if (t && t.trim()) { await pedir(RUTA + '/' + id, 'PATCH', { titulo: t }); await pintarLista(); } }
-    else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { sesion = null; historial = []; revisiones = {}; } await pintarLista(); }
+    else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { cerrarFuente(); sesion = null; historial = []; revisiones = {}; encargo = null; } await pintarLista(); }
   }
-  function abrir(): void { caja.hidden = false; if (!cargada) cargarPrimera(); else pintarTodo(); ta.focus(); }
+  function abrir(): void { caja.hidden = false; if (!cargada) cargarPrimera(); else { pintar(); if (sesion && !fuente) mirar(); } ta.focus(); }
+  function cerrar(): void { caja.hidden = true; if (!activo(encargo) && !(encargo && encargo.revisar)) cerrarFuente(); }
 
   importado = importar();
 
@@ -446,20 +554,20 @@
   burbuja.title = 'Asistente (se puede arrastrar)'; burbuja.setAttribute('aria-label', 'Abrir el asistente');
   document.body.appendChild(burbuja);
   flotante(burbuja, caja, caja.querySelector('.asis-cab') as HTMLElement, 'mc-burbuja-editor');
-  burbuja.addEventListener('click', () => (caja.hidden ? abrir() : (caja.hidden = true)));
+  burbuja.addEventListener('click', () => (caja.hidden ? abrir() : cerrar()));
 
   /* botón en la barra de arriba, solo si el servidor tiene el asistente configurado */
   fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
     if (!c || !c.asistente) return;
     burbuja.hidden = false;
-    if (new URLSearchParams(location.search).get('chat')) abrir();
+    if (new URLSearchParams(location.search).get('chat')) abrir(); else retomar();
     const ref = document.getElementById('bAtajos'); if (!ref || !ref.parentNode) return;
     const b = document.createElement('button'); b.id = 'bAsistente'; b.title = 'Asistente: pídele que genere terreno o coloque objetos';
     b.innerHTML = '<span aria-hidden="true">✦</span><span class="lbl">Asistente</span>';
-    b.addEventListener('click', () => (caja.hidden ? abrir() : (caja.hidden = true)));
+    b.addEventListener('click', () => (caja.hidden ? abrir() : cerrar()));
     ref.parentNode.insertBefore(b, ref);
     
   }).catch(() => { /* sin asistente */ });
 
-  window.OOAsistente = { abrir, enviar, herramientas, historial: () => historial };
+  window.OOAsistente = { abrir, enviar, detener, herramientas, historial: () => historial, encargo: () => encargo };
 })();

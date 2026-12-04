@@ -137,7 +137,7 @@
   function miniatura(clave?, color?) {
     const M = MODELOS[clave]; if (!M) return '';
     try {
-      if (!rend) { rend = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rend.setSize(128, 128, false); rend.setPixelRatio(1); }
+      rend = OOMini.preparar(128, 128); if (!rend) return '';
       const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x777777, 0.9)); const dl = new T.DirectionalLight(0xffffff, 0.6); dl.position.set(-3, 5, 4); sc.add(dl);
       const g = new T.Group();
       for (const q of M.piezas) { const m = new T.Mesh(q.geo, material(q, colorPieza(M, q, color || M.pintura || '#888888'), null)); m.matrixAutoUpdate = false; m.matrix.copy(q.m); g.add(m); }
@@ -167,7 +167,7 @@
     }
     if (!g.children.length) return '';
     sc.add(g); g.updateMatrixWorld(true);
-    if (!rend) { rend = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rend.setSize(128, 128, false); rend.setPixelRatio(1); }
+    rend = OOMini.preparar(128, 128); if (!rend) return '';
     const box = new T.Box3().setFromObject(g), c = box.getCenter(new T.Vector3()), r = Math.max(0.02, box.getSize(new T.Vector3()).length() / 2);
     const cm = new T.PerspectiveCamera(30, 1, 0.005, 100); cm.position.copy(c).add(new T.Vector3(1, 0.75, 1.15).normalize().multiplyScalar(r / Math.sin(15 * Math.PI / 180) * 1.02)); cm.lookAt(c);
     rend.setClearColor(0x000000, 0); rend.render(sc, cm);

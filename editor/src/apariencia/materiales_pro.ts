@@ -224,8 +224,7 @@
   let rPrev = null;
   function vistaPrevia(cv?, m?) {
     try {
-      if (!rPrev) { rPrev = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); rPrev.setPixelRatio(1); rPrev.outputEncoding = T.sRGBEncoding; if (window.OOColor && OOColor.realista) { rPrev.toneMapping = T.ACESFilmicToneMapping; rPrev.toneMappingExposure = 1.45; } }
-      rPrev.setSize(cv.width, cv.height, false);
+      rPrev = OOMini.preparar(cv.width, cv.height, 'material'); if (!rPrev) return;
       const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x666666, 0.75)); const dl = new T.DirectionalLight(0xffffff, 0.9); dl.position.set(-2, 4, 3); sc.add(dl);
       const mt = construirMaterial(m); const cubo = new T.Mesh(new T.BoxGeometry(1.6, 1.6, 1.6), mt); cubo.position.set(-1.1, 0, 0); cubo.rotation.y = 0.6;
       const esf = new T.Mesh(new T.SphereGeometry(0.9, 40, 24), mt); esf.position.set(1.1, 0, 0); sc.add(cubo, esf);
