@@ -16,7 +16,7 @@ correr(esbuild.buildSync({ entryPoints: [raiz + 'lib/recorte.ts'], bundle: true,
 
 /* A2: el menú real de Construir */
 const texto = readFileSync(raiz + 'src/nucleo/editor.ts', 'utf8');
-const items = vm.runInNewContext(texto.match(/id: 'construir'.*?items: (\[.*\]) \},\n/)[1]).map((it) => (Array.isArray(it) ? { h: it[0], n: it[1] } : it));
+const items = vm.runInNewContext(texto.match(/id: 'construir'.*?items: (\[[\s\S]*?\]) \},\n/)[1]).map((it) => (Array.isArray(it) ? { h: it[0], n: it[1] } : it));
 for (const f of ['plano', 'dos_aguas']) items.push({ h: 'cubierta', forma: f, n: f });
 for (const e of ['tubos', 'pretil']) items.push({ h: 'baranda', estilo: e, n: e });
 items.push({ h: 'plataforma', preset: 'a', n: 'a' }, { h: 'plataforma', preset: 'b', n: 'b' }, { n: 'Caracol', fn: () => 0 }, { h: 'escalera', n: 'Escalera' });

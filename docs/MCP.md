@@ -101,8 +101,22 @@ modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con e
 ## Biblioteca
 
 - **Mapas**: las plantillas (del sistema y las publicadas). `publicar_mapa` publica el mapa de un proyecto; `crear_proyecto(plantilla=<id>)` crea uno desde él.
-- **Assets**: modelos GLB. Al subirlos son privados; `editar_asset(publicar=true)` los publica para todo el servidor. `anadir_asset_a_proyecto` los copia al proyecto (catálogo del editor → Importados → Biblioteca) y devuelve el tipo `modelo:<id>` para `colocar_objetos`.
+- **Assets**: modelos GLB, siempre privados al crearlos. **Nada publica solo, tampoco la IA**: `subir_asset`, `crear_modelo`, `editar_asset` y `publicar_mapa` se niegan a publicar. Publicar lo hace la persona (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`), que antes ve cómo lo verán los demás. `anadir_asset_a_proyecto` los copia al proyecto (catálogo del editor → Importados → Biblioteca) y devuelve el tipo `modelo:<id>` para `colocar_objetos`.
+- **Publicar** = compartir dentro del sitio: lo ven solo las personas con cuenta (todas las rutas de la biblioteca, miniaturas y archivos piden sesión; `/robots.txt` y `X-Robots-Tag` cierran el paso a los buscadores). Vale para assets y mapas.
+- **Versiones fijas**: publicar guarda una copia (`asset_versiones`). Quien añade un asset de otro a su catálogo (`catalogo_usuario`) se queda con esa versión y ve «hay versión nueva»; nunca cambia sola. Despublicar o borrar no rompe nada: los mapas guardan su copia.
+- **Bibliotecas**: assets y mapas, cada una con Base (lo del sistema), Comunidad (lo publicado por otros) y Lo mío. `buscar_biblioteca(biblioteca=…)`; `GET /api/biblioteca/assets?biblioteca=base|comunidad|mio` y `GET /api/biblioteca/mapas/{base|comunidad|mio}`.
+- **Ficha**: categoría, subcategoría, uso (puerta, ventana, baranda, mueble…), apoyo (suelo, pared, techo, mesa, agua), estilo, materiales, licencia y versión. El servidor propone la ficha sin IA (`POST /api/biblioteca/ficha-propuesta`, por palabras y materiales) y la persona la corrige. Los assets con uso puerta o ventana salen en Construir → Mis assets y se ponen en una pared como las de siempre.
+- **Estados**: borrador, guardado, archivado y papelera (borrar manda a la papelera; de ahí se borra del todo si nadie lo tiene en su catálogo). Duplicar respeta la licencia y deja crédito al autor. Reportes y retirada por un administrador.
 - **Assets del sistema**: cada `.glb` de `api/biblioteca/` (o `OO_DIR_BIBLIOTECA`) se publica al arrancar. Para hacer crecer la biblioteca, añade modelos ahí (con un `.json` opcional de metadatos, ver `api/biblioteca/LEEME.md`) y reinicia.
+
+## Texturas
+
+Una pieza puede llevar `textura: {id, escala, giro, mover, tinte, brillo}`; en una caja, `caras: {arriba|abajo|frente|atras|izquierda|derecha: textura}` cambia solo esas caras.
+
+- **Base** (`api/texturas/`): 14 texturas hechas con el mismo código que los materiales del editor (`texturas_proc.ts`), así que no dependen de licencias de terceros: madera clara y oscura, parqué, ladrillo, piedra, mármol, hormigón, pared blanca, cerámica, baldosa, acero galvanizado, metal oxidado, tela y cuero. Cada una trae color y relieve (512 px), y sus ids son los mismos que los de las paredes y suelos del editor. Se dibujaron en el navegador con `OOTexturas.lienzos` a 512 px; para añadir una, se hace igual y se apunta en `texturas.json`.
+- **Propias**: `POST /api/biblioteca/texturas` (cuerpo = la imagen). Se mira el contenido real (JPG, PNG o WebP; no el nombre), máximo 8 MB y entre 32 y 6000 px de lado. Se reduce a 1024 px, se recomprime a JPEG sin metadatos (ni GPS ni cámara) y se le calcula el relieve. Son privadas (tabla `texturas`) hasta que se publica un asset que las usa; publicadas no se borran. Hay un tope de 60 por persona y 8 por modelo.
+- **Coordenadas**: se proyectan solas desde el eje al que mira cada cara, en metros (`uv_textura` en `mallas.py` y su gemela `uvTextura` en `mallas.ts`; `prueba_mallas.py` comprueba que coinciden). El `.glb` lleva las imágenes dentro.
+- **Imágenes**: `GET /api/biblioteca/texturas` y `/api/biblioteca/texturas/{id}/{color|normal}.jpg`, con sesión.
 
 ## Implementación
 

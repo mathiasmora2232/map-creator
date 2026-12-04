@@ -127,6 +127,11 @@ Archivo: `api/migraciones/001_esquema.sql`.
 ocultos) y, en `miembros`, `favorito` y `abierto` (última vez que esa persona abrió el proyecto), que son de cada persona y no del
 proyecto.
 
+Biblioteca y catálogo (migraciones 007, 012 y 013): `biblioteca_assets` (con ficha, estado, licencia, versión publicada, origen de un
+duplicado y `retirado`), `asset_versiones` (copia fija de cada versión publicada), `catalogo_usuario` (qué versión de cada asset ajeno
+tiene cada persona), `reportes` (de assets y mapas publicados) y `texturas` (imágenes subidas, privadas hasta publicar). En
+`plantillas`, `retirado` marca un mapa que retiró un administrador.
+
 **Por qué JSONB y no una tabla por colección.** El editor tiene unas 14 colecciones (`cambios`, `capas`, `grupos`, `zonas`, `terreno`,
 `materiales`, `componentes`, `versiones`, `notas`…) y cada versión del editor les añade campos. Modelarlas como tablas obligaría a migrar la
 base cada vez que cambia el editor, y la API tendría que conocer cada forma. Con JSONB la API es genérica, igual que el servidor local,
