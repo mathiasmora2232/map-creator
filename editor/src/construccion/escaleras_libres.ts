@@ -108,7 +108,7 @@
       }
     }
     /* barandas de los descansos: unen el final de un tramo con el principio del siguiente; por fuera de la virada pasan por la esquina */
-    const lados = d.barandas === 'ninguna' ? [] : d.barandas === 'izq' ? [-1] : d.barandas === 'der' ? [1] : [-1, 1];
+    const lados = H.ladosDe(d);
     for (const l of P.losas) {
       if (l.pasillo || l.i == null) continue;
       const fa = P.tramos[l.i], fb = P.tramos[l.i + 1], sa = P.segs[l.i], sb = P.segs[l.i + 1];
@@ -123,8 +123,8 @@
           const cr = sa.dir[0] * sb.dir[1] - sa.dir[1] * sb.dir[0];
           if (Math.abs(cr) > 1e-4) { const dx = b2[0] - a2[0], dz = b2[1] - a2[1], u = (dx * sb.dir[1] - dz * sb.dir[0]) / cr; esq = [a2[0] + sa.dir[0] * u, a2[1] + sa.dir[1] * u]; }
         }
-        if (esq) { baranda(out, M0, [a2[0], ya, a2[1]], [esq[0], ya, esq[1]], d); baranda(out, M0, [esq[0], ya, esq[1]], [b2[0], yb, b2[1]], d, { sinPrimero: true }); }
-        else baranda(out, M0, [a2[0], ya, a2[1]], [b2[0], yb, b2[1]], d);
+        if (esq) { baranda(out, M0, [a2[0], ya, a2[1]], [esq[0], ya, esq[1]], H.conLado(d, s)); baranda(out, M0, [esq[0], ya, esq[1]], [b2[0], yb, b2[1]], H.conLado(d, s), { sinPrimero: true }); }
+        else baranda(out, M0, [a2[0], ya, a2[1]], [b2[0], yb, b2[1]], H.conLado(d, s));
       }
     }
     return out;
@@ -214,11 +214,10 @@
     fin: () => { if (pts.length > 1) terminar(null, true); else limpiar(); },
     panel: () => {
       const PE = ES.params;
-      return `<div class="campos">${num('alto', 'Altura a subir (m)', PL.alto)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.num('ep', 'largoDescanso', 'Largo de las pausas (m)', PE.largoDescanso || PE.ancho)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.opc('ep', 'barandas', 'Barandas', PE.barandas, H.BAR)}${H.opc('ep', 'estiloBaranda', 'Tipo de baranda', PE.estiloBaranda || 'tubo', H.ESTILOS_BARANDA)}</div>
+      return `<div class="campos">${H.opc('ep', 'forma', 'Forma', 'libre', H.FORMAS_ESC)}${num('alto', 'Altura a subir (m)', PL.alto)}${H.opc('ep', 'diseno', 'Diseño', '', H.OPC_DISENOS)}${H.num('ep', 'ancho', 'Ancho (m)', PE.ancho)}${H.num('ep', 'largoDescanso', 'Largo de las pausas (m)', PE.largoDescanso || PE.ancho)}${H.opc('ep', 'estilo', 'Peldaños', PE.estilo, H.ESTILOS)}${H.htmlLados('epl', PE)}</div>
         <p class="ayuda">Si el último clic cae sobre un piso o una losa más alta, la escalera toma su altura y abre el hueco sola.</p>`;
     }
   });
-  E.agregarHerramienta('construir', { h: 'escalera_libre', n: 'Escalera libre' });
   document.addEventListener('keydown', (e?) => {
     if (A.herramienta !== 'escalera_libre' || !pts.length || /input|textarea|select/i.test((e.target && e.target.tagName) || '')) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); terminar(); }
