@@ -292,3 +292,27 @@ export function unitaria(p: Pieza): Malla {
     default: return loft(p.secciones || [], det, !!p.recto);
   }
 }
+
+/* ───────────── texturas: coordenadas por proyección (gemela de uv_textura en api/app/mallas.py) ───────────── */
+export const CARAS = ['derecha', 'izquierda', 'arriba', 'abajo', 'frente', 'atras'] as const;   // +x −x +y −y +z −z
+export type Cara = typeof CARAS[number];
+export interface AjusteTextura { escala: number; giro: number; mover: [number, number] }
+
+function ejeMayor(w: V3): number {   // en un empate (con margen, por el redondeo) gana el primero, igual que _eje_mayor en mallas.py
+  let k = 0;
+  for (const i of [1, 2]) if (Math.abs(w[i]) > Math.abs(w[k]) + 1e-9) k = i;
+  return k;
+}
+
+export function caraDe(n: V3, s: V3): Cara {
+  const w: V3 = [n[0] / s[0], n[1] / s[1], n[2] / s[2]], k = ejeMayor(w);
+  return CARAS[2 * k + (w[k] >= 0 ? 0 : 1)];
+}
+
+export function uvTextura(v: V3, n: V3, s: V3, t: AjusteTextura): [number, number] {
+  const q: V3 = [v[0] * s[0], v[1] * s[1], v[2] * s[2]], w: V3 = [n[0] / s[0], n[1] / s[1], n[2] / s[2]], k = ejeMayor(w), sg = w[k] >= 0 ? 1 : -1;
+  let [u, vv] = k === 0 ? [-sg * q[2], q[1]] : k === 1 ? [q[0], -sg * q[2]] : [sg * q[0], q[1]];
+  const a = t.giro * Math.PI / 180, c = Math.cos(a), si = Math.sin(a);
+  [u, vv] = [u * c - vv * si, u * si + vv * c];
+  return [u / t.escala + t.mover[0], vv / t.escala + t.mover[1]];
+}

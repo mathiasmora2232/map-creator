@@ -41,6 +41,13 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
+- Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las
+  herramientas del MCP se niegan. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
+  apunta a una versión y nunca cambia solo. Prueba: `api/pruebas/prueba_catalogo.py` (incluye que todo pida sesión).
+- Texturas de las piezas: `api/app/texturas.py` (base en `api/texturas/`, mismos ids que los materiales del editor; subidas con Pillow).
+  Las coordenadas son gemelas: `uv_textura` (`mallas.py`) y `uvTextura` (`mallas.ts`). Prueba: `api/pruebas/prueba_texturas.py`.
+- Panel: Mis assets (`sitio/src/panel/vistas/assets.ts`) y Biblioteca (`biblioteca.ts`). Editor: Construir → Mis assets
+  (`editor/src/construccion/mis_assets.ts`); una puerta o ventana con `modelo` se dibuja con el GLB del asset dentro del hueco.
 - Biblioteca de assets: `api/app/rutas/biblioteca.py`; los `.glb` de `api/biblioteca/` se publican al arrancar. Modelos con piezas
   (`crear_modelo`): `api/app/modelos.py` (GLB y miniatura SVG sin dependencias).
 - Creador de assets: página `/creador` (`sitio/src/creador/`, con `three` de npm empaquetado). Sus formas (`mallas.ts`) tienen que coincidir

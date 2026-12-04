@@ -223,7 +223,8 @@ for malo in ([], "x", [{"role": "assistant", "content": "x"}], [{"role": "system
     comprobar(ana.j("POST", SES + "/importar", {"origen": "panel", "mensajes": malo})[0] == 400, "importar algo no válido: 400")
 
 # ── borrar lo asociado no borra la conversación ──
-ana.j("DELETE", "/api/biblioteca/assets/" + aid)
+ana.j("DELETE", "/api/biblioteca/assets/" + aid)   # primero a la papelera
+ana.j("DELETE", "/api/biblioteca/assets/" + aid + "?definitivo=true")
 ana.j("DELETE", "/api/proyectos/" + pid)
 st, r = ana.j("GET", SES + "/" + s1)
 comprobar(st == 200 and r["asset"] is None and r["proyecto"] is None, "con el proyecto en la papelera y el asset borrado, la conversación queda")

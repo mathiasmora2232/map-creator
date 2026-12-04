@@ -57,6 +57,8 @@ async def cabeceras_y_origen(request: Request, siguiente):
     respuesta = await siguiente(request)
     if request.url.path.startswith("/sitio/"):
         respuesta.headers["Cache-Control"] = "no-cache"
+    if request.url.path.startswith(("/api/", "/_blob/", "/app", "/editor", "/creador", "/mcp")):
+        respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"   # lo de dentro (también lo publicado) solo es para quien tiene cuenta
     return respuesta
 
 
@@ -154,6 +156,12 @@ for _ruta, _archivo in PAGINAS.items():
             return RedirectResponse(_siguiente_seguro(request) if verificado(u) else "/verificar", 302)
         return _pagina(_a)
     app.add_api_route(_ruta, _servir, methods=["GET"], include_in_schema=False)
+
+
+@app.get("/robots.txt", include_in_schema=False)
+async def robots():
+    # Los buscadores solo ven la portada: lo publicado en las bibliotecas es para personas con cuenta.
+    return Response("User-agent: *\nAllow: /$\nDisallow: /\n", media_type="text/plain")
 
 
 @app.get("/invitacion/{token}", include_in_schema=False)

@@ -1,11 +1,18 @@
 /* Las piezas en three.js. Las mallas salen de mallas.ts (gemela de api/app/mallas.py): lo que se ve en el creador es lo que se guarda. La pieza se coloca con position = centro, rotation = giro (grados, XYZ) y scale = tamano. */
 import * as THREE from 'three';
-import { clave, unitaria, type Malla } from './mallas';
-import type { FormaPieza, Pieza } from '../tipos';
+import { caraDe, clave, unitaria, uvTextura, type Cara, type Malla } from './mallas';
+import type { FormaPieza, Pieza, TexturaPieza } from '../tipos';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
+/* Con textura, la geometría lleva coordenadas (dependen del tamaño en metros) y, si la caja cambia alguna cara, un grupo por textura. */
+const conTextura = (p: Pieza): boolean => !!(p.textura || (p.caras && Object.keys(p.caras).length));
+const ajuste = (t: TexturaPieza) => ({ escala: t.escala || escalaBase(t.id), giro: t.giro || 0, mover: t.mover || [0, 0] as [number, number] });
+const texDeCara = (p: Pieza, c: Cara): TexturaPieza | undefined => (p.caras && p.caras[c]) || p.textura;
+const claveTex = (t?: TexturaPieza): string => (t ? JSON.stringify([t.id, t.escala, t.giro, t.mover, t.tinte, t.brillo]) : '');
+
 export function geometria(p: Pieza): THREE.BufferGeometry {
+  if (conTextura(p)) return geometriaTextura(p);
   const k = clave(p);
   let g = cache.get(k);
   if (!g) {
@@ -19,6 +26,78 @@ export function geometria(p: Pieza): THREE.BufferGeometry {
     cache.set(k, g);
   }
   return g;
+}
+
+function geometriaTextura(p: Pieza): THREE.BufferGeometry {
+  const k = 'tx' + clave(p) + JSON.stringify([p.tamano, p.textura, p.caras]);
+  const hay = cache.get(k); if (hay) return hay;
+  let m: Malla;
+  try { m = unitaria(p); } catch { m = unitaria({ forma: 'caja', centro: [0, 0, 0], tamano: [1, 1, 1], color: '#999999' }); }
+  const [v, n, t] = m, s = p.tamano, conCaras = !!(p.caras && Object.keys(p.caras).length);
+  const texV = v.map((_, i) => (conCaras ? texDeCara(p, caraDe(n[i], s)) : p.textura));
+  const uv: number[] = [];
+  v.forEach((q, i) => { const tx = texV[i]; const [a, b] = tx ? uvTextura(q, n[i], s, ajuste(tx)) : [0, 0]; uv.push(a, -b); });
+  // triángulos ordenados por textura: el grupo k usa el material k de materialesDe(p)
+  const claves = texturasDe(p).map(claveTex), cubos: number[][][] = claves.map(() => []);
+  for (const tri of t) cubos[Math.max(0, claves.indexOf(claveTex(texV[tri[0]])))].push(tri);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v.flat(), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(n.flat(), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const idx: number[] = []; cubos.forEach((c, i) => { const ini = idx.length; for (const tri of c) idx.push(...tri); g.addGroup(ini, idx.length - ini, i); });
+  g.setIndex(idx);
+  if (cache.size > 600) cache.clear();
+  cache.set(k, g);
+  return g;
+}
+
+/* Las texturas distintas de una pieza (la primera, la de la pieza o «sin textura»), en orden fijo. */
+function texturasDe(p: Pieza): (TexturaPieza | undefined)[] {
+  const out: (TexturaPieza | undefined)[] = [p.textura], vistas = new Set([claveTex(p.textura)]);
+  for (const c of ['derecha', 'izquierda', 'arriba', 'abajo', 'frente', 'atras'] as Cara[]) {
+    const t = p.caras && p.caras[c]; if (t && !vistas.has(claveTex(t))) { vistas.add(claveTex(t)); out.push(t); }
+  }
+  return out;
+}
+
+/* Imágenes de las texturas (piden sesión, como toda la biblioteca). Una textura que no carga deja la pieza con su color. */
+const imagenes = new Map<string, THREE.Texture>();
+let escalas: Record<string, number> = {};
+export function fijarEscalas(e: Record<string, number>): void { escalas = e; }
+function escalaBase(id: string): number { return escalas[id] || 1; }
+function imagen(id: string, tipo: 'color' | 'normal'): THREE.Texture {
+  const k = id + '/' + tipo; let t = imagenes.get(k);
+  if (!t) {
+    t = new THREE.TextureLoader().load(`/api/biblioteca/texturas/${encodeURIComponent(id)}/${tipo}.jpg`, undefined, undefined, () => { /* sin imagen: se ve el color */ });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    if (tipo === 'color') t.colorSpace = THREE.SRGBColorSpace;
+    imagenes.set(k, t);
+  }
+  return t;
+}
+
+
+function materialTextura(p: Pieza, t: TexturaPieza): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial();
+  pintarMaterial(m, p);
+  m.map = imagen(t.id, 'color'); m.normalMap = imagen(t.id, 'normal');
+  m.color.set(t.tinte || '#ffffff');
+  m.roughness = Math.max(0.04, (p.rugosidad ?? 0.8) * (1 - 0.85 * (t.brillo || 0)));
+  m.needsUpdate = true;
+  return m;
+}
+
+/* Material (o lista de materiales, uno por grupo de la geometría) de una pieza. */
+export function materialesDe(p: Pieza): THREE.Material | THREE.Material[] {
+  if (!conTextura(p)) return material(p);
+  const ts = texturasDe(p);
+  return ts.length === 1 && ts[0] ? materialTextura(p, ts[0]) : ts.map(t => (t ? materialTextura(p, t) : material(p)));
+}
+
+/* Repinta una malla ya hecha (al cambiar color, textura o tamaño). */
+export function pintarMalla(o: THREE.Mesh, p: Pieza): void {
+  for (const m of ([] as THREE.Material[]).concat(o.material)) m.dispose();
+  o.material = materialesDe(p);
 }
 
 export function material(p: Pieza): THREE.MeshStandardMaterial {
@@ -50,7 +129,7 @@ export function colocar(o: THREE.Object3D, p: Pieza): void {
 }
 
 export function malla(p: Pieza): THREE.Mesh {
-  const m = new THREE.Mesh(geometria(p), material(p));
+  const m = new THREE.Mesh(geometria(p), materialesDe(p));
   m.castShadow = true; m.receiveShadow = true;
   colocar(m, p);
   return m;

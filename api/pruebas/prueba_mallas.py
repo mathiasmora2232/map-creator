@@ -71,8 +71,10 @@ if ts.exists() and esb.exists() and "--sin-ts" not in sys.argv:
     with tempfile.TemporaryDirectory() as d:
         subprocess.run([str(esb), str(ts), "--bundle", "--format=esm", "--outfile=%s/m.mjs" % d, "--log-level=error"], check=True)
         Path(d, "p.json").write_text(json.dumps(M.a_json(piezas)))
-        Path(d, "r.mjs").write_text("import {unitaria} from './m.mjs';import fs from 'node:fs';"
-                                    "console.log(JSON.stringify(JSON.parse(fs.readFileSync('%s/p.json')).map(unitaria)))" % d)
+        Path(d, "r.mjs").write_text("import {unitaria,uvTextura,caraDe} from './m.mjs';import fs from 'node:fs';"
+                                    "const A={escala:0.7,giro:30,mover:[0.1,-0.2]};"
+                                    "console.log(JSON.stringify(JSON.parse(fs.readFileSync('%s/p.json')).map(p=>{const m=unitaria(p);"
+                                    "return [...m,m[0].map((v,i)=>uvTextura(v,m[1][i],p.tamano,A)),m[1].map(n=>caraDe(n,p.tamano))]})))" % d)
         otras = json.loads(subprocess.run(["node", d + "/r.mjs"], check=True, capture_output=True, text=True).stdout)
     peor = 0.0
     iguales = True
@@ -84,6 +86,15 @@ if ts.exists() and esb.exists() and "--sin-ts" not in sys.argv:
             continue
         peor = max([peor] + [abs(a - b) for A, B in ((v, o[0]), (n, o[1])) for x, y in zip(A, B) for a, b in zip(x, y)])
     ok(iguales and peor < 1e-6, "TypeScript da las mismas mallas (diferencia máxima %.1e)" % peor)
+    AJ = {"escala": 0.7, "giro": 30, "mover": [0.1, -0.2]}
+    peor_uv, caras_ok = 0.0, True
+    for p, o in zip(piezas, otras):
+        v, n, _t = mallas.unitaria(p)
+        if len(v) != len(o[3]):
+            continue
+        peor_uv = max([peor_uv] + [abs(a - b) for i in range(len(v)) for a, b in zip(mallas.uv_textura(v[i], n[i], p["tamano"], AJ), o[3][i])])
+        caras_ok = caras_ok and [mallas.cara_de(x, p["tamano"]) for x in n] == o[4]
+    ok(peor_uv < 1e-6 and caras_ok, "TypeScript da las mismas coordenadas de textura y caras (diferencia máxima %.1e)" % peor_uv)
 
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)

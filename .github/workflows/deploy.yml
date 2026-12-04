@@ -62,12 +62,26 @@ jobs:
             BACKUP="backups/map-creator-$(date -u +%Y%m%d-%H%M%S)-$(echo "$DEPLOY_SHA" | cut -c1-7).dump"
             $COMPOSE exec -T db pg_dump -U mapcreator -d mapcreator -Fc > "$BACKUP"
             test -s "$BACKUP" || { echo "Respaldo vacío; deploy detenido" >&2; exit 1; }
+            # El respaldo tiene que poder leerse y llevar las tablas principales; si no, el deploy se detiene
+            $COMPOSE exec -T db pg_restore --list < "$BACKUP" > "$BACKUP.lista" || { echo "Respaldo ilegible; deploy detenido" >&2; exit 1; }
+            for t in usuarios proyectos documentos biblioteca_assets; do
+              grep -q "TABLE public $t " "$BACKUP.lista" || { echo "Al respaldo le falta la tabla $t; deploy detenido" >&2; exit 1; }
+            done
+            echo "Respaldo comprobado: $BACKUP ($(du -h "$BACKUP" | cut -f1), $(grep -c 'TABLE DATA' "$BACKUP.lista") tablas con datos)"
+            rm -f "$BACKUP.lista"
             chmod 600 "$BACKUP"
             ls -1t backups/map-creator-*.dump | tail -n +16 | xargs -r rm --
             $COMPOSE up -d --remove-orphans
 
             for i in $(seq 1 40); do
-              if curl --fail --silent --output /dev/null http://127.0.0.1:8000/; then echo "map-creator responde"; docker image prune -f >/dev/null; exit 0; fi
+              if curl --fail --silent --output /dev/null http://127.0.0.1:8000/; then
+                echo "map-creator responde"
+                # Comprobación sin datos personales: últimas migraciones, cuántos mapas y assets hay y si sus archivos siguen ahí
+                $COMPOSE exec -T db psql -U mapcreator -d mapcreator -tAc "SELECT 'migracion ' || nombre FROM migraciones ORDER BY nombre DESC LIMIT 5" || true
+                $COMPOSE exec -T db psql -U mapcreator -d mapcreator -tAc "SELECT 'proyectos ' || (SELECT count(*) FROM proyectos) || ' · documentos ' || (SELECT count(*) FROM documentos) || ' · assets ' || (SELECT count(*) FROM biblioteca_assets) || ' · publicados con version ' || (SELECT count(*) FROM biblioteca_assets WHERE visibilidad = 'publica' AND version > 0) || ' · mapas publicados ' || (SELECT count(*) FROM plantillas WHERE visibilidad = 'publica')" || true
+                $COMPOSE exec -T app python scripts/comprobar_despliegue.py || true
+                docker image prune -f >/dev/null; exit 0
+              fi
               sleep 3
             done
             $COMPOSE logs --tail=100

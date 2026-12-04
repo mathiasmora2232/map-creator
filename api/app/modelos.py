@@ -7,6 +7,7 @@ Pieza: {"forma": …, "centro": [x, y, z], "tamano": [ancho X, alto Y, fondo Z],
         "rugosidad", "metal", "opacidad": 0–1, "brillo": true (emite luz), "detalle": "basico" | "medio" | "alto"}
 Además, según la forma (ver INSTRUCCIONES_MODELO en mcp_servidor.py): arriba, bisel, perfil, camino, radio, secciones, recto, irregular,
 semilla. Y solo al pedirlo (se convierten en piezas normales al validar): material, repetir, espejo.
+Texturas (texturas.py): "textura": {"id", "escala", "giro", "mover", "tinte", "brillo"} y, en una caja, "caras": {"arriba": {...}, ...}.
 En metros. El modelo se recoloca con la base en y = 0 y centrado en X y Z, que es como lo coloca el editor.
 """
 import base64
@@ -17,7 +18,7 @@ import re
 import struct
 import zlib
 
-from . import mallas
+from . import mallas, texturas
 from .mallas import DETALLES, FORMAS
 
 MAX_PIEZAS = 400
@@ -171,6 +172,9 @@ def _reflejar(p: dict, eje: str) -> dict:
         if p.get("secciones"):
             q["secciones"] = [[1 - a[0]] + list(a[1:]) for a in reversed(p["secciones"])]
     q["centro"], q["giro"] = c, g
+    if isinstance(p.get("caras"), dict):
+        par = {"derecha": "izquierda", "izquierda": "derecha"} if eje == "x" else {"frente": "atras", "atras": "frente"}
+        q["caras"] = {par.get(k, k): v for k, v in p["caras"].items()}
     return q
 
 
@@ -314,7 +318,17 @@ def validar(piezas) -> list[dict]:
                 "detalle": det,
             }
             d.update(_geometria(p, forma))
+            d["textura"] = texturas.validar(p.get("textura"))
+            caras = p.get("caras") or {}
+            if not isinstance(caras, dict) or (caras and forma != "caja"):
+                raise ErrorModelo("caras (una textura por cara) solo vale en una caja: {\"arriba\": {...}, \"frente\": {...}}.")
+            malas = [k for k in caras if k not in mallas.CARAS]
+            if malas:
+                raise ErrorModelo("cara «%s» no existe (%s)." % (str(malas[0])[:20], ", ".join(mallas.CARAS)))
+            d["caras"] = {k: texturas.validar(v) for k, v in caras.items() if v}
             out.append(d)
+        except texturas.ErrorTextura as e:
+            raise ErrorModelo("Pieza %d: %s" % (i, e))
         except ErrorModelo as e:
             raise ErrorModelo("Pieza %d: %s" % (i, e))
     return out
@@ -344,6 +358,10 @@ def a_json(ps: list[dict], desp=(0, 0, 0)) -> list[dict]:
             d["detalle"] = p["detalle"]
         if p["nombre"]:
             d["nombre"] = p["nombre"]
+        if p.get("textura"):
+            d["textura"] = texturas.a_json(p["textura"])
+        if p.get("caras"):
+            d["caras"] = {k: texturas.a_json(v) for k, v in p["caras"].items()}
         out.append(d)
     return out
 
@@ -396,17 +414,32 @@ def construir(piezas: list[dict], desp: list | None = None) -> dict:
     for p in piezas:
         uv, un, ut = mallas.unitaria(p)
         R, s, c = _rot(p["giro"]), p["tamano"], p["centro"]
-        mat = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
-        g = grupos.setdefault(mat, {"mat": mat, "v": [], "n": [], "t": [], "o": []})
-        base = len(g["v"])
-        for x in uv:
-            w = _aplicar(R, (x[0] * s[0], x[1] * s[1], x[2] * s[2]))
-            g["v"].append((w[0] + c[0], w[1] + c[1], w[2] + c[2]))
-        for nn in un:
-            w = _aplicar(R, (nn[0] / s[0], nn[1] / s[1], nn[2] / s[2]))
-            ln = math.sqrt(w[0] ** 2 + w[1] ** 2 + w[2] ** 2) or 1
-            g["n"].append((w[0] / ln, w[1] / ln, w[2] / ln))
-        g["t"] += [(a + base, b + base, cc + base) for a, b, cc in ut]
+        mat0 = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
+        caras, tex0 = p.get("caras") or {}, p.get("textura")
+        # textura de cada vértice (la de su cara si la caja la cambia) → un grupo por material + textura
+        tex_v = [caras.get(mallas.cara_de(nn, s), tex0) for nn in un] if caras else None
+        vistos: dict = {}
+        for tri in ut:
+            t = tex_v[tri[0]] if tex_v is not None else tex0
+            kt = None if not t else (t["id"], t["escala"], t["giro"], tuple(t["mover"]), t["tinte"], t["brillo"])
+            mat = mat0 + (kt,)
+            g = grupos.setdefault(mat, {"mat": mat, "v": [], "n": [], "t": [], "o": [], "uv": [] if t else None})
+            mapa = vistos.setdefault(mat, {})
+            nuevo = []
+            for i in tri:
+                j = mapa.get(i)
+                if j is None:
+                    x, nn = uv[i], un[i]
+                    w = _aplicar(R, (x[0] * s[0], x[1] * s[1], x[2] * s[2]))
+                    g["v"].append((w[0] + c[0], w[1] + c[1], w[2] + c[2]))
+                    w = _aplicar(R, (nn[0] / s[0], nn[1] / s[1], nn[2] / s[2]))
+                    ln = math.sqrt(w[0] ** 2 + w[1] ** 2 + w[2] ** 2) or 1
+                    g["n"].append((w[0] / ln, w[1] / ln, w[2] / ln))
+                    if t:
+                        g["uv"].append(mallas.uv_textura(x, nn, s, t))
+                    j = mapa[i] = len(g["v"]) - 1
+                nuevo.append(j)
+            g["t"].append(tuple(nuevo))
     todos = [v for g in grupos.values() for v in g["v"]]
     mn = [min(v[k] for v in todos) for k in range(3)]
     mx = [max(v[k] for v in todos) for k in range(3)]
@@ -428,21 +461,39 @@ def construir(piezas: list[dict], desp: list | None = None) -> dict:
     return grupos
 
 
-def glb(grupos: dict, nombre: str = "Modelo") -> bytes:
+def glb(grupos: dict, nombre: str = "Modelo", imagenes: dict | None = None) -> bytes:
+    """imagenes: {id_textura: {"color": jpg, "normal": jpg | None, "rugosidad": r}} para las texturas que usan los grupos."""
     bin_ = bytearray()
     vistas, accesores, materiales, prims = [], [], [], []
+    imgs, texs, de_img = [], [], {}
+
+    def textura_de(jpg: bytes) -> int:
+        k = id(jpg)
+        if k not in de_img:
+            imgs.append({"bufferView": vista(jpg, None), "mimeType": "image/jpeg"})
+            texs.append({"source": len(imgs) - 1, "sampler": 0})
+            de_img[k] = len(texs) - 1
+        return de_img[k]
 
     def vista(datos: bytes, objetivo: int) -> int:
         while len(bin_) % 4:
             bin_.append(0)
-        vistas.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(datos), "target": objetivo})
+        vistas.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(datos), **({"target": objetivo} if objetivo else {})})
         bin_.extend(datos)
         return len(vistas) - 1
 
     for g in grupos.values():
-        (r, gg, b), rug, met, opa, brillo = g["mat"]
+        (r, gg, b), rug, met, opa, brillo, kt = g["mat"]
         m = {"name": "#%02x%02x%02x" % (r, gg, b), "pbrMetallicRoughness": {
             "baseColorFactor": [_lin(r), _lin(gg), _lin(b), opa], "metallicFactor": met, "roughnessFactor": rug}}
+        im = (imagenes or {}).get(kt[0]) if kt else None
+        if im:   # con textura: la imagen da el color (el tinte la multiplica) y el relieve
+            tr, tg, tb = _color(kt[4]) if kt[4] else (255, 255, 255)
+            m["name"] = kt[0]
+            m["pbrMetallicRoughness"].update({"baseColorFactor": [_lin(tr), _lin(tg), _lin(tb), opa], "baseColorTexture": {"index": textura_de(im["color"])},
+                                              "roughnessFactor": round(max(0.04, im.get("rugosidad", rug) * (1 - 0.85 * kt[5])), 3)})
+            if im.get("normal"):
+                m["normalTexture"] = {"index": textura_de(im["normal"])}
         if opa < 1:
             m["alphaMode"] = "BLEND"
             m["doubleSided"] = True
@@ -463,11 +514,17 @@ def glb(grupos: dict, nombre: str = "Modelo") -> bytes:
         accesores.append({"bufferView": vista(ind, 34963), "componentType": 5123 if corto else 5125, "count": len(idx), "type": "SCALAR"})
         k = len(accesores)
         prims.append({"attributes": {"POSITION": k - 4, "NORMAL": k - 3, "COLOR_0": k - 2}, "indices": k - 1, "material": len(materiales) - 1})
+        if im and g.get("uv"):
+            uvb = struct.pack("<%df" % (2 * len(g["uv"])), *[c for q in g["uv"] for c in (q[0], -q[1])])
+            accesores.append({"bufferView": vista(uvb, 34962), "componentType": 5126, "count": len(g["uv"]), "type": "VEC2"})
+            prims[-1]["attributes"]["TEXCOORD_0"] = len(accesores) - 1
     while len(bin_) % 4:
         bin_.append(0)
     gltf = {"asset": {"version": "2.0", "generator": "Map Creator (piezas)"}, "scene": 0, "scenes": [{"nodes": [0]}],
             "nodes": [{"name": nombre[:80], "mesh": 0}], "meshes": [{"name": nombre[:80], "primitives": prims}],
             "materials": materiales, "accessors": accesores, "bufferViews": vistas, "buffers": [{"byteLength": len(bin_)}]}
+    if imgs:
+        gltf.update({"images": imgs, "textures": texs, "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]})
     js = json.dumps(gltf, separators=(",", ":")).encode()
     js += b" " * ((4 - len(js) % 4) % 4)
     total = 12 + 8 + len(js) + 8 + len(bin_)
@@ -586,7 +643,9 @@ def imagen(grupos: dict, px: int = 256) -> bytes:
     capas = []
     k = 0
     for g in grupos.values():
-        (cr, cg, cb), rug, met, opa, brillo = g["mat"]
+        (cr, cg, cb), rug, met, opa, brillo, kt = g["mat"]
+        if kt and g.get("medio"):
+            cr, cg, cb = g["medio"]
         alb = (_lin(cr), _lin(cg), _lin(cb))
         exp = 4 + 180 * (1 - rug) ** 3
         fuerza = (0.05 + 0.55 * (1 - rug) ** 2) * (1 + met)
@@ -789,13 +848,40 @@ def _nombres(ps, g) -> str:
     return "«" + "», «".join(n) + "»" + (" y %d más" % (len(g) - 3) if len(g) > 3 else "")
 
 
-def generar(piezas, nombre: str = "Modelo", arreglar: bool = False) -> tuple[bytes, str | None, dict]:
-    """Valida, revisa, construye y devuelve (glb, miniatura, resumen). resumen["piezas_json"] son las piezas normalizadas (para guardarlas)."""
+def imagenes_de(grupos: dict, propias: dict | None = None) -> dict:
+    """Imágenes de las texturas que usan los grupos: las de la base de disco; las propias ({id: {color, normal, medio}}) las pasa quien llama
+    (ya comprobado que la persona puede usarlas). Una textura que no está se queda en su color (sin romper)."""
+    ids = {g["mat"][5][0] for g in grupos.values() if g["mat"][5]}
+    if len(ids) > texturas.MAX_POR_MODELO:
+        raise ErrorModelo("Usa como mucho %d texturas distintas en un modelo (lleva %d)." % (texturas.MAX_POR_MODELO, len(ids)))
+    out = {}
+    for tid in ids:
+        if texturas.es_base(tid):
+            c, n = texturas.archivos_base(tid)
+            info = texturas.base()[tid]
+            try:
+                out[tid] = {"color": c.read_bytes(), "normal": n.read_bytes() if n else None, "rugosidad": float(info.get("rugosidad", 0.8)), "medio": info.get("color_medio")}
+            except OSError:
+                continue
+        elif propias and tid in propias:
+            out[tid] = propias[tid]
+    for g in grupos.values():   # color para la miniatura: el medio de la imagen por el tinte
+        kt = g["mat"][5]
+        if kt and kt[0] in out:
+            m = _color(out[kt[0]].get("medio") or "#999999")
+            t = _color(kt[4]) if kt[4] else (255, 255, 255)
+            g["medio"] = tuple(round(a * b / 255) for a, b in zip(m, t))
+    return out
+
+
+def generar(piezas, nombre: str = "Modelo", arreglar: bool = False, propias: dict | None = None) -> tuple[bytes, str | None, dict]:
+    """Valida, revisa, construye y devuelve (glb, miniatura, resumen). resumen["piezas_json"] son las piezas normalizadas (para guardarlas).
+    propias: imágenes de las texturas subidas por la persona que usa el modelo (ver imagenes_de)."""
     rev = revisar(validar(piezas), nombre, arreglar)
     ps, _tri, bajado = aligerar(rev["piezas"])
     desp: list = []
     grupos = construir(ps, desp)
-    datos = glb(grupos, nombre)
+    datos = glb(grupos, nombre, imagenes_de(grupos, propias))
     todos = [v for g in grupos.values() for v in g["v"]]
     tam = [round(max(v[k] for v in todos) - min(v[k] for v in todos), 3) for k in range(3)]
     return datos, miniatura(grupos), {"piezas": len(ps), "materiales": len(grupos), "triangulos": sum(len(g["t"]) for g in grupos.values()),
