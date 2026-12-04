@@ -35,11 +35,37 @@ Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El m
 | Cuenta | `quien_soy` |
 | Proyectos | `listar_proyectos`, `crear_proyecto` (en blanco con relieve, desde plantilla o desde un mapa de la biblioteca), `ver_proyecto`, `renombrar_proyecto`, `duplicar_proyecto`, `mover_a_papelera` |
 | Mapa | `buscar_catalogo`, `listar_objetos`, `colocar_objetos`, `crear_paredes`, `editar_objetos`, `borrar_objetos`, `generar_terreno` |
+| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa` (exactas, calculadas en el servidor) |
 | Versiones | `guardar_version`, `listar_versiones`, `restaurar_version` (guarda antes una automática) |
 | Intercambio | `exportar_proyecto` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_proyecto` |
-| Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas: caja, cilindro, cono, esfera, cúpula, prisma; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
+| Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
 
 Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en grados alrededor de Y.
+
+### Revisor automático
+
+`api/app/espacio.py` mide y revisa sin llamar a Claude, así que no cuesta nada:
+
+- `colocar_objetos`, `crear_paredes`, `editar_objetos` y `alinear_objetos` devuelven `revision`: lo que flota o está hundido, lo que se mete
+  en otra cosa (con un sitio libre propuesto), lo que está fuera del mapa y los tamaños irreales.
+- Cuando el asistente termina un encargo, se revisa lo que creó. Se arregla solo lo seguro: apoyar lo que debe estar apoyado, en 3 vueltas
+  como máximo. El resto se avisa. En el panel lo aplica el servidor; en el editor, el navegador (se deshace con Ctrl+Z).
+- Nunca mueve lo que no creó el asistente (`props.ia`), ni lo que va en alto: pájaros, lámparas, techos, puentes, lo anclado o lo marcado
+  `en_alto` (`props.libre`). En mapas con piezas base que solo ve el editor, avisa pero no mueve.
+- Lo que dijo queda en `asistente_sesiones.revisiones`; los mensajes guardados no cambian.
+
+### Modelos: formas, detalle y realismo
+
+- Formas: caja, cilindro, cono, esfera, cúpula, prisma, **torno** (perfil girado), **extrusion** (contorno), **tubo** (curva) y **loft**
+  (secciones). Con bisel, irregular, `repetir`, `espejo` y `material`. La guía completa está en `INSTRUCCIONES_MODELO` (`mcp_servidor.py`).
+- Las mallas están dos veces, en `api/app/mallas.py` y `sitio/src/creador/mallas.ts`. `prueba_mallas.py` comprueba que son iguales.
+- `detalle`: básico (hasta 6 000 triángulos), medio (25 000) o alto (70 000). Si se pasa, baja primero el detalle de las piezas pequeñas.
+- `estilo="realista"` (normal en la IA): bordes suaves, colores menos chillones y acabados creíbles. `"caricatura"` lo deja tal cual. Lo que
+  diseña una persona a mano en el creador no se toca.
+
+![Antes y después: Mustang, banco, árbol y farola](img/antes_despues.jpg)
+
+Se generan con `python api/pruebas/muestras_modelos.py`. «Antes» imita cómo los hacía el asistente; no son los modelos guardados de nadie.
 
 ### Lo que hace el editor del navegador
 

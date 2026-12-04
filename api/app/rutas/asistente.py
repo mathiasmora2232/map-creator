@@ -10,6 +10,7 @@ a llamar con los resultados. Así la API key se queda en el servidor y el estado
 """
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import defaultdict, deque
@@ -18,13 +19,15 @@ import anthropic
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
-from .. import config, db, modelos
+from .. import config, db, espacio, modelos, plataforma
 from ..mcp_servidor import INSTRUCCIONES_MODELO
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 from . import sesiones_asistente as SES
 
 router = APIRouter(prefix="/api/proyectos", tags=["asistente"])
+log = logging.getLogger("uvicorn.error")
 
 MAX_CUERPO = 4 * 1024 * 1024      # la conversación entera (con resultados de herramientas)
 MAX_MENSAJES = 400
@@ -38,11 +41,19 @@ protegido: el terreno generado lo rodea sin tocarlo. Usa estado_mapa para conoce
 para encontrar el identificador de un objeto antes de colocarlo. Si el catálogo no tiene lo que piden, diséñalo con crear_modelo y \
 colócalo con el tipo que devuelve.
 
+No calcules distancias a ojo: medir, buscar_espacio_libre y alinear_objetos dan el dato exacto. Al terminar, un revisor automático mira lo \
+que colocaste y apoya lo que quedó flotando o hundido; antes de acabar usa tú revisar_mapa con tus ids si colocaste varias cosas, y corrige lo \
+que diga. Lo que va en el aire a propósito lleva en_alto. No muevas objetos que no creaste sin decirlo.
+
 Antes de un cambio grande (generar terreno, colocar muchos objetos, borrar) guarda una versión con un nombre que diga qué vas a hacer, \
 para que el usuario pueda volver atrás. Si una petición es ambigua y el cambio es grande, pregunta antes. Cuando termines, cuenta en \
 pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usuario (normalmente español), también los comentarios breves entre herramientas."""
 
 N = {"type": "number"}
+PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
+_LOSA = {"type": "object", "properties": {
+    "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
+    "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
 HERRAMIENTAS = [
     {"name": "estado_mapa", "description": "Resumen del mapa abierto: nombre, límites del suelo base, cuántos objetos hay por tipo, el terreno (área, agua, zonas) y la selección.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
@@ -69,9 +80,19 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"objetos": {"type": "array", "items": {"type": "object", "properties": {
          "tipo": {"type": "string", "description": "id del catálogo (de buscar_catalogo)"}, "x": N, "z": N, "y": N,
          "giro": {**N, "description": "grados alrededor de Y"}, "escala": {**N, "description": "multiplica el tamaño (1 = normal)"},
-         "nombre": {"type": "string"}},
+         "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
+    {"name": "construir", "description": "Crea paredes, pisos, techos y escaleras con el mismo sistema que la construcción a mano: cada pieza se edita por separado y donde una escalera llega a un piso o techo se abre solo el hueco. No los imites con cajas.",
+     "input_schema": {"type": "object", "properties": {
+         "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"}}, "required": ["x1", "z1", "x2", "z2"]}},
+         "pisos": {"type": "array", "items": _LOSA},
+         "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
+         "escaleras": {"type": "array", "items": {"type": "object", "properties": {
+             "x": {**N, "description": "pie"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
+             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA)}, "lado": {"type": "string", "enum": ["izq", "der"]},
+             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"]}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
+         "additionalProperties": False}},
     {"name": "pintar_vegetacion", "description": "Pinta vegetación en un círculo (un objeto «vegetación» con todas las plantas).",
      "input_schema": {"type": "object", "properties": {"x": N, "z": N, "radio": N,
          "tipo": {"type": "string", "enum": ["arbol", "arbusto", "palmera", "mezcla"]}, "densidad": {**N, "description": "plantas por 100 m²"}},
@@ -84,12 +105,37 @@ HERRAMIENTAS = [
      "(privado), lo añade al proyecto y devuelve el tipo para colocar_objetos. " + INSTRUCCIONES_MODELO.replace("con proyecto, lo añade", "aquí siempre lo añade"),
      "input_schema": {"type": "object", "properties": {
          "nombre": {"type": "string"}, "descripcion": {"type": "string"}, "categoria": {"type": "string"},
+         "estilo": {"type": "string", "enum": ["realista", "caricatura"]}, "detalle": {"type": "string", "enum": list(modelos.DETALLES)},
          "piezas": {"type": "array", "items": {"type": "object", "properties": {
-             "forma": {"type": "string", "enum": ["caja", "cilindro", "cono", "esfera", "cupula", "prisma"]},
+             "forma": {"type": "string", "enum": list(modelos.FORMAS)},
              "centro": {"type": "array", "items": N}, "tamano": {"type": "array", "items": N}, "giro": {"type": "array", "items": N},
-             "color": {"type": "string"}, "rugosidad": N, "metal": N, "opacidad": N, "brillo": {"type": "boolean"}, "arriba": N},
+             "color": {"type": "string"}, "material": {"type": "string", "enum": list(modelos.MATERIALES)},
+             "rugosidad": N, "metal": N, "opacidad": N, "brillo": {"type": "boolean"}, "arriba": N, "bisel": N,
+             "perfil": PUNTOS, "camino": PUNTOS, "radio": N, "secciones": PUNTOS, "recto": {"type": "boolean"}, "irregular": N, "semilla": N,
+             "detalle": {"type": "string", "enum": list(modelos.DETALLES)},
+             "repetir": {"type": "object", "properties": {"veces": N, "paso": {"type": "array", "items": N}, "alrededor": {"type": "array", "items": N},
+                                                          "eje": {"type": "string"}, "arco": N, "variacion": N}},
+             "espejo": {"type": "string", "enum": ["x", "z", "xz"]}},
              "required": ["forma", "centro", "tamano"]}}},
          "required": ["nombre", "piezas"], "additionalProperties": False}},
+    {"name": "editar_objetos", "description": "Mueve, gira, escala o renombra objetos añadidos (ids «n…»). Solo lo que cambia: x, y, z, giro, escala (multiplica), nombre, en_alto.",
+     "input_schema": {"type": "object", "properties": {"cambios": {"type": "array", "items": {"type": "object", "properties": {
+         "id": {"type": "string"}, "x": N, "y": N, "z": N, "giro": N, "escala": N, "nombre": {"type": "string"}, "en_alto": {"type": "boolean"}}, "required": ["id"]}}},
+         "required": ["cambios"], "additionalProperties": False}},
+    {"name": "medir", "description": "Medidas exactas: objetos = ids a medir (tamaño, caja ya girada, suelo debajo, en qué apoyan); pares = [[id, id]] para la distancia de "
+     "centro a centro y de borde a borde; cerca_de = id del que quieres sus vecinos; puntos = [[x, z]] para la altura del terreno.",
+     "input_schema": {"type": "object", "properties": {"objetos": {"type": "array", "items": {"type": "string"}}, "pares": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+         "cerca_de": {"type": "string"}, "puntos": PUNTOS}, "additionalProperties": False}},
+    {"name": "buscar_espacio_libre", "description": "Sitios libres para un objeto de ancho × fondo (m), lo más cerca posible de (x, z): sin chocar, dentro del mapa y sin mucha cuesta.",
+     "input_schema": {"type": "object", "properties": {"ancho": N, "fondo": N, "x": N, "z": N, "radio": N, "margen": N, "giro": N, "alto": N, "cuantos": {"type": "integer"}},
+         "required": ["ancho", "fondo"], "additionalProperties": False}},
+    {"name": "alinear_objetos", "description": "Alinea con precisión. eje = la coordenada que se iguala; modo centro, min, max (por el borde) o repartir (mismo hueco entre bordes); "
+     "separacion (m) los pone en fila con ese hueco; referencia = id que no se mueve.",
+     "input_schema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "eje": {"type": "string", "enum": ["x", "z"]},
+         "modo": {"type": "string", "enum": ["centro", "min", "max", "repartir"]}, "separacion": N, "referencia": {"type": "string"}},
+         "required": ["ids", "eje"], "additionalProperties": False}},
+    {"name": "revisar_mapa", "description": "Revisa objetos (por defecto todos): flotando, hundidos, metidos unos en otros, fuera del mapa o de tamaño irreal. No cambia nada.",
+     "input_schema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": False}},
     {"name": "deshacer", "description": "Deshace el último paso del editor (Ctrl+Z). Para el terreno, deshace la última generación o trazo.",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string", "enum": ["objetos", "terreno"]}}, "required": ["que"], "additionalProperties": False}},
 ]
@@ -171,7 +217,7 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
         async with db.pool.acquire() as con:
             f = await SES.ficha(con, sid, uid)
             mensajes = await SES.mensajes_de(con, sid)
-            guardado = await con.fetchrow("SELECT sistema, contexto FROM asistente_sesiones WHERE id = $1", sid)
+            guardado = await con.fetchrow("SELECT sistema, contexto, revisiones FROM asistente_sesiones WHERE id = $1", sid)
         if f["origen"] != origen or (pid and f["proyecto_id"] != pid):
             raise HTTPException(409, {"error": "Esta conversación es de otro sitio: ábrela desde allí.", "code": "failed_precondition"})
         if cuerpo.get("desde") != len(mensajes):
@@ -191,8 +237,11 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
             if origen == "panel" and _contexto(f) != contexto:
                 contexto = _contexto(f)
                 nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + (contexto or "Esta conversación ya no es sobre nada en concreto.") + "</contexto>"})
+            aviso = (json.loads(guardado["revisiones"]) or {}).get(str(len(mensajes)))
+            if aviso:
+                nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + "Al terminar tu respuesta anterior, el revisor automático dijo: " + aviso + "</contexto>"})
             nuevo += bloques
-        sistema = guardado["sistema"] or (SISTEMA if origen == "editor" else SISTEMA_PANEL + "\n\nUsuario: %s. La conversación empezó el %s."
+        sistema = guardado["sistema"] or (SISTEMA if origen == "editor" else SISTEMA_CREADOR if origen == "creador" else SISTEMA_PANEL + "\n\nUsuario: %s. La conversación empezó el %s."
                                           % (usuario["nombre"] or "sin nombre", f["creado"].strftime("%Y-%m-%d")))
         _limitar(str(uid))
         n = len(mensajes)
@@ -210,7 +259,7 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
     async def seguir() -> dict:
         nonlocal n
         try:
-            r = await _llamar_claude(sistema, HERRAMIENTAS if origen == "editor" else await herramientas_panel(), mensajes + nuevos)
+            r = await _llamar_claude(sistema, HERRAMIENTAS if origen == "editor" else HERRAMIENTAS_CREADOR if origen == "creador" else await herramientas_panel(), mensajes + nuevos)
             if hay_texto:
                 guardar = nuevos
             else:
@@ -236,12 +285,95 @@ async def _turno(request: Request, usuario, origen: str, pid=None) -> StreamingR
                     async with db.pool.acquire() as con, con.transaction():
                         await SES.anadir(con, sid, n, [{"role": "user", "content": resultados}])
                     n += 1
-            return dict(r, resultados=resultados, acciones=acciones, n=n, titulo=titulo)
+            revision = ""
+            if origen == "panel" and not resultados and r.get("stop_reason") not in ("pause_turn", "refusal"):
+                try:
+                    revision = await _revisar_encargo(usuario, mensajes + nuevos)
+                    if revision:
+                        await SES.guardar_revision(sid, n, revision)
+                except Exception:      # la respuesta ya está guardada: que falle el revisor no la estropea
+                    log.exception("revisor automático")
+            return dict(r, resultados=resultados, acciones=acciones, n=n, titulo=titulo, revision=revision)
         except asyncpg.UniqueViolationError:
             raise HTTPException(409, {"error": "La conversación siguió en otra pestaña o dispositivo.", "code": "desactualizada"})
         finally:
             _ocupadas.discard(sid)
     return _con_latidos(seguir())
+
+
+async def _revisar_encargo(usuario, mensajes: list) -> str:
+    """Al terminar un encargo del panel: revisa lo que se creó desde el último texto del usuario y arregla lo seguro. No llama a Claude."""
+    usos, creados = {}, {}
+    ini = max((i for i, m in enumerate(mensajes) if m["role"] == "user" and (isinstance(m["content"], str) or any(b.get("type") == "text" for b in m["content"]))), default=0)
+    for m in mensajes[ini:]:
+        for b in m["content"] if isinstance(m["content"], list) else []:
+            if b.get("type") == "tool_use":
+                usos[b["id"]] = (b.get("name"), b.get("input") or {})
+            elif b.get("type") == "tool_result" and not b.get("is_error"):
+                nombre, ent = usos.get(b["tool_use_id"], ("", {}))
+                if nombre in ("colocar_objetos", "crear_paredes", "construir"):
+                    creados.setdefault(str(ent.get("proyecto")), []).extend(espacio.ids_de(b.get("content") or ""))
+    frases = []
+    for proy, ids in list(creados.items())[:5]:
+        pid = parsear_uuid(proy)
+        if not pid or not ids:
+            continue
+        await exigir_rol(proy, usuario, escritura=True)
+        async with db.pool.acquire() as con:
+            p = await plataforma.proyecto(con, pid)
+        r = await espacio.revisar_y_guardar(pid, p["mapa_inicial"], usuario, ids, set(ids))
+        frases.append(("«%s»: " % p["nombre"] if len(creados) > 1 else "") + r["resumen"])
+    return " ".join(frases)
+
+
+class Espacio(BaseModel):
+    op: str
+    datos: dict = {}
+    docs: dict[str, dict | None] = {}
+    sesion: str | None = None
+    n: int | None = None
+
+
+@router.post("/{pid}/espacio")
+async def medidas_editor(pid: str, d: Espacio, usuario=Depends(usuario_actual)):
+    """Medidas y revisor para el editor. docs = objetos que el editor tiene y quizá no ha guardado aún. No escribe en el mapa: los cambios los
+    aplica el editor, así se pueden deshacer. revisar con sesion y n guarda la frase en la conversación."""
+    await exigir_rol(pid, usuario, escritura=True)
+    if len(d.docs) > 2000:
+        raise HTTPException(400, {"error": "Demasiados objetos.", "code": "invalid_argument"})
+    p = parsear_uuid(pid)
+    async with db.pool.acquire() as con:
+        mapa = str(d.datos.get("mapa") or (await plataforma.proyecto(con, p))["mapa_inicial"])
+    m = await espacio.cargar(p, mapa, d.docs)
+    e = d.datos
+    try:
+        if d.op == "medir":
+            r = {}
+            if e.get("objetos"):
+                r.update(espacio.medir(m, [str(i) for i in e["objetos"]][:300]))
+            if e.get("pares") or e.get("cerca_de"):
+                r.update(espacio.distancias(m, e.get("pares") or [], e.get("cerca_de")))
+            if e.get("puntos"):
+                r.update(espacio.alturas(m, e["puntos"]))
+            return r
+        if d.op == "libre":
+            nums = {k: float(e[k]) for k in ("ancho", "fondo", "x", "z", "radio", "margen", "giro", "alto") if isinstance(e.get(k), (int, float))}
+            return espacio.espacio_libre(m, **nums, cuantos=int(e.get("cuantos") or 3))
+        if d.op == "alinear":
+            return espacio.alinear(m, [str(i) for i in e.get("ids") or []][:300], str(e.get("eje")), str(e.get("modo") or "centro"), e.get("separacion"), e.get("referencia"))
+        if d.op == "revisar":
+            ids = [str(i) for i in e["ids"]] if isinstance(e.get("ids"), list) else None
+            r = espacio.revisar(m, ids, set(ids or []) if e.get("propios") else set(), espacio.RONDAS if e.get("propios") else 1)
+            r["resumen"] = espacio.resumen(r)
+            if d.sesion and d.n:
+                sid = parsear_uuid(d.sesion)
+                async with db.pool.acquire() as con:
+                    await SES.ficha(con, sid, usuario["id"])
+                await SES.guardar_revision(sid, d.n, r["resumen"])
+            return r
+    except (TypeError, ValueError):
+        raise HTTPException(400, {"error": "Datos no válidos.", "code": "invalid_argument"})
+    raise HTTPException(400, {"error": "Operación no válida.", "code": "invalid_argument"})
 
 
 @router.post("/{pid}/asistente")
@@ -308,7 +440,10 @@ Cómo trabajar:
 base, centrado en 0,0) y busca los ids en buscar_catalogo antes de colocar. Distribuye con criterio (separaciones reales, alineado a \
 caminos o paredes, sin amontonar) y respeta los límites del mapa.
 - Si el catálogo no tiene lo que pide, diseña el objeto con crear_modelo (pasa proyecto para añadirlo y colócalo con su tipo modelo:<id>). \
-Piensa las medidas reales y compón con bastantes piezas para que se reconozca: patas, respaldos, marcos, tejados, detalles.
+Piensa las medidas reales y hazlo realista (formas curvas, bordes suaves, materiales creíbles, detalle por capas), no de caricatura salvo que \
+la pida. Si pide mucho detalle, detalle="alto".
+- Usa las medidas exactas de las herramientas (medir_objetos, medir_distancias, buscar_espacio_libre, altura_terreno, alinear_objetos) en vez \
+de calcular a ojo, y corrige lo que digan las «revision» de los resultados antes de terminar.
 - Antes de cambios grandes en un mapa existente (muchos objetos, borrar, restaurar) guarda una versión. Pregunta antes de borrar o mandar \
 a la papelera algo que el usuario no haya nombrado claramente.
 - El terreno y las exportaciones 3D los calcula el editor del navegador: dilo y da el enlace del editor que devuelven las herramientas.
@@ -371,18 +506,18 @@ async def asistente_panel(request: Request, usuario=Depends(usuario_actual)):
 # herramienta definir_modelo (no se guarda nada: el creador la pinta y el usuario decide). Si las piezas no valen, se le devuelve el
 # error una vez para que las corrija. La respuesta va con «latidos» (espacios) mientras Claude piensa: así Cloudflare no corta a los 100 s.
 
-SISTEMA_PIEZAS = """Eres el diseñador 3D del creador de assets de Map Creator. Construyes objetos para mapas de juegos con piezas simples y \
+SISTEMA_PIEZAS = """Eres el diseñador 3D del creador de assets de Map Creator. Construyes objetos para mapas de juegos con piezas y \
 respondes SIEMPRE llamando a la herramienta definir_modelo con el modelo completo.
 
 """ + INSTRUCCIONES_MODELO + """
 
 Cómo diseñar:
 - Piensa primero en las medidas reales del objeto (una puerta mide 2 m, una silla 0,45 m de asiento, un coche 4,2 × 1,8 m) y en sus partes \
-reconocibles. Compón con suficientes piezas para que se entienda a primera vista (entre 6 y 120), sin piezas sueltas flotando: las que \
+reconocibles. Compón con suficientes piezas para que se vea real (entre 6 y 120), sin piezas sueltas flotando: las que \
 se tocan se solapan un poco.
 - La base del objeto en y = 0, centrado en X y Z, el frente mirando a +Z.
 - Pon a cada pieza un nombre corto en el idioma del usuario («Pata delantera izq.», «Tejado»): se ven en la lista del editor.
-- Colores con matices realistas; metal para metales, opacidad 0,35 para vidrio, brillo para luces.
+- Realista salvo que pidan caricatura. Usa material, bisel, torno, loft y tubo; las repeticiones con repetir y lo simétrico con espejo.
 - Si te dan el modelo actual y piden un cambio, devuelve el modelo ENTERO con el cambio aplicado y conserva lo demás igual (mismas piezas, \
 medidas y colores). Si hay piezas seleccionadas y el cambio es ambiguo («hazlo rojo», «más grande»), aplícalo solo a esas.
 - En mensaje cuenta en una o dos frases, en el idioma del usuario, qué hiciste."""
@@ -394,6 +529,7 @@ HERRAMIENTA_PIEZAS = {
     "input_schema": {"type": "object", "properties": {
         "nombre": {"type": "string", "description": "nombre corto del objeto"},
         "mensaje": {"type": "string", "description": "qué hiciste, en una o dos frases"},
+        "estilo": {"type": "string", "enum": ["realista", "caricatura"]}, "detalle": {"type": "string", "enum": list(modelos.DETALLES)},
         "piezas": {"type": "array", "items": {"type": "object", "properties": dict(_PIEZA["properties"], nombre={"type": "string"}),
                                               "required": _PIEZA["required"]}}},
         "required": ["nombre", "mensaje", "piezas"], "additionalProperties": False},
@@ -418,7 +554,8 @@ async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: lis
             ps = e.get("piezas") or []
             if len(ps) > MAX_PIEZAS_IA:
                 raise modelos.ErrorModelo("Máximo %d piezas." % MAX_PIEZAS_IA)
-            limpias = modelos.a_json(modelos.validar(ps))
+            prep = await asyncio.to_thread(modelos.preparar, ps, str(e.get("nombre") or nombre or "Modelo"), e.get("estilo") or "realista", e.get("detalle"))
+            limpias = prep["piezas"]
         except modelos.ErrorModelo as err:
             if intento:
                 return {"piezas": None, "mensaje": "La IA devolvió piezas no válidas (%s). Prueba otra vez." % err}
@@ -426,7 +563,7 @@ async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: lis
                          {"role": "user", "content": [{"type": "tool_result", "tool_use_id": uso.get("id"), "is_error": True,
                                                        "content": "Piezas no válidas: %s. Corrígelo y vuelve a llamar a definir_modelo." % err}]}]
             continue
-        return {"piezas": limpias, "nombre": str(e.get("nombre") or nombre or "Modelo")[:80], "mensaje": str(e.get("mensaje") or "")[:600]}
+        return {"piezas": limpias, "nombre": str(e.get("nombre") or nombre or "Modelo")[:80], "mensaje": (str(e.get("mensaje") or "")[:600] + " " + prep["resumen"]).strip(), "revision": prep["revision"]}
     return {"piezas": None, "mensaje": "No se pudo generar el modelo."}
 
 
@@ -468,3 +605,40 @@ async def asistente_piezas(request: Request, usuario=Depends(usuario_actual)):
     seleccion = [i for i in (cuerpo.get("seleccion") or []) if isinstance(i, int)][:200]
     _limitar(str(usuario["id"]))
     return _con_latidos(_disenar(pedido, piezas, str(cuerpo.get("nombre") or "")[:80], seleccion))
+
+
+# ───────────── chat del creador de assets ─────────────
+# La burbuja de /creador: una conversación guardada, como las demás. Las herramientas las ejecuta el navegador sobre el modelo abierto
+# (sitio/src/creador/chat.ts); cada cambio se puede deshacer y no se guarda en la biblioteca hasta que el usuario pulsa Guardar.
+
+SISTEMA_CREADOR = """Eres el asistente del creador de assets de Map Creator y conversas con el usuario mientras diseña un objeto 3D con piezas \
+simples. Ves y cambias el modelo abierto con las herramientas.
+
+""" + INSTRUCCIONES_MODELO + """
+
+Cómo trabajar:
+- El usuario también cambia el modelo a mano entre mensajes: antes de cambiar algo, llama a ver_modelo.
+- definir_modelo sustituye el modelo ENTERO: devuelve todas las piezas y conserva igual lo que no te pidieron cambiar. Si hay piezas \
+seleccionadas y el pedido es ambiguo («hazlo rojo»), aplícalo solo a esas.
+- Medidas reales, base en y = 0, centrado en X y Z, el frente mirando a +Z. Entre 6 y 120 piezas, sin piezas sueltas flotando y con un nombre \
+corto cada una en el idioma del usuario. Realista salvo que pidan caricatura.
+- El resultado de definir_modelo trae revision: si queda algo pendiente (piezas sueltas, medidas raras), corrígelo y vuelve a llamarla, como \
+mucho dos veces.
+- Si solo pregunta algo (cómo usar el creador, ideas, medidas), responde sin cambiar el modelo.
+- No puedes guardar: dile que pulse Guardar cuando le guste, o Deshacer si no.
+- Responde en el idioma del usuario (normalmente español), breve y claro."""
+
+HERRAMIENTAS_CREADOR = [
+    {"name": "ver_modelo", "description": "El modelo abierto: nombre, piezas (en orden) e índices de las seleccionadas.",
+     "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "definir_modelo", "description": "Sustituye el modelo abierto por este (todas las piezas). El usuario puede deshacerlo.",
+     "input_schema": {"type": "object", "properties": {k: v for k, v in HERRAMIENTA_PIEZAS["input_schema"]["properties"].items() if k != "mensaje"},
+                      "required": ["piezas"], "additionalProperties": False}},
+]
+
+
+@panel.post("/creador")
+async def asistente_creador(request: Request, usuario=Depends(usuario_actual)):
+    if not config.ASISTENTE_ACTIVO:
+        raise HTTPException(503, {"error": "La IA no está configurada en este servidor (falta ANTHROPIC_API_KEY).", "code": "unavailable"})
+    return await _turno(request, usuario, "creador")

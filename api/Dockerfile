@@ -18,6 +18,7 @@ COPY scripts/build.mjs scripts/catalogo.mjs ./scripts/
 COPY sitio/src ./sitio/src
 COPY editor/tsconfig.json ./editor/tsconfig.json
 COPY editor/src ./editor/src
+COPY editor/lib ./editor/lib
 RUN npm run tipos && npm run build -- --min --sin-motor
 
 # Etapa 2: la API con los estáticos ya compilados.

@@ -521,7 +521,7 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .chat-msjs .m-ia h4{margin:4px 0 6px;font-size:14.5px}.chat-msjs .m-ia a{color:var(--azul)}
 .chat-msjs .m-ia code{font:12.5px var(--mono);background:var(--panel);padding:1px 4px;border-radius:4px}
 .chat-msjs .m-her{align-self:flex-start;font-size:12.5px;color:var(--fg2);display:flex;gap:6px;align-items:center}
-.chat-msjs .m-her.ok::before{content:'✓';color:var(--ok)}.chat-msjs .m-her.err::before{content:'✕';color:var(--err)}
+.chat-msjs .m-her.ok::before{content:'✓';color:var(--ok)}.chat-msjs .m-her.err::before{content:'✕';color:var(--err)}.chat-msjs .m-her.av::before{content:'!';font-weight:700;color:var(--err)}
 .chat-msjs .m-her.va::before{content:'';width:10px;height:10px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--acc);animation:chatGira .8s linear infinite}
 @keyframes chatGira{to{transform:rotate(360deg)}}
 .chat-msjs .m-err{align-self:stretch;color:var(--err);font-size:13px;border:1px solid var(--err);border-radius:8px;padding:7px 10px}

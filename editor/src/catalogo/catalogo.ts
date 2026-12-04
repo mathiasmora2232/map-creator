@@ -303,9 +303,9 @@
       }
       case 'trailer': return escalar([B(0, 1.3, 0, 12.5, 0.2, 2.5, col), B(0, 1.05, 0.5, 12.3, 0.3, 0.15, '#2a2a2a'), B(0, 1.05, -0.5, 12.3, 0.3, 0.15, '#2a2a2a'), Rueda(-4.6, 0.5, 0.95, 1.0, 0.5), Rueda(-4.6, 0.5, -0.95, 1.0, 0.5), Rueda(-3.4, 0.5, 0.95, 1.0, 0.5), Rueda(-3.4, 0.5, -0.95, 1.0, 0.5), Rueda(-2.2, 0.5, 0.95, 1.0, 0.5), Rueda(-2.2, 0.5, -0.95, 1.0, 0.5), B(3.8, 0.62, 0.8, 0.12, 1.1, 0.12, '#333333'), B(3.8, 0.62, -0.8, 0.12, 1.1, 0.12, '#333333'), B(-6.2, 0.85, 0, 0.15, 0.15, 2.3, '#c33333')], [12.5, 1.5, 2.5], e);
       case 'nota': { if (window.OONotas) return OONotas.partes(e, o); /* (2.1 pro f5) pin grande con caja para el clic y estado (notas_pro.js) */ const foto = o.fotos && o.fotos.length; return [Cy(0, 1.1, 0, 0.06, 2.2, '#7a1f1f'), Sp(0, 2.3, 0, 0.5, 0.5, 0.5, foto ? '#1f6feb' : '#e53935')]; }
-      case 'habitacion': { const el = +e.elevacion || 0, g = e.grosor != null && isFinite(+e.grosor) ? Math.max(0.005, +e.grosor) : 0.03; return [{ f: 'poly', pts: e.puntos || [], y: 0.012 + el, grosor: g, c: col, agujeros: (Array.isArray(e.agujeros) ? e.agujeros : []).concat(e.agujeros_auto ? Object.values(e.agujeros_auto) : []) }]; } /* (2.1 pro f3) agujeros_auto: los abren las escaleras (escaleras.js) */ /* (2.1 pro) elevación, grosor y agujeros del piso */
+      case 'habitacion': { const el = +e.elevacion || 0, g = e.grosor != null && isFinite(+e.grosor) ? Math.max(0.005, +e.grosor) : 0.03; return OO.losa({ f: 'poly', pts: e.puntos || [], y: 0.012 + el, grosor: g, c: col }, e); } /* (2.1 pro f3) agujeros_auto: los abren las escaleras (escaleras.js) */ /* (2.1 pro) elevación, grosor y agujeros del piso */
       case 'fundacion': return window.OOFundaciones ? OOFundaciones.partes(e) : [B(0, (+e.elevacion || 0.5) / 2, 0, +e.sx || 4, +e.elevacion || 0.5, +e.sz || 4, col)]; /* (2.1 pro) fundaciones.js */
-      case 'techo': if (e.forma && window.OOTechos) return OOTechos.partes(e, col); /* (2.1 pro f3) cubiertas paramétricas (techos.js) */ { const g = +e.grosor || 0.15; return [{ f: 'poly', pts: e.puntos || [], y: 0, grosor: g, c: col, agujeros: (Array.isArray(e.agujeros) ? e.agujeros : []).concat(e.agujeros_auto ? Object.values(e.agujeros_auto) : []) }]
+      case 'techo': if (e.forma && window.OOTechos) return OOTechos.partes(e, col); /* (2.1 pro f3) cubiertas paramétricas (techos.js) */ { const g = +e.grosor || 0.15; return OO.losa({ f: 'poly', pts: e.puntos || [], y: 0, grosor: g, c: col }, e)
         .concat((Array.isArray(e.claraboyas) ? e.claraboyas : []).filter((v?) => Array.isArray(v) && v.length >= 3).map((v?) => ({ f: 'poly', pts: v, y: g - 0.03, grosor: 0.02, c: '#bfe3f0', t: true }))); } /* huecos propios (huecos_losas.js), de escalera (escaleras.js) y claraboyas */
       case 'escalera': case 'rampa': if (window.OOEscaleras) return OOEscaleras.partes(e, col, base); break; /* (2.1 pro f3) escaleras.js */
       case 'baranda': if (window.OORevestimientos) return OORevestimientos.baranda(e, col); break;
@@ -319,5 +319,11 @@
     return [B(0, 0.5, 0, 1, 1, 1, col)];
   }
 
-  window.OO = { MATERIALES, MAT_MURO, MAT_SUELO, muestra, OBJ, COCHES, CONTS, CATEGORIAS, ITEMS, construir, tramos, huecoDe, oscuro, B, MARCO };
+  /* losa con sus huecos (propios y de escaleras): se recorta de verdad, así valen los que se montan, tocan el borde o la parten */
+  function losa(pt?, e?) {
+    const huecos = (Array.isArray(e.agujeros) ? e.agujeros : []).concat(e.agujeros_auto ? Object.values(e.agujeros_auto) : []);
+    if (!huecos.length || !window.OORecorte) return [Object.assign(pt, { agujeros: huecos })];
+    return OORecorte.losa(pt.pts, huecos).map((l?) => Object.assign({}, pt, l));
+  }
+  window.OO = { losa, MATERIALES, MAT_MURO, MAT_SUELO, muestra, OBJ, COCHES, CONTS, CATEGORIAS, ITEMS, construir, tramos, huecoDe, oscuro, B, MARCO };
 })();

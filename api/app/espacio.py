@@ -1,0 +1,599 @@
+"""Medidas exactas y revisor del mapa: se calcula aquí, en el servidor, para que el asistente no tenga que adivinar (ni gaste llamadas).
+
+Cada objeto es una «huella» (polígono convexo en planta, ya girado y escalado) y un tramo de alturas [y0, y1]. Para objetos girados solo
+alrededor de Y, que son casi todos, es exacto; si además están inclinados, se usa la caja que los envuelve.
+
+El terreno se lee de terreno/hm-<mapa> (mismo formato e interpolación que OOTerreno.alturaEn). Lo que está dentro del mapa base de las
+plantillas antiguas no se conoce aquí (vive en el editor): en esos mapas el revisor avisa de lo que parece flotar, pero no lo mueve.
+"""
+import base64
+import json
+import math
+import re
+import struct
+
+from . import db, modelos, plataforma
+from .modelos import _llano
+
+TOL = 0.05
+RONDAS = 3
+MAX_AVISOS = 30
+
+
+# ───────────── tamaño y huella ─────────────
+
+def _n(v, d=0.0) -> float:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else d
+
+
+def base_tipo(t) -> str:
+    return str(t or "").split(":")[0]
+
+
+def medidas(tipo: str, d: dict) -> tuple[float, float, float]:
+    """Tamaño [x, y, z] sin girar. Los objetos paramétricos mal guardados (1 cm) usan el del catálogo."""
+    s = [_n(d.get(k)) for k in ("sx", "sy", "sz")]
+    if min(s) <= 0.011 and str(tipo).startswith(("proc:", "kit:")):
+        it = plataforma.item_catalogo(str(tipo))
+        c = (it or {}).get("datos") or {}
+        s = [max(a, _n(c.get(k))) for a, k in zip(s, ("sx", "sy", "sz"))]
+    return tuple(max(0.01, x) for x in s)
+
+
+def _envolvente(P):
+    P = sorted(set((round(x, 6), round(z, 6)) for x, z in P))
+    if len(P) < 3:
+        return P
+
+    def mitad(Q):
+        h = []
+        for p in Q:
+            while len(h) > 1 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 1e-12:
+                h.pop()
+            h.append(p)
+        return h
+    return mitad(P)[:-1] + mitad(P[::-1])[:-1]
+
+
+def _girar(x, z, grados):
+    a = math.radians(grados)
+    c, s = math.cos(a), math.sin(a)
+    return x * c + z * s, -x * s + z * c
+
+
+def objeto(id_: str, doc: dict) -> dict | None:
+    """Documento del mapa → objeto medido, o None si no ocupa sitio (notas, huecos, vegetación pintada…)."""
+    tipo, d = str(doc.get("tipo") or ""), doc.get("datos") or {}
+    b = base_tipo(tipo)
+    if b in ("nota", "hueco", "puerta", "ventana", "vegetacion", "cota") or isinstance(d.get("plantas"), list):
+        return None
+    x, y, z = _n(d.get("x")), _n(d.get("y")), _n(d.get("z"))
+    sx, sy, sz = medidas(tipo, d)
+    g, gx, gz = _n(d.get("giroY")), _n(d.get("incX")), _n(d.get("incZ"))
+    props = doc.get("props") or {}
+    o = {"id": id_, "tipo": tipo, "base": b, "nombre": props.get("nombre") or "", "subtipo": d.get("subtipo"), "x": x, "y": y, "z": z, "giro": g, "tam": (sx, sy, sz),
+         "ia": bool(props.get("ia")), "libre": bool(props.get("libre")), "soporte": d.get("soporte"), "origen": d.get("origen"), "inclinado": bool(gx or gz)}
+    puntos = d.get("puntos")
+    if isinstance(puntos, list) and len(puntos) >= 3 and b in ("fundacion", "habitacion", "techo", "suelo"):
+        try:
+            P = [(float(p[0]), float(p[1])) if isinstance(p, (list, tuple)) else (float(p["x"]), float(p["z"])) for p in puntos]
+        except (TypeError, ValueError, KeyError, IndexError):
+            return None
+        o["contorno"] = P
+        o["huella"] = _envolvente(P)
+        o["y0"], o["y1"] = y, y + (sy if sy > 0.011 else 0.2)
+        return o if len(o["huella"]) >= 3 else None
+    cy = y if d.get("origen") == "centro" else y + sy / 2
+    if gx or gz:
+        # mismo orden que el editor (YXZ)
+        ax, ay, az = math.radians(gx), math.radians(g), math.radians(gz)
+        pts = []
+        for i in (-1, 1):
+            for j in (-1, 1):
+                for k in (-1, 1):
+                    px, py, pz = i * sx / 2, j * sy / 2 + (0 if d.get("origen") == "centro" else sy / 2), k * sz / 2     # gira sobre su punto de apoyo
+                    px, py = px * math.cos(az) - py * math.sin(az), px * math.sin(az) + py * math.cos(az)
+                    py, pz = py * math.cos(ax) - pz * math.sin(ax), py * math.sin(ax) + pz * math.cos(ax)
+                    px, pz = px * math.cos(ay) + pz * math.sin(ay), -px * math.sin(ay) + pz * math.cos(ay)
+                    pts.append((x + px, y + py, z + pz))
+        o["huella"] = _envolvente([(p[0], p[2]) for p in pts])
+        o["y0"], o["y1"] = min(p[1] for p in pts), max(p[1] for p in pts)
+    else:
+        o["huella"] = [(x + a, z + c) for a, c in (_girar(i * sx / 2, j * sz / 2, g) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1)))]
+        if _area(o["huella"]) < 0:
+            o["huella"].reverse()
+        o["y0"], o["y1"] = cy - sy / 2, cy + sy / 2
+    return o if len(o["huella"]) >= 3 else None
+
+
+def _area(P):
+    return sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P))) / 2
+
+
+def dentro(x, z, P) -> bool:
+    r = False
+    for i in range(len(P)):
+        (x1, z1), (x2, z2) = P[i], P[i - 1]
+        if (z1 > z) != (z2 > z) and x < (x2 - x1) * (z - z1) / (z2 - z1) + x1:
+            r = not r
+    return r
+
+
+def _seg(p, a, b):
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    L = dx * dx + dz * dz
+    u = 0 if L < 1e-12 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L))
+    q = (a[0] + dx * u, a[1] + dz * u)
+    return math.hypot(p[0] - q[0], p[1] - q[1])
+
+
+def penetracion(A, B) -> float:
+    """Cuánto se meten dos polígonos convexos uno en otro (m); ≤ 0 si no se tocan."""
+    menor = math.inf
+    for P in (A, B):
+        for i in range(len(P)):
+            ex, ez = P[(i + 1) % len(P)][0] - P[i][0], P[(i + 1) % len(P)][1] - P[i][1]
+            ln = math.hypot(ex, ez)
+            if ln < 1e-9:
+                continue
+            nx, nz = ez / ln, -ex / ln
+            pa, pb = [p[0] * nx + p[1] * nz for p in A], [p[0] * nx + p[1] * nz for p in B]
+            menor = min(menor, min(max(pa), max(pb)) - max(min(pa), min(pb)))
+            if menor <= 0:
+                return menor
+    return menor
+
+
+def distancia_planta(A, B) -> float:
+    if penetracion(A, B) > 0:
+        return 0.0
+    m = math.inf
+    for P, Q in ((A, B), (B, A)):
+        for p in P:
+            for i in range(len(Q)):
+                m = min(m, _seg(p, Q[i], Q[(i + 1) % len(Q)]))
+    return m
+
+
+# ───────────── el mapa: terreno, límites y objetos ─────────────
+
+class Mapa:
+    def __init__(self, mapa: str, cambios: dict, terreno: dict, mapas: dict):
+        self.mapa = mapa
+        self.docs = {(d.get("id_objeto") or k): (k, d) for k, d in cambios.items() if plataforma._es_objeto(d, mapa)}
+        self.objetos = {}
+        for i, (_, d) in self.docs.items():
+            o = objeto(i, d)
+            if o:
+                self.objetos[i] = o
+        m = mapas.get(mapa) or {}
+        self.suelo = (_n(m.get("ancho")), _n(m.get("largo"))) if m.get("ancho") and m.get("largo") else None   # centrado en 0,0
+        self.pendiente = bool(terreno.get("gen-" + mapa)) or bool(m.get("generar") and not m.get("generado"))
+        self.t = None
+        t = terreno.get("hm-" + mapa)
+        if t:
+            try:
+                crudo = base64.b64decode(t.get("alturas") or "")
+                nx, nz = int(t["nx"]), int(t["nz"])
+                if len(crudo) >= nx * nz * 2 and nx > 1 and nz > 1 and _n(t.get("paso")) > 0:
+                    self.t = {"x0": _n(t["x0"]), "z0": _n(t["z0"]), "paso": _n(t["paso"]), "nx": nx, "nz": nz, "a": struct.unpack("<%dh" % (nx * nz), crudo[:nx * nz * 2]), "agua": t.get("agua")}
+            except (KeyError, ValueError, TypeError, struct.error):
+                self.t = None
+
+    @property
+    def conocido(self) -> bool:
+        """Si se sabe todo lo que hay debajo (mapas en blanco). En las plantillas antiguas hay piezas que solo conoce el editor."""
+        return self.suelo is not None
+
+    def en_base(self, x, z) -> bool:
+        return bool(self.suelo) and abs(x) <= self.suelo[0] / 2 and abs(z) <= self.suelo[1] / 2
+
+    def altura(self, x: float, z: float) -> float:
+        t = self.t
+        h = 0.0
+        if t:
+            fi, fj = (x - t["x0"]) / t["paso"], (z - t["z0"]) / t["paso"]
+            i, j = max(0, min(t["nx"] - 2, math.floor(fi))), max(0, min(t["nz"] - 2, math.floor(fj)))
+            u, v = min(1, max(0, fi - i)), min(1, max(0, fj - j))
+            a, nx = t["a"], t["nx"]
+            h = ((a[j * nx + i] * (1 - u) + a[j * nx + i + 1] * u) * (1 - v) + (a[(j + 1) * nx + i] * (1 - u) + a[(j + 1) * nx + i + 1] * u) * v) / 100
+        return max(0.0, h) if self.en_base(x, z) else h
+
+    def fuera(self, x, z) -> bool:
+        if self.t:
+            t = self.t
+            return not (t["x0"] <= x <= t["x0"] + (t["nx"] - 1) * t["paso"] and t["z0"] <= z <= t["z0"] + (t["nz"] - 1) * t["paso"])
+        if self.suelo and not self.pendiente:
+            return not (abs(x) <= self.suelo[0] / 2 + 0.01 and abs(z) <= self.suelo[1] / 2 + 0.01)
+        return False
+
+    def apoyo(self, o, sin=()) -> tuple[float, str]:
+        """La superficie más alta en la que puede descansar el objeto y qué es."""
+        x, z = _centro(o)
+        mejor = (self.altura(x, z), "el suelo")
+        for p in self.objetos.values():
+            if p["id"] == o["id"] or p["id"] in sin or p["base"] in NO_APOYA or _LIGERO.search(_etq(p)) or NO_SOSTIENE.search(_etq(p)):
+                continue
+            # la cara de arriba tiene que quedar por debajo de casi todo el objeto
+            if p["y1"] > o["y0"] + max(TOL, 0.3 * (o["y1"] - o["y0"])):
+                continue
+            if p["y1"] > mejor[0] and dentro(x, z, p.get("contorno") or p["huella"]):
+                mejor = (p["y1"], "«%s»" % nombre(p))
+        return mejor
+
+
+async def cargar(pid, mapa: str, frescos: dict | None = None) -> Mapa:
+    """frescos = {id: documento} que el editor tiene y quizá aún no guardó (None = borrado)."""
+    async with db.pool.acquire() as con:
+        c, t, m = [await plataforma.leer_col(con, pid, k) for k in ("cambios", "terreno", "mapas")]
+    for k, d in (frescos or {}).items():
+        c = {a: b for a, b in c.items() if not (isinstance(b, dict) and (b.get("id_objeto") or a) == k)}
+        if isinstance(d, dict):
+            c[k] = dict(d, mapa=mapa, accion="agregar", id_objeto=k)
+    return Mapa(mapa, c, t, m)
+
+
+def _centro(o):
+    if o.get("contorno"):
+        P = o["huella"]
+        return sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P)
+    return o["x"], o["z"]
+
+
+def nombre(o) -> str:
+    if o["nombre"]:
+        return o["nombre"]
+    it = next((i for i in plataforma.catalogo()["items"] if i["tipo"] == o["tipo"] and o["subtipo"] and (i.get("datos") or {}).get("subtipo") == o["subtipo"]), None) \
+        or plataforma.item_catalogo(o["tipo"])
+    return it["nombre"] if it else o["tipo"].split(":")[-1].replace("_", " ")
+
+
+def _etq(o) -> str:
+    return _llano(o["tipo"].split(":")[-1] + " " + nombre(o) + " " + o["base"]).replace("_", " ")
+
+
+# ───────────── medidas para el asistente ─────────────
+
+def _r(v):
+    return round(v, 3)
+
+
+def ficha(m: Mapa, o: dict) -> dict:
+    xs, zs = [p[0] for p in o["huella"]], [p[1] for p in o["huella"]]
+    x, z = _centro(o)
+    ap, que = m.apoyo(o)
+    return {"id": o["id"], "nombre": nombre(o), "tipo": o["tipo"], "centro": [_r(x), _r((o["y0"] + o["y1"]) / 2), _r(z)], "giro": _r(o["giro"]),
+            "tamano_propio_m": [_r(a) for a in o["tam"]],
+            "caja_m": {"desde": [_r(min(xs)), _r(o["y0"]), _r(min(zs))], "hasta": [_r(max(xs)), _r(o["y1"]), _r(max(zs))]},
+            "tamano_ocupado_m": [_r(max(xs) - min(xs)), _r(o["y1"] - o["y0"]), _r(max(zs) - min(zs))],
+            "esquinas_xz": [[_r(a), _r(b)] for a, b in o["huella"]], "altura_del_suelo": _r(m.altura(x, z)), "apoya_en": que, "separacion_del_apoyo_m": _r(o["y0"] - ap)}
+
+
+def medir(m: Mapa, ids: list[str]) -> dict:
+    no = [i for i in ids if i not in m.objetos]
+    return {"objetos": [ficha(m, m.objetos[i]) for i in ids if i in m.objetos], "no_encontrados": no}
+
+
+def distancia(a: dict, b: dict) -> dict:
+    (ax, az), (bx, bz) = _centro(a), _centro(b)
+    ay, by = (a["y0"] + a["y1"]) / 2, (b["y0"] + b["y1"]) / 2
+    h = distancia_planta(a["huella"], b["huella"])
+    v = max(0.0, a["y0"] - b["y1"], b["y0"] - a["y1"])
+    r = {"centro_a_centro_m": _r(math.dist((ax, ay, az), (bx, by, bz))), "centro_a_centro_en_planta_m": _r(math.hypot(ax - bx, az - bz)),
+         "borde_a_borde_m": _r(math.hypot(h, v)), "borde_a_borde_en_planta_m": _r(h), "separacion_vertical_m": _r(v)}
+    if h == 0 and v == 0:
+        r["se_meten_m"] = _r(min(penetracion(a["huella"], b["huella"]), min(a["y1"], b["y1"]) - max(a["y0"], b["y0"])))
+    return r
+
+
+def distancias(m: Mapa, pares: list, cerca_de: str | None = None, limite: int = 10) -> dict:
+    out, no = [], []
+    for p in (pares or [])[:200]:
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise plataforma.error("Cada par son dos ids: [a, b].")
+        a, b = str(p[0]), str(p[1])
+        if a not in m.objetos or b not in m.objetos:
+            no += [i for i in (a, b) if i not in m.objetos]
+            continue
+        out.append(dict({"a": a, "b": b}, **distancia(m.objetos[a], m.objetos[b])))
+    r = {"distancias": out, "no_encontrados": no}
+    if cerca_de:
+        o = m.objetos.get(cerca_de)
+        if not o:
+            raise plataforma.error("No encuentro el objeto «%s» (o no ocupa sitio)." % cerca_de)
+        v = sorted((dict({"id": q["id"], "nombre": nombre(q)}, **distancia(o, q)) for q in m.objetos.values() if q is not o), key=lambda d: d["borde_a_borde_m"])
+        r["vecinos"] = v[:max(1, min(50, limite))]
+    return r
+
+
+def alturas(m: Mapa, puntos: list) -> dict:
+    out = []
+    for p in (puntos or [])[:500]:
+        if not isinstance(p, (list, tuple)) or len(p) != 2 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in p):
+            raise plataforma.error("Cada punto es [x, z].")
+        x, z = float(p[0]), float(p[1])
+        d = m.t["paso"] if m.t else 1.0
+        gx, gz = (m.altura(x + d, z) - m.altura(x - d, z)) / (2 * d), (m.altura(x, z + d) - m.altura(x, z - d)) / (2 * d)
+        h = m.altura(x, z)
+        out.append({"x": x, "z": z, "altura_m": _r(h), "pendiente_pct": round(math.hypot(gx, gz) * 100, 1), "fuera_del_mapa": m.fuera(x, z),
+                    "bajo_el_agua": bool(m.t and isinstance(m.t["agua"], (int, float)) and h < m.t["agua"] and not m.en_base(x, z))})
+    return {"puntos": out, "terreno": "del editor" if m.t else "pendiente de generar: por ahora plano" if m.pendiente else "plano (altura 0)"}
+
+
+def _rect(x, z, ancho, fondo, giro):
+    P = [(x + a, z + c) for a, c in (_girar(i * ancho / 2, j * fondo / 2, giro) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1)))]
+    return P if _area(P) > 0 else P[::-1]
+
+
+def espacio_libre(m: Mapa, ancho: float, fondo: float, x: float = 0, z: float = 0, radio: float = 30, margen: float = 0.3, giro: float = 0,
+                  cuantos: int = 3, alto: float = 3, sin=()) -> dict:
+    """Los sitios libres más cercanos a (x, z) para un objeto de ancho × fondo, dejando margen alrededor."""
+    for v, n_ in ((ancho, "ancho"), (fondo, "fondo")):
+        if not 0 < v <= 500:
+            raise plataforma.error("%s tiene que estar entre 0 y 500 m." % n_)
+    radio, cuantos, margen = max(0.0, min(300.0, radio)), max(1, min(50, cuantos)), max(0.0, min(50.0, margen))
+    obst = [o for o in m.objetos.values() if o["id"] not in sin and not _SUELO.search(_etq(o)) and o["base"] not in NO_CHOCA and o["base"] not in ("habitacion", "fundacion", "techo")]
+    paso = max(0.25, min(ancho, fondo) / 2, radio / 40)
+    cand = [(0.0, x, z)]
+    k = int(radio / paso)
+    for i in range(-k, k + 1):
+        for j in range(-k, k + 1):
+            d = math.hypot(i * paso, j * paso)
+            if 0 < d <= radio:
+                cand.append((d, x + i * paso, z + j * paso))
+    cand.sort()
+    sitios, usados = [], []
+    R = math.hypot(ancho, fondo) / 2 + margen
+    for d, cx, cz in cand:
+        P = _rect(cx, cz, ancho + 2 * margen, fondo + 2 * margen, giro)
+        if any(m.fuera(px, pz) for px, pz in _rect(cx, cz, ancho, fondo, giro)):
+            continue
+        hs = [m.altura(px, pz) for px, pz in _rect(cx, cz, ancho, fondo, giro)] + [m.altura(cx, cz)]
+        h = m.altura(cx, cz)
+        if max(hs) - min(hs) > 0.35 * max(ancho, fondo) or (m.t and isinstance(m.t["agua"], (int, float)) and not m.en_base(cx, cz) and min(hs) < m.t["agua"]):
+            continue
+        if any(o["y0"] < h + alto and o["y1"] > h + 0.05 and _radio2(o, cx, cz, R) and penetracion(P, _solido(o)) > 1e-6 for o in obst):
+            continue
+        if any(penetracion(P, Q) > 1e-6 for Q in usados):
+            continue
+        usados.append(P)
+        sitios.append({"x": _r(cx), "z": _r(cz), "y": _r(h), "a_m": _r(d), "desnivel_m": _r(max(hs) - min(hs))})
+        if len(sitios) >= cuantos:
+            break
+    return {"sitios": sitios, "nota": None if len(sitios) >= cuantos else "Solo caben %d en ese radio: prueba con otro punto, más radio o menos margen." % len(sitios)}
+
+
+def _radio2(o, x, z, R) -> bool:
+    return min(p[0] for p in o["huella"]) <= x + R and max(p[0] for p in o["huella"]) >= x - R and min(p[1] for p in o["huella"]) <= z + R and max(p[1] for p in o["huella"]) >= z - R
+
+
+def alinear(m: Mapa, ids: list[str], eje: str, modo: str = "centro", separacion: float | None = None, referencia: str | None = None) -> dict:
+    """Cambios (id, x, z, y) que alinean objetos en X o Z. modo: centro | min | max (por el borde) | repartir (huecos iguales). Con separacion,
+    los pone en fila a lo largo del otro eje con ese hueco entre bordes."""
+    if eje not in ("x", "z") or modo not in ("centro", "min", "max", "repartir"):
+        raise plataforma.error("eje es x o z; modo es centro, min, max o repartir.")
+    objs = [m.objetos[i] for i in ids if i in m.objetos and not m.objetos[i].get("contorno")]
+    if len(objs) < 2:
+        raise plataforma.error("Hacen falta al menos dos objetos que existan.")
+    k = 0 if eje == "x" else 1
+    lo = lambda o, q: min(p[q] for p in o["huella"])
+    hi = lambda o, q: max(p[q] for p in o["huella"])
+    pos = {o["id"]: [o["x"], o["z"]] for o in objs}
+    if modo == "repartir":
+        objs.sort(key=lambda o: lo(o, k) + hi(o, k))
+        libre = hi(objs[-1], k) - lo(objs[0], k) - sum(hi(o, k) - lo(o, k) for o in objs)
+        hueco = separacion if separacion is not None else libre / (len(objs) - 1)
+        c = lo(objs[0], k)
+        for o in objs:
+            pos[o["id"]][k] += c - lo(o, k)
+            c += hi(o, k) - lo(o, k) + hueco
+    else:
+        ref = m.objetos.get(referencia or "") or objs[0]
+        f = {"centro": lambda o: (lo(o, k) + hi(o, k)) / 2, "min": lambda o: lo(o, k), "max": lambda o: hi(o, k)}[modo]
+        for o in objs:
+            pos[o["id"]][k] += f(ref) - f(o)
+        if separacion is not None:
+            q = 1 - k
+            objs.sort(key=lambda o: lo(o, q) + hi(o, q))
+            c = lo(objs[0], q)
+            for o in objs:
+                pos[o["id"]][q] += c - lo(o, q)
+                c += hi(o, q) - lo(o, q) + separacion
+    cambios = []
+    for o in objs:
+        x, z = pos[o["id"]]
+        if abs(x - o["x"]) < 5e-4 and abs(z - o["z"]) < 5e-4:
+            continue
+        c = {"id": o["id"], "x": _r(x), "z": _r(z)}
+        if abs(o["y0"] - m.altura(o["x"], o["z"])) <= TOL and abs(m.altura(x, z) - m.altura(o["x"], o["z"])) > 1e-3:
+            c["y"] = _r(o["y"] + m.altura(x, z) - m.altura(o["x"], o["z"]))     # estaba en el suelo: sigue en el suelo
+        cambios.append(c)
+    return {"cambios": cambios}
+
+
+# ───────────── revisor ─────────────
+
+# A propósito en alto o pegado a algo: no se le pide que toque el suelo.
+EN_ALTO = re.compile(r"\b(?:ave|aves|pajaros?|gaviotas?|palomas?|aguilas?|loros?|mariposas?|murcielagos?|dron|drones|avion(?:es)?|avioneta|helicopteros?|globos?|cometas?|nubes?|sol|luna|estrellas?|planetas?|ovni|"
+                     r"lamparas?|farol(?:es|illos?)?|guirnaldas?|focos?|bombillas?|luz|luces|reflectores?|plafon|candelabros?|arana|techos?|tejados?|cubiertas?|tejas?|chimeneas?|antenas?|puentes?|pasarelas?|arcos?|vigas?|losas?|balcon(?:es)?|"
+                     r"marquesinas?|toldos?|letreros?|carteles?|cartel|senal(?:es)?|placas?|banderas?|banderines|banderin|cuadros?|relojes?|reloj|espejos?|repisas?|estante pared|tv|televisor(?:es)?|pantallas?|altavoces|altavoz|camaras?|"
+                     r"ventilador(?:es)?|split|aire|condensadora|conductos?|tuberias?|tubos?|cables?|cuerdas?|extintor(?:es)?|gabinetes?|botiquin(?:es)?|interruptor(?:es)?|enchufes?|cortinas?|persianas?|ventanas?|hiedra|enredaderas?|"
+                     r"semaforos?|poleas?|ganchos?|escaleras?|barandas?|barandillas?|copa|nido|colgantes?|plataformas?|floating|bird|lamp|light|roof|bridge|cloud)\b")
+_SUELO = re.compile(r"\b(?:calle|carretera|suelo|piso|acera|vereda|camino|sendero|losa|plaza|parqueo|parqueadero|estacionamiento|flecha|alcantarilla|rejilla|cuneta|cesped|alfombra|tapete|plano|interseccion|tope|reductor|marca|linea|grava|tatami|agua|charco|estanque)\b")
+_LIGERO = re.compile(r"\b(?:ave|pajaro|nube|globo|luz|cable|cuerda|guirnalda|bandera)\b")
+NO_SOSTIENE = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|farola|poste|semaforo|senal|coche|sedan|suv|auto|persona)\b")
+_HUECO = re.compile(r"\b(?:mesa|escritorio|barra|toldo|marquesina|caseta|kiosco|quiosco|carpa|rack|estanteria|estante|arco|puente|pergola|garaje|porton|columpio|balcon|parada|cubierta|techo|casa|edificio|oficina|bodega|local|bano|kit|invernadero|cerca|tunel|glorieta)\b")
+_ENTERRABLE = re.compile(r"\b(?:roca|piedra|arbol|palmera|arbusto|pino|tronco|planta|raiz|poste|columna|farola|cerca|valla|muro|bolardo|cono|fundacion|escalera|rampa)\b")
+_DELGADO = re.compile(r"\b(?:arbol|palmera|pino|farola|poste|luminaria|semaforo|senal|reflector|sombrilla)\b")
+_NATURAL = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|roca|piedra|tronco|follaje|flor|flores|hierba|cesped)\b")
+_ENCIMA_OK = re.compile(r"\b(?:silla|taburete|banca|banco|sillon|tacho|cajonera|computador|monitor)\b")
+NO_CHOCA = {"luz", "cartel", "calle", "suelo", "techo", "habitacion", "fundacion", "hueco", "puerta", "ventana", "edificio", "kit", "escalera", "rampa", "tunel"}
+NO_APOYA = {"luz", "cartel", "coche", "arbol", "muro", "edificio", "kit", "trailer"}
+
+
+def _solido(o):
+    """La parte que de verdad choca: de un árbol o una farola, el tronco."""
+    if _DELGADO.search(_etq(o)) and not o.get("contorno"):
+        sx, _, sz = o["tam"]
+        f = 0.3 if max(sx, sz) > 0.6 else 0.8
+        x, z = _centro(o)
+        return _rect(x, z, min(sx, 1.2) * f, min(sz, 1.2) * f, o["giro"])
+    return o["huella"]
+
+
+def en_alto(o) -> bool:
+    if o["libre"]:
+        return True
+    if re.search(r"\b(?:poste|farola|luminaria|arbol|columna|semaforo|torre|reflector)\b", _etq(o)) and o["tam"][1] >= 1.5:
+        return False
+    return o["base"] in ("luz", "cartel", "techo", "escalera", "rampa", "edificio") or (isinstance(o["soporte"], dict) and o["soporte"].get("tipo") not in (None, "terreno", "auto")) \
+        or bool(EN_ALTO.search(_etq(o)))
+
+
+def _chocan(a, b) -> float:
+    """Metros que se meten dos objetos que no deberían; 0 si está bien."""
+    if a["base"] in NO_CHOCA or b["base"] in NO_CHOCA or (a["base"] == "muro" and b["base"] == "muro"):
+        return 0.0
+    v = min(a["y1"], b["y1"]) - max(a["y0"], b["y0"])
+    if v <= 0.02 or not _radio2(a, *_centro(b), max(b["tam"][0], b["tam"][2])):
+        return 0.0
+    ea, eb = _etq(a), _etq(b)
+    if _SUELO.search(ea) or _SUELO.search(eb) or _LIGERO.search(ea) or _LIGERO.search(eb):
+        return 0.0
+    if "muro" in (a["base"], b["base"]) and (EN_ALTO.search(ea) or EN_ALTO.search(eb)):
+        return 0.0
+    if _HUECO.search(ea) and (b["tam"][0] * b["tam"][2] < a["tam"][0] * a["tam"][2]) or _HUECO.search(eb) and (a["tam"][0] * a["tam"][2] < b["tam"][0] * b["tam"][2]):
+        return 0.0      # algo debajo, dentro o arrimado: silla y mesa, caja en la estantería, coche bajo el toldo
+    if _NATURAL.search(ea) and _NATURAL.search(eb) and not (_DELGADO.search(ea) and _DELGADO.search(eb)):
+        return 0.0      # rocas y plantas se juntan
+    h = penetracion(_solido(a), _solido(b))
+    lado = min(min(a["tam"][0], a["tam"][2]), min(b["tam"][0], b["tam"][2]))
+    if h <= max(0.03, 0.12 * lado):
+        return 0.0
+    if v <= max(0.03, 0.08 * min(a["tam"][1], b["tam"][1])):
+        return 0.0      # uno encima de otro con un roce
+    return min(h, v)
+
+
+def _problemas(m: Mapa, ids: set) -> list[dict]:
+    out = []
+    for i in ids:
+        o = m.objetos.get(i)
+        if not o:
+            continue
+        x, z = _centro(o)
+        n = nombre(o)
+        if m.fuera(x, z):
+            out.append({"clase": "fuera_del_mapa", "id": i, "texto": "«%s» está fuera del mapa (%.1f, %.1f)" % (n, x, z)})
+        r = modelos.medida_rara(nombre(o), o["tam"]) if o["base"] not in ("muro", "calle", "fundacion", "habitacion", "techo") and not _SUELO.search(_etq(o)) else None
+        if r and not (max(o["tam"]) < 0.02):
+            out.append({"clase": "tamano", "id": i, "texto": "«%s» %s" % (n, r)})
+        elif r:
+            out.append({"clase": "tamano", "id": i, "texto": "«%s» %s" % (n, r)})
+        if o["base"] not in ("techo", "habitacion", "muro", "luz", "cartel", "escalera", "rampa", "edificio", "kit") and not o["libre"]:
+            alto = o["y1"] - o["y0"]
+            suelos = [m.altura(*p) for p in o["huella"]] + [m.altura(x, z)]
+            ap, que = m.apoyo(o)
+            # en una cuesta basta con que toque por algún lado
+            flota = o["y0"] - max([ap] + (suelos if que == "el suelo" else []))
+            hundido = min(suelos) - o["y0"]
+            if flota > TOL and not en_alto(o):
+                out.append({"clase": "flotando", "id": i, "texto": "«%s» flota %.2f m sobre %s" % (n, flota, que), "dy": ap - o["y0"]})
+            elif hundido > max(TOL, (0.35 if _ENTERRABLE.search(_etq(o)) else 0.04) * alto) and not _SUELO.search(_etq(o)):
+                out.append({"clase": "hundido", "id": i, "texto": "«%s» está hundido %.2f m en el suelo" % (n, hundido), "dy": m.altura(x, z) - o["y0"]})
+    vistos = set()
+    for i in ids:
+        a = m.objetos.get(i)
+        if not a:
+            continue
+        for b in m.objetos.values():
+            par = tuple(sorted((i, b["id"])))
+            if b["id"] == i or par in vistos:
+                continue
+            vistos.add(par)
+            h = _chocan(a, b)
+            if h > 0:
+                out.append({"clase": "se_meten", "id": i, "con": b["id"], "texto": "«%s» y «%s» se meten %.2f m uno en otro" % (nombre(a), nombre(b), h)})
+    return out
+
+
+def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, rondas: int = RONDAS) -> dict:
+    """Revisa y arregla lo seguro (apoyar en el suelo o en lo que haya debajo lo que tiene que estar apoyado). ids: qué mirar (por defecto,
+    todo). propios: los que se pueden mover (los que creó el asistente); de los demás solo se avisa. No escribe: devuelve los cambios."""
+    mirar = {i for i in (ids if ids is not None else m.objetos) if i in m.objetos}
+    propios = mirar & (propios if propios is not None else {i for i in mirar if m.objetos[i]["ia"]})
+    cambios, corregido, pr, hechas = {}, [], [], 0
+    for ronda in range(max(1, min(RONDAS, rondas)) + 1):
+        pr = _problemas(m, mirar)
+        hechas = ronda + 1
+        arreglos = [p for p in pr if "dy" in p and p["id"] in propios and (m.conocido or p["clase"] == "hundido" and m.t)] if ronda < rondas else []
+        if not arreglos:
+            break
+        for p in sorted(arreglos, key=lambda p: m.objetos[p["id"]]["y0"]):     # primero lo de abajo
+            o = m.objetos[p["id"]]
+            ap, _q = m.apoyo(o)
+            dy = (ap - o["y0"]) if p["clase"] == "flotando" else p["dy"]
+            if abs(dy) < 1e-3:
+                continue
+            k, d = m.docs[o["id"]]
+            datos = dict(d.get("datos") or {}, y=_r(_n((d.get("datos") or {}).get("y")) + dy))
+            m.docs[o["id"]] = (k, dict(d, datos=datos))
+            m.objetos[o["id"]] = objeto(o["id"], m.docs[o["id"]][1])
+            cambios[o["id"]] = datos["y"]
+            corregido.append("%s: apoyado" % p["texto"])
+    pend = []
+    for p in pr:
+        q = {k: v for k, v in p.items() if k in ("clase", "id", "con", "texto")}
+        if "dy" in p and p["id"] not in propios:
+            q["texto"] += " (no se tocó: no lo creó el asistente)"
+        elif "dy" in p and not m.conocido:
+            q["texto"] += " (no se tocó: puede apoyar en piezas del mapa base que solo ve el editor)"
+        if p["clase"] == "se_meten" and len(pend) < 12:
+            o = m.objetos[p["id"]] if p["id"] in propios else m.objetos.get(p["con"]) if p["con"] in propios else None
+            if o and not o.get("contorno"):
+                s = espacio_libre(m, o["tam"][0], o["tam"][2], o["x"], o["z"], 8, 0.1, o["giro"], 1, o["tam"][1], (o["id"],))["sitios"]
+                if s:
+                    q["sitio_libre"] = {"id": o["id"], "x": s[0]["x"], "z": s[0]["z"], "y": s[0]["y"]}
+        pend.append(q)
+    return {"revisados": len(mirar), "rondas": hechas, "corregido": corregido[:MAX_AVISOS], "pendiente": pend[:MAX_AVISOS], "mas_pendientes": max(0, len(pend) - MAX_AVISOS),
+            "cambios": [{"id": i, "y": y} for i, y in cambios.items()]}
+
+
+def resumen(r: dict) -> str:
+    """El aviso que ve el usuario al terminar."""
+    t = "Revisión: %d objeto%s" % (r["revisados"], "" if r["revisados"] == 1 else "s")
+    t += ". Corregido: " + "; ".join(r["corregido"][:6]) + (" y %d más" % (len(r["corregido"]) - 6) if len(r["corregido"]) > 6 else "") if r["corregido"] else ". Nada que corregir" if not r["pendiente"] else ""
+    if r["pendiente"]:
+        p = [x["texto"] for x in r["pendiente"]]
+        t += ". Queda por mirar: " + "; ".join(p[:6]) + (" y %d más" % (len(p) - 6 + r.get("mas_pendientes", 0)) if len(p) > 6 else "")
+    return t + "."
+
+
+async def revisar_y_guardar(pid, mapa: str, usuario, ids: list[str] | None = None, propios: set | None = None, aplicar: bool = True) -> dict:
+    m = await cargar(pid, mapa)
+    r = revisar(m, ids, propios)
+    if aplicar and r["cambios"]:
+        docs = [(m.docs[c["id"]][0], dict(m.docs[c["id"]][1], actualizado=plataforma.ahora_iso())) for c in r["cambios"]]
+        await plataforma.escribir(pid, {"cambios": docs}, usuario["id"])
+    r["aplicado"] = bool(aplicar and r["cambios"])
+    r["resumen"] = resumen(r)
+    return r
+
+
+def corto(r: dict) -> dict:
+    """Lo que se añade al resultado de colocar o editar: solo si hay algo que decir."""
+    d = {k: r[k] for k in ("corregido", "pendiente") if r.get(k)}
+    d["pendiente"] = [dict({"texto": p["texto"], "ids": [x for x in (p["id"], p.get("con")) if x]}, **({"sitio_libre": p["sitio_libre"]} if p.get("sitio_libre") else {})) for p in d.get("pendiente", [])[:12]]
+    if not d["pendiente"]:
+        d.pop("pendiente")
+    return d or {"todo_bien": True}
+
+
+def ids_de(texto: str) -> list[str]:
+    """Los ids que una herramienta dice haber creado."""
+    try:
+        d = json.loads(texto)
+    except (ValueError, TypeError):
+        return []
+    ids = d.get("ids") if isinstance(d, dict) else None
+    return [str(i) for i in ids if isinstance(i, str)] if isinstance(ids, list) else []

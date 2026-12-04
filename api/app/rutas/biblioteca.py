@@ -6,6 +6,7 @@
 - Assets de los usuarios: privados al subirlos; el autor los publica para todo el servidor.
 - Añadir un asset a un proyecto copia el archivo al proyecto y crea el documento «assets» que usa el catálogo del editor (Importados).
 """
+import asyncio
 import json
 import re
 import shutil
@@ -207,19 +208,22 @@ async def desde_proyecto(pid: str, asset_doc: str, usuario, visibilidad: str = "
     return await obtener(a["id"], usuario)
 
 
-def _generar(piezas, nombre: str):
+async def _generar(piezas, nombre: str, estilo: str | None = None, detalle: str | None = None):
+    """estilo None = lo diseñó una persona: no se le cambia nada. En un hilo: dibujar la miniatura tarda cerca de un segundo."""
     try:
-        return modelos.generar(piezas, nombre or "Modelo")
+        if estilo or detalle:
+            piezas = modelos.aplicar_estilo(piezas, estilo or "caricatura", detalle)
+        return await asyncio.to_thread(modelos.generar, piezas, nombre or "Modelo", estilo is not None)
     except modelos.ErrorModelo as e:
         raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
 
 
 async def crear_modelo(usuario, nombre: str, piezas, descripcion: str = "", categoria: str = "general", etiquetas=None,
-                       visibilidad: str = "privada", proyecto: str | None = None) -> dict:
+                       visibilidad: str = "privada", proyecto: str | None = None, estilo: str | None = None, detalle: str | None = None) -> dict:
     """Modelo hecho con piezas simples (ver modelos.py) → asset de la biblioteca; con proyecto, además lo añade a ese proyecto."""
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
-    bruto, mini, resumen = _generar(piezas, nombre)
+    bruto, mini, resumen = await _generar(piezas, nombre, estilo, detalle)
     etq = _etiquetas(etiquetas) + ["piezas"]
     pj = resumen.pop("piezas_json")
     a = _publico(await crear(usuario, bruto, nombre, descripcion, categoria, etq, visibilidad, 1, mini, pj))
@@ -237,7 +241,7 @@ async def actualizar_modelo(aid, usuario, piezas, nombre: str | None = None, des
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
     nombre = (nombre or "").strip()[:80] or a["nombre"]
-    bruto, mini, resumen = _generar(piezas, nombre)
+    bruto, mini, resumen = await _generar(piezas, nombre)
     (config.DIR_ARCHIVOS / a["_archivo"]).write_bytes(bruto)
     tam = plataforma.tamano_glb(bruto)
     pj = resumen.pop("piezas_json")
@@ -297,6 +301,8 @@ class NuevoModelo(BaseModel):
     etiquetas: list[str] | str | None = None
     visibilidad: str = Field(default="privada", pattern="^(privada|publica)$")
     proyecto: str | None = None
+    estilo: str | None = Field(default=None, pattern="^(realista|caricatura)$")
+    detalle: str | None = Field(default=None, pattern="^(basico|medio|alto)$")
 
 
 class CambioModelo(BaseModel):
@@ -310,6 +316,8 @@ class CambioModelo(BaseModel):
 class VistaModelo(BaseModel):
     piezas: list[dict]
     nombre: str = Field(default="Modelo", max_length=80)
+    estilo: str | None = Field(default=None, pattern="^(realista|caricatura)$")
+    detalle: str | None = Field(default=None, pattern="^(basico|medio|alto)$")
 
 
 def _publico(a: dict) -> dict:
@@ -334,14 +342,23 @@ async def subir(request: Request, usuario=Depends(usuario_actual)):
 
 @router.post("/modelos")
 async def nuevo_modelo(datos: NuevoModelo, usuario=Depends(usuario_actual)):
-    """Crea un modelo con piezas simples (caja, cilindro, cono, esfera, cupula, prisma). Ver app/modelos.py."""
-    return await crear_modelo(usuario, datos.nombre, datos.piezas, datos.descripcion, datos.categoria, datos.etiquetas, datos.visibilidad, datos.proyecto)
+    """Crea un modelo con piezas. Ver app/modelos.py."""
+    return await crear_modelo(usuario, datos.nombre, datos.piezas, datos.descripcion, datos.categoria, datos.etiquetas, datos.visibilidad, datos.proyecto, datos.estilo, datos.detalle)
+
+
+@router.post("/modelos/validar")
+async def validar_modelo(d: VistaModelo, usuario=Depends(usuario_actual)):
+    """Comprueba unas piezas sin guardar nada y las devuelve limpias (las usa el chat del creador)."""
+    try:
+        return await asyncio.to_thread(modelos.preparar, d.piezas, d.nombre, d.estilo, d.detalle)
+    except modelos.ErrorModelo as e:
+        raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
 
 
 @router.post("/modelos/glb")
 async def modelo_glb(datos: VistaModelo, usuario=Depends(usuario_actual)):
     """El .glb de unas piezas sin guardarlo (Descargar del creador de assets)."""
-    bruto, _mini, _r = _generar(datos.piezas, datos.nombre)
+    bruto, _mini, _r = await _generar(datos.piezas, datos.nombre)
     nombre = re.sub(r"[^A-Za-z0-9_.\-]", "_", datos.nombre)[:70] or "modelo"
     return Response(bruto, media_type="model/gltf-binary", headers={"Content-Disposition": 'attachment; filename="%s.glb"' % nombre})
 

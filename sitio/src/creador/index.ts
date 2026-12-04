@@ -11,10 +11,20 @@ import { api, aviso, esc, ErrorApi } from '../comun';
 import { $, $$, ls } from '../dom';
 import type { FormaPieza, Pieza, Proyecto, V3 } from '../tipos';
 import { colocar, geometria, ICONOS, malla, NOMBRES, pintarMaterial, PISTAS } from './formas';
+import { chatGuardado, iniciarChat } from './chat';
 import { ACABADOS, acabadoDe, CATEGORIAS, EJEMPLOS_IA, PALETA, PLANTILLAS } from './plantillas';
 
-const FORMAS: FormaPieza[] = ['caja', 'cilindro', 'cono', 'esfera', 'cupula', 'prisma'];
-const TAM_INICIAL: Record<FormaPieza, V3> = { caja: [1, 1, 1], cilindro: [0.6, 1, 0.6], cono: [0.8, 1.2, 0.8], esfera: [0.8, 0.8, 0.8], cupula: [1, 0.5, 1], prisma: [1.4, 0.7, 1.2] };
+const FORMAS: FormaPieza[] = ['caja', 'cilindro', 'cono', 'esfera', 'cupula', 'prisma', 'torno', 'extrusion', 'tubo', 'loft'];
+const TAM_INICIAL: Record<FormaPieza, V3> = { caja: [1, 1, 1], cilindro: [0.6, 1, 0.6], cono: [0.8, 1.2, 0.8], esfera: [0.8, 0.8, 0.8], cupula: [1, 0.5, 1], prisma: [1.4, 0.7, 1.2], torno: [0.6, 1, 0.6], extrusion: [1, 1, 0.3], tubo: [1.2, 0.8, 0.4], loft: [1, 0.8, 2] };
+/* Lo que necesita cada forma nueva para existir (se puede pedir otra cosa al asistente o copiar de una plantilla). */
+const GEO_INICIAL: Partial<Record<FormaPieza, Partial<Pieza>>> = {
+  torno: { perfil: [[0.5, 0], [0.55, 0.06], [0.25, 0.18], [0.35, 0.5], [0.9, 0.75], [1, 1]] },
+  extrusion: { perfil: [[0, 0], [1, 0], [1, 0.25], [0.3, 0.4], [0.25, 1], [0, 1]] },
+  tubo: { camino: [[0, 0, 0.5], [0.05, 0.8, 0.5], [0.5, 1, 0.5], [0.95, 0.8, 0.5], [1, 0, 0.5]], radio: 0.03 },
+  loft: { secciones: [[0, 0.6, 0.15, 0.7, 0.8, 0.5], [0.3, 1, 0, 1, 0.85, 0.35], [0.7, 1, 0, 0.9, 0.85, 0.35], [1, 0.5, 0.1, 0.5, 0.9, 0.6]] },
+};
+const PROPIOS = ['arriba', 'bisel', 'perfil', 'camino', 'radio', 'secciones', 'recto', 'irregular', 'semilla'] as const;
+function ponerForma(p: Pieza, f: FormaPieza): void { for (const k of PROPIOS) delete p[k]; p.forma = f; Object.assign(p, structuredClone(GEO_INICIAL[f] || {})); }
 let claveBorrador = 'mc-creador-borrador';   // + id del usuario (arrancar): cada cuenta tiene su borrador en este navegador
 const MAX_HISTORIA = 120;
 const r2 = (v: number, d = 3): number => Math.round(v * 10 ** d) / 10 ** d;
@@ -139,7 +149,7 @@ function pintarTodo(): void {
 function actualizarMalla(i: number): void {
   const p = piezas[i], m = mallas[i];
   if (!m) return;
-  m.geometry = geometria(p.forma, p.arriba ?? 1);
+  m.geometry = geometria(p);
   pintarMaterial(m.material as THREE.MeshStandardMaterial, p);
   colocar(m, p);
 }
@@ -268,7 +278,7 @@ function anadir(forma: FormaPieza): void {
     centro = [r2(b.max.x + t[0] / 2 + 0.3), t[1] / 2, r2((b.min.z + b.max.z) / 2)];
   }
   const ultimo = sel.length ? piezas[sel[sel.length - 1]] : null;
-  piezas.push({ forma, centro, tamano: t, color: ultimo?.color || '#c8a273', nombre: NOMBRES[forma] });
+  piezas.push({ forma, centro, tamano: t, color: ultimo?.color || '#c8a273', nombre: NOMBRES[forma], ...structuredClone(GEO_INICIAL[forma] || {}) });
   pintarTodo(); seleccionar([piezas.length - 1]); confirmar();
 }
 
@@ -388,6 +398,11 @@ function panelPropiedades(): void {
     ${deslizador('ty', 'Alto', p.tamano[1], 0.02, tmax(p.tamano[1]), 0.01)}
     ${deslizador('tz', 'Fondo', p.tamano[2], 0.02, tmax(p.tamano[2]), 0.01)}
     ${p.forma === 'cilindro' ? deslizador('arriba', 'Punta', p.arriba ?? 1, 0, 2, 0.05, '×') : ''}
+    ${['caja', 'cilindro', 'cono', 'extrusion'].includes(p.forma) ? deslizador('bisel', 'Borde', p.bisel ?? 0, 0, r2(Math.max(0.01, Math.min(...p.tamano) / 2)), 0.002) : ''}
+    ${['esfera', 'cupula', 'torno'].includes(p.forma) ? deslizador('irregular', 'Irregular', p.irregular ?? 0, 0, 0.5, 0.02, '') : ''}
+    ${p.forma === 'tubo' ? deslizador('radio', 'Grosor', p.radio ?? 0.02, 0.002, 0.3, 0.002) : ''}
+    <h3 class="cr-sub">Detalle</h3>
+    <div class="cr-acabados">${([['basico', 'Básico'], ['medio', 'Medio'], ['alto', 'Alto']] as const).map(([d, n]) => `<button data-detalle="${d}" class="${d === (p.detalle || 'medio') ? 'activa' : ''}">${n}</button>`).join('')}</div>
     <h3 class="cr-sub">Posición</h3>
     <div class="cr-xyz">${['x', 'y', 'z'].map((k, j) => `<label><span>${k.toUpperCase()}</span><input type="number" step="0.05" data-campo="c${k}" value="${p.centro[j]}"></label>`).join('')}</div>
     <h3 class="cr-sub">Giro</h3>
@@ -424,7 +439,7 @@ function aplicarCampo(k: string, valor: string): void {
     if (k[0] === 't' && k.length === 2) p.tamano['xyz'.indexOf(k[1])] = Math.max(0.01, n);
     else if (k[0] === 'c' && k.length === 2) p.centro['xyz'.indexOf(k[1])] = n;
     else if (k[0] === 'g' && k.length === 2) { const g = p.giro || [0, 0, 0]; g['xyz'.indexOf(k[1])] = n; p.giro = g; }
-    else if (k === 'arriba') p.arriba = n;
+    else if (k === 'arriba' || k === 'bisel' || k === 'irregular' || k === 'radio') p[k] = n;
     else if (k === 'rugosidad' || k === 'metal' || k === 'opacidad') p[k] = n;
   }, false);
   for (const b of marcos) b.update();
@@ -447,8 +462,10 @@ props.addEventListener('click', e => {
   else if (b.dataset.acabado) {
     const a = ACABADOS.find(x => x.id === b.dataset.acabado);
     if (a) { cambiar(p => { Object.assign(p, a.valores); if (!p.brillo) delete p.brillo; }); panelPropiedades(); }
+  } else if (b.dataset.detalle) {
+    cambiar(p => { p.detalle = b.dataset.detalle as Pieza['detalle']; if (p.detalle === 'medio') delete p.detalle; }); panelPropiedades();
   } else if (b.dataset.cambiarForma) {
-    cambiar(p => { p.forma = b.dataset.cambiarForma as FormaPieza; if (p.forma !== 'cilindro') delete p.arriba; if (!p.nombre || Object.values(NOMBRES).includes(p.nombre)) p.nombre = NOMBRES[p.forma]; });
+    cambiar(p => { ponerForma(p, b.dataset.cambiarForma as FormaPieza); if (!p.nombre || Object.values(NOMBRES).includes(p.nombre)) p.nombre = NOMBRES[p.forma]; });
     panelPropiedades(); lista();
   }
 });
@@ -545,6 +562,7 @@ async function guardar(comoNuevo: boolean): Promise<void> {
       ? await api(`/api/biblioteca/modelos/${encodeURIComponent(assetId as string)}`, { method: 'PUT', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto } })
       : await api('/api/biblioteca/modelos', { method: 'POST', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, visibilidad: meta.visibilidad, proyecto } });
     assetId = r.asset.id; assetMio = true;
+    chatGuardado(r.asset.id);
     // el servidor apoya el modelo en el suelo y lo centra: el creador enseña lo que quedó guardado
     if (Array.isArray(r.piezas) && JSON.stringify(r.piezas) !== JSON.stringify(piezas)) { const s = sel; cargar(r.piezas, { encuadrar: false }); seleccionar(s); }
     history.replaceState(null, '', '/creador?id=' + encodeURIComponent(assetId as string) + (params.get('proyecto') ? '&proyecto=' + encodeURIComponent(params.get('proyecto') as string) : ''));
@@ -695,4 +713,13 @@ async function arrancar(): Promise<void> {
   } else cargar([], { reiniciar: true, encuadrar: true });
 }
 
-arrancar();
+arrancar().finally(() => {
+  api<{ asistente?: boolean }>('/api/config').then(c => {
+    if (!c.asistente) return;
+    iniciarChat({
+      modelo: () => ({ nombre: nombre(), piezas, seleccionadas: sel }),
+      definir: (ps, n) => { const vacio = !piezas.length; cargar(ps, { nombre: n && (vacio || nombre() === 'Mi objeto') ? n : undefined, encuadrar: vacio }); iaOpciones(); },
+      asset: () => assetMio ? assetId : null,
+    });
+  }).catch(() => { /* sin asistente */ });
+});
