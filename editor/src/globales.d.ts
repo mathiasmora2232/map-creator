@@ -78,6 +78,8 @@ declare var OOSombras: any;
 declare var OOEnCurso: any;
 declare var OOAberturas: any;
 declare var OOSeparar: any;
+declare var OOAgua: any;
+declare var OOAguaFormas: any;
 declare var OOTerreno: any;
 declare var OOTerrenoPro: any;
 declare var OOTexturas: any;

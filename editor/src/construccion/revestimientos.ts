@@ -11,7 +11,10 @@
   const A = E.api, T = A.THREE, V3 = T.Vector3, r3 = A.r3, tb = A.tipoBase, MAT = A.MATERIALES, B = OO.B;
   A.ICON.baranda = '<path d="M3 8h18M3 8v12M9 8v12M15 8v12M21 8v12M3 14h18"/>';
   const MATS_REV = ['pintura', 'ladrillo', 'baldosa', 'madera', 'bloque', 'concreto', 'chapa', 'metal'].filter((m?) => MAT[m]);
-  const colorMat = (m?) => (MAT[m] || {}).c || '#cccccc';
+  const PRE = () => (window.OOMatPro && OOMatPro.PRESETS) || {};
+  /* material de una cara: un nombre del catálogo de siempre ('ladrillo') o una textura ('preset:ladrillo') */
+  const colorMat = (m?) => { const s = String(m || ''); if (s.startsWith('preset:')) return (PRE()[s.slice(7)] || {}).color || '#cccccc'; return (MAT[m] || {}).c || '#cccccc'; };
+  const claveMat = (m?) => String(m || '').startsWith('preset:') ? 'u:preset-' + String(m).slice(7) : null;
 
   /* ---------- paredes: zócalo y revestimiento por cara ---------- */
   function muro(e?, parts?, o?) {
@@ -19,8 +22,8 @@
     if (+e.curva) return parts;
     const L = +e.sx || 0, ext = (o && o.ext) || [0, 0], x0 = -L / 2 - ext[0], x1 = L / 2 + ext[1], H = +e.sy || 2.6, G = +e.sz || 0.2, hs = (o && o.huecos) || [];
     const out = parts.slice();
-    const cara = (lado?, alto?, col?, t?) => { for (const p of OO.tramos(x0, x1, 0, Math.min(H, alto), t, hs, col, false)) { p.p[2] = lado * (G / 2 + t / 2 + 0.001); out.push(p); } };
-    for (const [k, lado] of [['revA', 1], ['revB', -1]]) { const r = e[k]; if (!r || !r.material) continue; cara(lado, +r.alto > 0 ? +r.alto : H, r.color || colorMat(r.material), 0.012); }
+    const cara = (lado?, alto?, col?, t?, mat?) => { for (const p of OO.tramos(x0, x1, 0, Math.min(H, alto), t, hs, col, false)) { p.p[2] = lado * (G / 2 + t / 2 + 0.001); if (mat) p.mat = mat; out.push(p); } };
+    for (const [k, lado] of [['revA', 1], ['revB', -1]]) { const r = e[k]; if (!r || !r.material) continue; cara(lado, +r.alto > 0 ? +r.alto : H, r.color || colorMat(r.material), 0.012, claveMat(r.material)); }
     if (z > 0) { const c = e.zocaloCaras || 'ambas'; for (const lado of [1, -1]) if (c === 'ambas' || (c === 'A' && lado > 0) || (c === 'B' && lado < 0)) cara(lado, z, e.colorZocalo || '#4a4440', 0.025); }
     return out;
   }
@@ -64,17 +67,22 @@
   /* ---------- inspector ---------- */
   const sel1 = (t?) => { if (A.sel.length !== 1 || A.sel[0][0] !== 'n') return null; const o = E.nuevos().get(A.sel[0].slice(1)); return o && tb(o.tipo) === t ? o : null; };
   function cambiar(id?, f?, etiqueta?) { const o = E.nuevos().get(id); if (!o) return false; const v = o.datos; o.datos = A.clon(v); f(o.datos); const doc = A.docActualizado(o); o.datos = v; if (!doc) return false; A.guardar([doc], { etiqueta: etiqueta || 'Cambiar revestimiento' }); return true; }
-  const opcMat = (k?, v?) => `<select data-rv="${k}.material"><option value="">Sin revestimiento</option>${MATS_REV.map((m?) => `<option value="${m}"${v === m ? ' selected' : ''}>${A.esc(MAT[m].n)}</option>`).join('')}</select>`;
+  const opcMat = (k?, v?) => `<select data-rv="${k}.material"><option value="">Sin revestimiento</option><optgroup label="Color">${MATS_REV.map((m?) => `<option value="${m}"${v === m ? ' selected' : ''}>${A.esc(MAT[m].n)}</option>`).join('')}</optgroup><optgroup label="Con textura">${Object.keys(PRE()).map((m?) => `<option value="preset:${m}"${v === 'preset:' + m ? ' selected' : ''}>${A.esc(PRE()[m].n)}</option>`).join('')}</optgroup></select>`;
   E.on('panel', () => {
-    const c = document.querySelector('#objCuerpo [data-scope="sel"]'); if (!c) return; const w = sel1('muro'), b = sel1('baranda'); if (!w && !b) return;
+    const c = document.querySelector('#objCuerpo [data-scope="sel"]'); if (!c) return;
+    const sup = sel1('habitacion') || sel1('techo') || sel1('agua') || sel1('camino'); /* suelos y techos: textura de todo el objeto, con la misma lista que las paredes */
+    if (sup && window.OOMatPro) { const act = String((sup.props && sup.props.material) || ''), d2 = document.createElement('div');
+      d2.innerHTML = `<details class="sec" open data-sec="textura"><summary>Textura</summary><div class="campos"><label class="campo ancho"><span>${tb(sup.tipo) === 'techo' ? 'Techo' : 'Suelo'}</span><select data-textura="1"><option value="">${act ? 'Elegir otra…' : 'Sin textura (solo color)'}</option>${Object.keys(PRE()).map((m?) => `<option value="preset:${m}"${act === 'u:preset-' + m ? ' selected' : ''}>${A.esc(PRE()[m].n)}</option>`).join('')}</select></label></div><p class="ayuda">Más opciones (escala, giro, brillo) en la pestaña Material.</p></details>`;
+      c.appendChild(d2.firstElementChild); }
+    const w = sel1('muro'), b = sel1('baranda'); if (!w && !b) return;
     const div = document.createElement('div');
     if (w) {
       const d = w.datos, ra = d.revA || {}, rb = d.revB || {};
-      div.innerHTML = `<details class="sec" data-sec="revestimientos"${d.zocalo || ra.material || rb.material ? ' open' : ''}><summary>Revestimientos</summary><div class="campos">
+      div.innerHTML = `<details class="sec" data-sec="revestimientos"${d.zocalo || ra.material || rb.material ? ' open' : ''}><summary>Caras y revestimientos</summary><div class="campos">
         <label class="campo"><span>Zócalo (m)</span><input type="number" step="0.05" min="0" data-rv="zocalo" value="${r3(+d.zocalo || 0)}"></label><label class="campo"><span>Color del zócalo</span><input type="color" data-rv="colorZocalo" value="${A.esc(d.colorZocalo || '#4a4440')}"></label>
         <label class="campo"><span>Zócalo en</span><select data-rv="zocaloCaras"><option value="ambas"${(d.zocaloCaras || 'ambas') === 'ambas' ? ' selected' : ''}>Las dos caras</option><option value="A"${d.zocaloCaras === 'A' ? ' selected' : ''}>Cara A</option><option value="B"${d.zocaloCaras === 'B' ? ' selected' : ''}>Cara B</option></select></label>
         ${[['revA', 'Cara A', ra], ['revB', 'Cara B', rb]].map(([k, n, r]) => `<label class="campo"><span>${n}</span>${opcMat(k, r.material)}</label><label class="campo"><span>Color ${n.toLowerCase()}</span><input type="color" data-rv="${k}.color" value="${A.esc(r.color || colorMat(r.material || 'pintura'))}"></label><label class="campo"><span>Alto ${n.toLowerCase()} (m, 0 = toda)</span><input type="number" step="0.1" min="0" data-rv="${k}.alto" value="${r3(+r.alto || 0)}"></label>`).join('')}
-        <p class="ayuda">La cara A es la del lado +Z de la pared (la que mira a su izquierda yendo del inicio al final). Los revestimientos se cortan en las puertas y ventanas.</p></div></details>`;
+        <p class="ayuda">Cada cara puede llevar su propio color o textura (ladrillo, madera, piedra…). La cara A es la del lado +Z de la pared (la que mira a su izquierda yendo del inicio al final). Los revestimientos se cortan en las puertas y ventanas.</p></div></details>`;
     } else {
       const d = b.datos; div.innerHTML = `<details class="sec" open data-sec="baranda"><summary>${d.estilo === 'pretil' ? 'Pretil' : 'Baranda'}</summary><div class="campos"><label class="campo ancho"><span>Estilo</span><select data-bi="estilo">${ESTILOS.map(([k, n]) => `<option value="${k}"${d.estilo === k ? ' selected' : ''}>${A.esc(n)}</option>`).join('')}</select></label><label class="campo"><span>Color</span><input type="color" data-bi="color" value="${A.esc(d.color || '#4a4f55')}"></label></div></details>`;
     }
@@ -92,7 +100,8 @@
   document.addEventListener('change', (e?) => {
     const el = e.target; if (!el.dataset) return;
     if (el.dataset.bp) { P[el.dataset.bp] = el.value; return; }
-    if (el.dataset.rv) { const w = sel1('muro'); if (w) revestir(w.id, el.dataset.rv, el.type === 'number' ? parseFloat(el.value) : el.value); return; }
+    if (el.dataset.rv) { const w = sel1('muro'); if (!w) return; if (/\.material$/.test(el.dataset.rv) && el.value.startsWith('preset:') && window.OOMatPro) OOMatPro.idPreset(el.value.slice(7)); revestir(w.id, el.dataset.rv, el.type === 'number' ? parseFloat(el.value) : el.value); return; }
+    if (el.dataset.textura) { if (window.OOMatPro && el.value) OOMatPro.asignar(A.sel, el.value); return; }
     if (el.dataset.bi) { const b = sel1('baranda'); if (!b) return; const k = el.dataset.bi, v = el.value; cambiar(b.id, (d?) => { d[k] = v; if (k === 'estilo' && DEF[v]) { d.sy = DEF[v].sy; d.sz = DEF[v].sz; d.color = DEF[v].color; } }, 'Cambiar baranda'); }
   });
 

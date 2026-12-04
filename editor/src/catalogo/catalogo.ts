@@ -186,6 +186,23 @@
   }
   const bisagras = (h?, t?) => [0.22, h / 2, h - 0.22].map((y?) => Cy(0, y, 0, 0.022, 0.11, ACERO));
   /* (puertas) `abre`: ángulo de apertura en radianes (0 = cerrada, lo que se ve al colocarla) */
+  /* vidrio y perfiles de cada modelo de ventana; '' es la de siempre (vidrio con parteluz) */
+  function modeloVentana(m?, w?, h?, al?, g?, col?, hoja?) {
+    const VID = '#8fc3e6', y = al + h / 2, a = [];
+    const vidrio = (x?, z?, ww?, hh?, yy?) => a.push(B(x, yy == null ? y : yy, z, ww, hh, 0.012, VID, { t: true }));
+    const perfil = (x?, yy?, z?, ww?, hh?, gg?) => a.push(B(x, yy, z, ww, hh, gg || 0.05, col));
+    if (m === 'fija') vidrio(0, 0, w, h);
+    else if (m === 'dos_hojas') { vidrio(0, 0, w, h); perfil(0, y, 0, 0.06, h); for (const s of [-1, 1]) { perfil(s * w / 4, al + 0.025, 0, w / 2 - 0.06, 0.05); perfil(s * w / 4, al + h - 0.025, 0, w / 2 - 0.06, 0.05); perfil(s * (w / 2 - 0.08), y, 0.03, 0.02, 0.14, 0.02); } }
+    else if (m === 'corredera') { for (const s of [-1, 1]) { const z = s * 0.025; vidrio(s * w / 4, z, w / 2 + 0.04, h - 0.04); perfil(-s * 0.02, y, z, 0.04, h - 0.04, 0.03); } perfil(0, al + 0.02, 0, w, 0.04, g * 0.8); perfil(0, al + h - 0.02, 0, w, 0.04, g * 0.8); }
+    else if (m === 'guillotina') { vidrio(0, -0.015, w, h / 2, al + h * 0.75); vidrio(0, 0.015, w, h / 2, al + h * 0.25); perfil(0, y, 0, w, 0.06, 0.08); }
+    else if (m === 'cuadricula') { vidrio(0, 0, w, h); const nx = Math.max(2, Math.round(w / 0.35)), ny = Math.max(2, Math.round(h / 0.35)); for (let i = 1; i < nx; i++) perfil(-w / 2 + i * w / nx, y, 0, 0.025, h, 0.03); for (let j = 1; j < ny; j++) perfil(0, al + j * h / ny, 0, w, 0.025, 0.03); }
+    else if (m === 'contraventanas') {
+      vidrio(0, 0, w, h); perfil(0, y, 0, 0.04, h); const c = hoja || '#3f6b4a', z = g / 2 + 0.03;
+      for (const s of [-1, 1]) { const x = s * (w / 2 + MARCO + w / 4 + 0.01); a.push(B(x, y, z, w / 2, h, 0.03, c)); const n = Math.max(4, Math.round(h / 0.08)); for (let k = 0; k < n; k++) a.push(B(x, al + (k + 0.5) * h / n, z + 0.018, w / 2 - 0.06, 0.02, 0.008, oscuro(c, 0.8))); }
+    }
+    else { vidrio(0, 0, w, h); a.push(B(0, y, 0, 0.04, h, 0.05, col)); }
+    return a;
+  }
   function hojasPuerta(estilo?, w?, h?, g?, hoja?, abre?) {
     const zb = g / 2 + 0.005, x0 = -w / 2, ang = -(+abre || 0);
     switch (estilo) {
@@ -197,6 +214,20 @@
         a.push(B(w / 2, 1.62, t / 2 + 0.004, ancho, ancho * 0.92, 0.004, '#1d3f91'));
         a.push({ f: 't', texto: 'BAÑO', p: [w / 2, 1.62, t / 2 + 0.0075], w: ancho, h: ancho * 0.92, bg: '#1d3f91', fg: '#ffffff', cartel: { texto: 'BAÑO\nHOMBRES', senal: 'bano_h', alto: 0.045, placa: 'si', colorFondo: '#1d3f91', borde: 0, montaje: 'pared' } });
         return hojaGirada(a, x0, zb, ang);
+      }
+      case 'doble': { /* dos hojas de madera; cada una gira en su lado */
+        const col = hoja && hoja !== '#4a555a' ? hoja : '#8a5a34', t = 0.044, k = oscuro(col, 0.82), wh = w / 2, out = [];
+        for (const s of [1, -1]) { /* s = 1: hoja izquierda (bisagra en −w/2); s = −1: derecha, en espejo */
+          const a = [B(s * wh / 2, h / 2, 0, wh - 0.004, h, t, col), B(s * (wh - 0.08), 1.0, t / 2 + 0.02, 0.025, 0.25, 0.02, '#c8a94a')];
+          for (const [y0, y1] of [[0.2, 0.95], [1.15, h - 0.15]]) for (const sz of [-1, 1]) a.push(B(s * wh / 2, (y0 + y1) / 2, sz * (t / 2 + 0.002), wh * 0.62, y1 - y0, 0.004, k));
+          out.push(...hojaGirada(a, -s * w / 2, zb, s * ang)); }
+        return out;
+      }
+      case 'paneles': {
+        const col = hoja && hoja !== '#4a555a' ? hoja : '#f1ede4', t = 0.044, k = oscuro(col, 0.9);
+        const a = [B(w / 2, h / 2, 0, w, h, t, col)];
+        for (const sz of [-1, 1]) for (const cx of [w * 0.29, w * 0.71]) for (const [y0, y1] of [[0.15, 0.7], [0.85, 1.5], [1.65, h - 0.12]]) a.push(B(cx, (y0 + y1) / 2, sz * (t / 2 + 0.004), w * 0.32, y1 - y0, 0.008, k));
+        return hojaGirada(a.concat(manija(w, t, true), bisagras(h, t)), x0, zb, ang);
       }
       case 'madera': {
         const col = hoja && hoja !== '#4a555a' ? hoja : '#9a6a42', t = 0.044, k = oscuro(col, 0.8);
@@ -281,7 +312,7 @@
       case 'puerta': case 'ventana': {
         const w = +e.sx, h = +e.sy, g = (+e.sz || 0.2) + 0.03, fw = MARCO, al = base === 'ventana' ? (+e.alfeizar || 0) : 0;
         const a = [B(-w / 2 - fw / 2, al + h / 2, 0, fw, h, g, col), B(w / 2 + fw / 2, al + h / 2, 0, fw, h, g, col), B(0, al + h + fw / 2, 0, w + 2 * fw, fw, g, col)];
-        if (base === 'ventana') { a.push(B(0, al - fw / 2, 0, w + 2 * fw, fw, g + 0.06, col)); a.push(B(0, al + h / 2, 0, w, h, 0.03, '#8fc3e6', { t: true })); a.push(B(0, al + h / 2, 0, 0.04, h, 0.05, col)); }
+        if (base === 'ventana') { a.push(B(0, al - fw / 2, 0, w + 2 * fw, fw, g + 0.06, col)); a.push(...modeloVentana(e.modeloVentana || '', w, h, al, g, col, e.hoja)); }
         else if (e.estilo === 'simple') { const ang = -(+e.apertura || 0) * Math.PI / 180; const dx = Math.cos(-ang), dz = Math.sin(-ang); a.push(B(-w / 2 + dx * w / 2, h / 2, dz * w / 2 + (ang ? g / 2 : 0), w, h - 0.02, 0.04, e.hoja || '#8b6a4a', { r: [0, ang, 0] })); }
         else { if (['vidrio_aluminio', 'corrediza'].includes(e.estilo)) for (const p of a) p.c = '#c9ced3'; a.push(...hojasPuerta(e.estilo || 'metal_oficina', w, h, g, e.hoja, (+e.apertura || 0) * Math.PI / 180)); } /* cerradas por defecto; «Apertura» las muestra abiertas */
         return a;
