@@ -51,7 +51,7 @@ export const fechaCorta = (iso: string): string => new Date(iso).toLocaleDateStr
 export const tamano = (b: number): string => b < 1048576 ? Math.round(b / 1024) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : (b / 1073741824).toFixed(2).replace('.', ',') + ' GB';
 export const numONulo = (v: string | undefined): number | null => v === '' || v === undefined ? null : +v;
 export const usos = (i: { usos: number; usos_max: number | null }): string => i.usos_max ? `${i.usos}/${i.usos_max} usos` : `${i.usos} ${i.usos === 1 ? 'uso' : 'usos'}`;
-export const vistaActual = (): string => (location.hash || '').slice(1);
+export const vistaActual = (): string => (location.hash || '').slice(1).split('?')[0];
 
 export async function copiar(texto: string): Promise<void> {
   try { await navigator.clipboard.writeText(texto); }

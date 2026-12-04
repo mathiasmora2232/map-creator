@@ -1,7 +1,7 @@
 /* Asistente del editor (bot con Claude). Solo en modo nube (?p=<proyecto>) y si el servidor tiene ANTHROPIC_API_KEY (/api/config).
-   El bucle va aquí: se manda la conversación a /api/proyectos/<p>/asistente (api/app/rutas/asistente.py), y si Claude pide
-   herramientas se ejecutan en este editor y se vuelve a llamar con los resultados. La conversación se reenvía sin tocar (también los
-   bloques de razonamiento, que la API exige tal cual) y se guarda en sessionStorage por proyecto.
+   El bucle va aquí: se manda el mensaje nuevo a /api/proyectos/<p>/asistente (api/app/rutas/asistente.py), y si Claude pide
+   herramientas se ejecutan en este editor y se vuelve a llamar con los resultados. Las conversaciones se guardan en
+   la base (/api/asistente/sesiones), con su proyecto y mapa; ?chat=<id> abre una.
    Herramientas: estado_mapa, buscar_catalogo, generar_terreno, colocar_objetos, pintar_vegetacion, borrar_objetos, guardar_version,
    crear_modelo (piezas → biblioteca y proyecto, por /api/biblioteca/modelos), deshacer. API: OOAsistente.abrir(), enviar(texto), herramientas (para las pruebas). */
 (function () {
@@ -11,9 +11,8 @@
   const PROYECTO = new URLSearchParams(location.search).get('p');
   if (!PROYECTO) return;
   const CLAVE = 'mc-asistente-' + PROYECTO, MAX_VUELTAS = 20;
-  let historial: any[] = [];
-  try { historial = JSON.parse(sessionStorage.getItem(CLAVE) || '[]'); if (!Array.isArray(historial)) historial = []; } catch { historial = []; }
-  const guardarHist = (): void => { try { sessionStorage.setItem(CLAVE, JSON.stringify(historial)); } catch { /* lleno o bloqueado */ } };
+  const RUTA = '/api/asistente/sesiones';
+  let historial: any[] = [], sesion: any = null, cargada = false, importado: Promise<void> | null = null;
   let ocupado = false;
 
   /* ───────── herramientas ───────── */
@@ -129,13 +128,19 @@
   #asis .asis-vacio{color:var(--fg2);font-size:13px}
   #asis .asis-vacio button{display:block;width:100%;text-align:left;margin-top:6px;background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:7px 9px;cursor:pointer;font:inherit;font-size:12.5px}
   #asis .asis-vacio button:hover{border-color:var(--acc)}
+  #asis .asis-lista input{width:100%;box-sizing:border-box;margin-bottom:8px;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px;font:inherit}
+  #asis .asis-fila{display:flex;gap:2px;border-radius:8px}#asis .asis-fila.on{background:var(--panel2)}
+  #asis .asis-fila button{background:none;border:0;color:var(--fg2);cursor:pointer;padding:7px;border-radius:8px;font:inherit}
+  #asis .asis-fila button:hover{background:var(--hover);color:var(--fg)}
+  #asis .asis-fila button:first-child{display:block;height:auto;flex:1;min-width:0;text-align:left;color:var(--fg)}
+  #asis .asis-fila b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#asis .asis-fila small{color:var(--fg2)}
   #asis form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
   #asis textarea{flex:1;resize:none;min-height:40px;max-height:140px;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13.5px}
   #asis form button{background:var(--acc);color:var(--acc-fg,#fff);border:0;border-radius:8px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}
   #asis form button:disabled{opacity:.5;cursor:default}`;
   document.head.appendChild(css);
   const caja = document.createElement('section'); caja.id = 'asis'; caja.hidden = true; caja.setAttribute('aria-label', 'Asistente');
-  caja.innerHTML = `<div class="asis-cab"><span>✦ Asistente</span><button type="button" data-asis="nueva" title="Empezar una conversación nueva">Nueva</button><button type="button" data-asis="cerrar" aria-label="Cerrar">✕</button></div>
+  caja.innerHTML = `<div class="asis-cab"><span>✦ Asistente</span><button type="button" data-asis="lista" title="Tus conversaciones de este proyecto">Conversaciones</button><button type="button" data-asis="nueva" title="Empezar una conversación nueva">Nueva</button><button type="button" data-asis="cerrar" aria-label="Cerrar">✕</button></div>
     <div class="asis-msjs" aria-live="polite"></div>
     <form><textarea rows="2" placeholder="Pídele algo: «rodea el complejo de colinas con un río»…" aria-label="Mensaje para el asistente"></textarea><button type="submit">Enviar</button></form>`;
   document.body.appendChild(caja);
@@ -161,6 +166,7 @@
     for (const m of historial) {
       if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
       for (const b of m.content || []) {
+        if (b.type === 'text' && b.text && m.role === 'user' && b.text.startsWith('<contexto>')) continue;
         if (b.type === 'text' && b.text && m.role === 'assistant') añadir('m-ia', formato(b.text));
         else if (b.type === 'text' && b.text && m.role === 'user') añadir('m-yo', esc(b.text));
         else if (b.type === 'tool_use') añadir('m-her ok', esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
@@ -168,11 +174,61 @@
     }
   }
 
-  async function llamar(): Promise<any> {
-    const r = await fetch('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: historial }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+  async function pedir(ruta: string, metodo = 'GET', json?: any): Promise<any> {
+    const r = await fetch(ruta, { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: json ? { 'Content-Type': 'application/json' } : {}, body: json ? JSON.stringify(json) : undefined });
+    const j = await r.json().catch(() => ({ error: 'Se cortó la conexión. Lo que terminó está guardado.' }));   /* llegan espacios mientras Claude piensa */
+    if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
     return j;
+  }
+  const llamar = (mensaje: any): Promise<any> => pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', 'POST', { sesion: sesion.id, desde: historial.length, mensaje });
+  async function abrirSesion(id: string): Promise<void> {
+    const s = await pedir(RUTA + '/' + encodeURIComponent(id));
+    if (s.origen !== 'editor' || !s.proyecto || s.proyecto.id !== PROYECTO) throw new Error('Esa conversación no es de este proyecto.');
+    sesion = s; historial = s.mensajes || [];
+  }
+  /* Lo que quedó en el navegador (antes vivía ahí) sube una vez; se borra solo si el servidor confirma que guardó lo mismo. */
+  async function importar(): Promise<void> {
+    for (const almacen of [() => localStorage, () => sessionStorage]) {
+      try {
+        const crudo = almacen().getItem(CLAVE), ms = JSON.parse(crudo || '[]');
+        if (!Array.isArray(ms) || !ms.length) continue;
+        const r = await pedir(RUTA + '/importar', 'POST', { origen: 'editor', proyecto: PROYECTO, mensajes: ms });
+        if (r.id && r.guardados >= ms.length && almacen().getItem(CLAVE) === crudo) almacen().removeItem(CLAVE);
+      } catch { /* se queda en el navegador y se prueba otra vez al volver */ }
+    }
+  }
+  const consulta = (q = ''): Promise<any> => pedir(RUTA + '?limite=100&proyecto=' + encodeURIComponent(PROYECTO as string) + (q ? '&q=' + encodeURIComponent(q) : ''));
+  /** La primera vez que se abre: la de ?chat=, o la última de este mapa. */
+  async function cargarPrimera(): Promise<void> {
+    if (cargada) return;
+    cargada = true;
+    const pedida = new URLSearchParams(location.search).get('chat');
+    ocupado = true; bEnviar.disabled = true; msjs.innerHTML = '<div class="asis-vacio">Cargando…</div>';
+    try {
+      await (importado || (importado = importar()));
+      if (pedida) await abrirSesion(pedida);
+      else {
+        const u = (await consulta()).sesiones.find((s: any) => s.origen === 'editor' && (!s.mapa || s.mapa === A.mapa));
+        if (u) await abrirSesion(u.id);
+      }
+      pintarTodo();
+    } catch (e: any) { pintarTodo(); añadir('m-err', esc(e.message || String(e))); }
+    finally { ocupado = false; bEnviar.disabled = false; }
+  }
+  async function pintarLista(): Promise<void> {
+    msjs.innerHTML = '<div class="asis-lista"><input type="search" placeholder="Buscar…" aria-label="Buscar conversaciones"><div></div></div>';
+    const inp = msjs.querySelector('input') as HTMLInputElement, z = msjs.querySelector('.asis-lista > div') as HTMLElement; let reloj = 0, turno = 0;
+    const cargar = async (): Promise<void> => {
+      const t = ++turno;
+      try {
+        const r = await consulta(inp.value.trim()); if (t !== turno) return;
+        z.innerHTML = r.sesiones.map((s: any) => `<div class="asis-fila${sesion && s.id === sesion.id ? ' on' : ''}"><button type="button" data-asis="abrir" data-sid="${esc(s.id)}" data-origen="${esc(s.origen)}"><b>${esc(s.titulo)}</b><small>${esc([s.mapa && s.mapa !== A.mapa ? 'mapa ' + s.mapa : '', s.origen === 'panel' ? 'en el panel' : '', new Date(s.actualizado).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}</small></button>
+          <button type="button" data-asis="renombrar" data-sid="${esc(s.id)}" data-titulo="${esc(s.titulo)}" title="Renombrar" aria-label="Renombrar">✎</button><button type="button" data-asis="archivar" data-sid="${esc(s.id)}" title="Archivar" aria-label="Archivar">🗄</button></div>`).join('')
+          || `<p class="asis-vacio">${inp.value.trim() ? 'Nada coincide.' : 'Todavía no hay conversaciones de este proyecto.'}</p>`;
+      } catch (e: any) { if (t === turno) z.innerHTML = `<p class="m-err">${esc(e.message)}</p>`; }
+    };
+    inp.addEventListener('input', () => { clearTimeout(reloj); reloj = window.setTimeout(cargar, 250); });
+    await cargar();
   }
   async function ejecutar(b: any): Promise<any> {
     const f = herramientas[b.name], et = añadir('m-her va', esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
@@ -190,16 +246,18 @@
   async function enviar(texto: string): Promise<void> {
     texto = String(texto || '').trim(); if (!texto || ocupado) return;
     ocupado = true; bEnviar.disabled = true;
-    if (!historial.length) msjs.innerHTML = '';
-    historial.push({ role: 'user', content: texto }); guardarHist(); añadir('m-yo', esc(texto));
-    const pensando = añadir('m-her va', 'Pensando');
+    if (historial.length) pintarTodo(); else msjs.innerHTML = '';
+    añadir('m-yo', esc(texto));
+    let pensando: HTMLElement | null = añadir('m-her va', 'Pensando'), enviado = false, mensaje: any = texto;
     try {
+      if (!sesion) sesion = await pedir(RUTA, 'POST', { origen: 'editor', proyecto: PROYECTO, mapa: A.mapa || undefined });
       for (let v = 0; v < MAX_VUELTAS; v++) {
-        let r;
-        try { r = await llamar(); }
-        catch (e) { if (v === 0) { historial.pop(); guardarHist(); } throw e; }
-        pensando.remove();
-        historial.push({ role: 'assistant', content: r.content }); guardarHist();
+        const r = await llamar(mensaje);
+        enviado = true; pensando?.remove(); pensando = null;
+        if (mensaje) historial.push({ role: 'user', content: mensaje });
+        if ((r.content || []).length) historial.push({ role: 'assistant', content: r.content });
+        mensaje = undefined;
+        if (historial.length !== r.n) await abrirSesion(sesion.id);
         for (const b of r.content || []) if (b.type === 'text' && b.text) añadir('m-ia', formato(b.text));
         if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
         if (r.stop_reason === 'pause_turn') continue;
@@ -207,23 +265,38 @@
         if (r.stop_reason !== 'tool_use') break;
         const usos = (r.content || []).filter((b: any) => b.type === 'tool_use'), resultados = [];
         for (const b of usos) resultados.push(await ejecutar(b));
-        historial.push({ role: 'user', content: resultados }); guardarHist();
+        mensaje = resultados;
         if (v === MAX_VUELTAS - 1) añadir('m-err', 'El asistente llevaba demasiados pasos seguidos y se detuvo. Escríbele para que siga.');
       }
-    } catch (e: any) { pensando.remove(); añadir('m-err', esc(e.message || String(e))); }
+    } catch (e: any) {
+      if (sesion) await abrirSesion(sesion.id).catch(() => { /* se queda lo que había */ });   /* el servidor manda: así queda como está guardado */
+      pintarTodo(); añadir('m-err', esc(e.message || String(e)));
+      if (!enviado && !ta.value) ta.value = texto;
+    }
     finally { ocupado = false; bEnviar.disabled = false; ta.focus(); }
   }
 
-  form.addEventListener('submit', (e) => { e.preventDefault(); const t = ta.value; ta.value = ''; enviar(t); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); const t = ta.value; if (ocupado) return; ta.value = ''; enviar(t); });
   ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   caja.addEventListener('keydown', (e) => e.stopPropagation()); /* que los atajos del editor no salten mientras escribes */
   caja.addEventListener('click', (e) => {
     const t = e.target as HTMLElement, s = t.closest<HTMLElement>('[data-sug]'), a = t.closest<HTMLElement>('[data-asis]');
     if (s) enviar(s.dataset.sug || '');
     else if (a && a.dataset.asis === 'cerrar') caja.hidden = true;
-    else if (a && a.dataset.asis === 'nueva' && !ocupado) { historial = []; guardarHist(); pintarTodo(); ta.focus(); }
+    else if (a && !ocupado) accion(a.dataset.asis || '', a).catch((ex: any) => añadir('m-err', esc(ex.message || String(ex))));
   });
-  function abrir(): void { caja.hidden = false; pintarTodo(); ta.focus(); }
+  async function accion(q: string, a: HTMLElement): Promise<void> {
+    const id = a.dataset.sid || '';
+    if (q === 'nueva') { historial = []; sesion = null; pintarTodo(); ta.focus(); }
+    else if (q === 'lista') await pintarLista();
+    else if (q === 'abrir' && a.dataset.origen === 'panel') window.open('/app#asistente?s=' + encodeURIComponent(id), '_blank', 'noopener');
+    else if (q === 'abrir') { await abrirSesion(id); pintarTodo(); ta.focus(); }
+    else if (q === 'renombrar') { const t = prompt('Nombre de la conversación', a.dataset.titulo || ''); if (t && t.trim()) { await pedir(RUTA + '/' + id, 'PATCH', { titulo: t }); await pintarLista(); } }
+    else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { sesion = null; historial = []; } await pintarLista(); }
+  }
+  function abrir(): void { caja.hidden = false; if (!cargada) cargarPrimera(); else pintarTodo(); ta.focus(); }
+
+  importado = importar();
 
   /* botón en la barra de arriba, solo si el servidor tiene el asistente configurado */
   fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
@@ -233,6 +306,7 @@
     b.innerHTML = '<span aria-hidden="true">✦</span><span class="lbl">Asistente</span>';
     b.addEventListener('click', () => (caja.hidden ? abrir() : (caja.hidden = true)));
     ref.parentNode.insertBefore(b, ref);
+    if (new URLSearchParams(location.search).get('chat')) abrir();
   }).catch(() => { /* sin asistente */ });
 
   window.OOAsistente = { abrir, enviar, herramientas, historial: () => historial };

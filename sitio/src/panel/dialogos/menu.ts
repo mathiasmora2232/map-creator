@@ -19,6 +19,7 @@ export function abrirMenuProyecto(boton: HTMLElement): void {
   else {
     html = op('abrir', 'Abrir en el editor') + op('abrir-nueva', 'Abrir en otra pestaña');
     html += op('favorito-menu', p.favorito ? 'Quitar de favoritos' : 'Añadir a favoritos');
+    html += op('chats', 'Conversaciones con la IA');
     if (p.rol !== 'lector') html += op('renombrar', 'Renombrar…');
     html += op('compartir', p.rol === 'dueno' ? 'Compartir o invitar…' : 'Ver quién tiene acceso') + op('duplicar', 'Hacer una copia');
     if (p.rol === 'dueno') html += op('publicar', 'Publicar como plantilla…');
@@ -50,6 +51,7 @@ export async function accion(a: string, id: string): Promise<void> {
   if (!p) return;
   if (a === 'abrir') location.href = urlEditor(p);
   else if (a === 'abrir-nueva') window.open(urlEditor(p), '_blank', 'noopener');
+  else if (a === 'chats') location.hash = '#asistente?proyecto=' + encodeURIComponent(id);
   else if (a === 'favorito-menu') alternarFavorito(id);
   else if (a === 'renombrar') {
     const f = $('#formRenombrar') as El & HTMLFormElement, dlg = $('#dlgRenombrar') as El & HTMLDialogElement;

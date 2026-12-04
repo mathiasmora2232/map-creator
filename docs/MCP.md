@@ -53,7 +53,8 @@ El terreno procedural y las exportaciones 3D (GLB, Unity, Godot) los calcula el 
 
 El panel tiene un chat (**Asistente IA**, `#asistente`) que usa estas mismas herramientas (menos `exportar_proyecto`, `importar_proyecto`
 y `subir_asset`) con la sesión del usuario: `POST /api/asistente` (en `api/app/rutas/asistente.py`) hace una vuelta (Claude + herramientas
-ejecutadas en el servidor) y el navegador repite mientras haga falta. Necesita `CLAUDE_API`/`ANTHROPIC_API_KEY`, como el asistente del editor,
+ejecutadas en el servidor) y el navegador repite mientras haga falta. Las conversaciones se guardan en la base (`docs/ARQUITECTURA.md`). Los enlaces
+son rutas relativas en el chat; en el MCP salen de `OO_URL_PUBLICA` o, si falta, del dominio de la petición. Necesita `CLAUDE_API`/`ANTHROPIC_API_KEY`, como el asistente del editor,
 que también tiene `crear_modelo` (por `POST /api/biblioteca/modelos`).
 
 ## Creador de assets

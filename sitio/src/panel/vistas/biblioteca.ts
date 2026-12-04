@@ -20,6 +20,7 @@ function tarjeta(a: AssetBiblioteca): string {
         ${editables.length ? `<select class="sel-proy" data-asset="${esc(a.id)}" aria-label="Añadir a un proyecto"><option value="">Añadir a un proyecto…</option>${editables.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>` : ''}
         <a class="btn fantasma peq" href="${esc(a.url)}" download>Descargar .glb</a>
         ${a.con_piezas ? `<a class="btn fantasma peq" href="/creador?id=${encodeURIComponent(a.id)}${a.mio ? '' : '&copia=1'}">${a.mio ? 'Editar' : 'Copiar y editar'}</a>` : ''}
+        <a class="btn fantasma peq" href="#asistente?asset=${encodeURIComponent(a.id)}">Conversaciones IA</a>
         ${a.mio ? `<button class="btn fantasma peq" data-a="as-visibilidad" data-id="${esc(a.id)}" data-v="${a.visibilidad === 'publica' ? 'privada' : 'publica'}">${a.visibilidad === 'publica' ? 'Hacer privado' : 'Publicar para todos'}</button>
         <button class="btn fantasma peq peligro" data-a="as-borrar" data-id="${esc(a.id)}">Borrar</button>` : ''}
       </div></div></article>`;

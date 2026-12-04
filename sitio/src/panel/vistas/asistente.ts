@@ -1,18 +1,20 @@
 /* #asistente: chat con Claude en el panel. Usa las mismas herramientas que el servidor MCP (api/app/rutas/asistente.py → /api/asistente),
    que se ejecutan en el servidor con tu sesión: crear mapas con relieve, colocar objetos y paredes, versiones, biblioteca y diseñar
    modelos 3D nuevos con piezas. El bucle va aquí: cada llamada es una vuelta (Claude + herramientas) y se repite mientras pida más.
-   La conversación se guarda en sessionStorage (se pierde al cerrar la pestaña). */
-import { api, aviso, esc } from '../../comun';
+   Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
+   #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
+import { api, aviso, esc, fechaRel } from '../../comun';
 import { $ } from '../../dom';
-import { cargarProyectos, principal } from '../estado';
+import type { AssetBiblioteca, SesionIA } from '../../tipos';
+import { cargarProyectos, principal, proyectos } from '../estado';
 import { cabecera } from '../piezas';
 
-interface Vuelta { content: any[]; stop_reason: string; resultados: any[]; acciones: { herramienta: string; ok: boolean; detalle: string }[] }
+interface Vuelta { content: any[]; stop_reason: string; resultados: any[]; n: number; titulo: string }
+interface Filtro { proyecto?: string; mapa?: string; asset?: string }
 
-const CLAVE = 'mc-asistente-panel', MAX_VUELTAS = 25;
-let historial: any[] = [];
-try { historial = JSON.parse(sessionStorage.getItem(CLAVE) || '[]'); if (!Array.isArray(historial)) historial = []; } catch { historial = []; }
-const guardar = (): void => { try { sessionStorage.setItem(CLAVE, JSON.stringify(historial)); } catch { /* lleno o bloqueado */ } };
+const RUTA = '/api/asistente/sesiones', MAX_VUELTAS = 25, CONTEXTO = '<contexto>';
+let historial: any[] = [], sesion: SesionIA | null = null, lista: SesionIA[] = [], hayMas = false;
+let filtro: Filtro = {}, buscar = '', verArchivadas = false, turnoVista = 0, turnoLista = 0;
 let ocupado = false, activo: boolean | null = null, enlazado = false;
 
 const USOS: [string, string, string[]][] = [
@@ -54,7 +56,9 @@ function etiqueta(b: any): string {
 }
 
 /* Markdown mínimo: párrafos, **negrita**, `código`, [enlaces](https://…) y listas */
-const enLinea = (t: string): string => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
+/* Las conversaciones viejas guardan enlaces a http://localhost:8000: dentro de la web son rutas de este mismo sitio. */
+const sinLocalhost = (t: string): string => t.replace(/https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?=\/)/gi, '');
+const enLinea = (t: string): string => esc(sinLocalhost(t)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
   .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, txt, url) => `<a href="${url}"${url.startsWith(location.origin) || url.startsWith('/') ? '' : ' target="_blank" rel="noopener"'}>${txt}</a>`);
 const ITEM = /^\s*(?:[-*•]|\d+\.)\s+/;
 const formato = (t: string): string => String(t).split(/\n{2,}/).map(p => {
@@ -92,7 +96,7 @@ function pintar(): void {
   for (const m of historial) {
     if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
-      if (b.type === 'text' && b.text) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
+      if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith(CONTEXTO))) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
       else if (b.type === 'tool_use') {
         const r = resultados.get(b.id), el = añadir('m-her ' + (r && r.is_error ? 'err' : 'ok'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
@@ -102,26 +106,38 @@ function pintar(): void {
   }
 }
 
-async function vuelta(): Promise<Vuelta> {
-  const r = await fetch('/api/asistente', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: historial }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+async function vuelta(mensaje?: string): Promise<Vuelta> {
+  const r = await fetch('/api/asistente', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sesion: sesion!.id, desde: historial.length, mensaje }) });
+  const j = await r.json().catch(() => ({ error: 'Se cortó la conexión. Lo que terminó está guardado.' }));   // llegan espacios mientras Claude piensa; luego el JSON
+  if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
   return j as Vuelta;
+}
+/** Vuelve a leer la conversación del servidor, que es quien manda (p. ej. tras un fallo a mitad). */
+async function releer(): Promise<void> {
+  if (!sesion) return;
+  try { const s = await api<SesionIA>(RUTA + '/' + sesion.id); historial = s.mensajes || []; sesion = s; } catch { /* se queda lo que había */ }
 }
 
 async function enviar(texto: string): Promise<void> {
   texto = String(texto || '').trim(); if (!texto || ocupado) return;
   ocupado = true; estadoForm();
+  const devolver = (): void => { const ta = $('#chatTexto') as HTMLTextAreaElement | null; if (ta && !ta.value) ta.value = texto; };
   if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; }
-  historial.push({ role: 'user', content: texto }); guardar(); añadir('m-yo', esc(texto));
-  let pensando = añadir('m-her va', 'Pensando'), cambios = false;
+  añadir('m-yo', esc(texto));
+  let pensando = añadir('m-her va', 'Pensando'), cambios = false, enviado = false;
   try {
+    if (!sesion) {
+      sesion = await api<SesionIA>(RUTA, { method: 'POST', json: { origen: 'panel', ...filtro } });
+      if (caja()) history.replaceState(null, '', '#asistente?s=' + sesion.id);
+      pintarCabecera();
+    }
     for (let v = 0; v < MAX_VUELTAS; v++) {
-      let r: Vuelta;
-      try { r = await vuelta(); }
-      catch (e) { if (v === 0) { historial.pop(); guardar(); } throw e; }
+      const r = await vuelta(v === 0 ? texto : undefined);
+      enviado = true;
       pensando?.remove(); pensando = null;
-      historial.push({ role: 'assistant', content: r.content }); guardar();
+      if (v === 0) historial.push({ role: 'user', content: texto });
+      if ((r.content || []).length) historial.push({ role: 'assistant', content: r.content });
+      if (r.titulo && sesion.titulo !== r.titulo) { sesion.titulo = r.titulo; pintarCabecera(); refrescarLista(); }
       for (const b of r.content || []) {
         if (b.type === 'text' && b.text) añadir('m-ia', formato(b.text));
         else if (b.type === 'tool_use') {
@@ -131,23 +147,124 @@ async function enviar(texto: string): Promise<void> {
           if (b.name === 'crear_modelo' && res && !res.is_error) tarjetaModelo(String(res.content || ''));
         }
       }
+      if ((r.resultados || []).length) historial.push({ role: 'user', content: r.resultados });
+      if (historial.length !== r.n) await releer();
       if (r.stop_reason === 'refusal') { añadir('m-err', 'Claude no puede ayudar con esa petición.'); break; }
       if (r.stop_reason === 'max_tokens') { añadir('m-err', 'La respuesta se cortó por larga. Pídele que siga.'); break; }
-      if (r.stop_reason !== 'tool_use' || !(r.resultados || []).length) break;
-      historial.push({ role: 'user', content: r.resultados }); guardar();
+      if (r.stop_reason !== 'pause_turn' && (r.stop_reason !== 'tool_use' || !(r.resultados || []).length)) break;
+      if (v === MAX_VUELTAS - 1) { añadir('m-err', 'El asistente llevaba demasiados pasos seguidos y se detuvo. Escríbele «sigue» para que continúe.'); break; }
       pensando = añadir('m-her va', 'Pensando');
-      if (v === MAX_VUELTAS - 1) { pensando?.remove(); añadir('m-err', 'El asistente llevaba demasiados pasos seguidos y se detuvo. Escríbele «sigue» para que continúe.'); }
     }
-  } catch (e: any) { pensando?.remove(); añadir('m-err', esc(e.message || String(e))); }
+  } catch (e: any) {
+    await releer(); pintar();
+    if (!enviado) devolver();
+    añadir('m-err', esc(e.message || String(e)));
+  }
   finally {
     ocupado = false; estadoForm();
+    refrescarLista();
     if (cambios) cargarProyectos().catch(() => { /* la lista del menú se actualiza en la próxima carga */ });
     ($('#chatTexto') as HTMLTextAreaElement | null)?.focus();
   }
 }
 
+/* ───────── lista de conversaciones ───────── */
+const consulta = (): string => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(filtro)) if (v) q.set(k, v);
+  return q.toString();
+};
+const hashFiltro = (): string => '#asistente' + (consulta() ? '?' + consulta() : '');
+const deQue = (s: SesionIA): string => [s.proyecto && s.proyecto.nombre, s.asset && s.asset.nombre].filter(Boolean).join(' · ');
+
+export async function refrescarLista(mas = false): Promise<void> {
+  const z = $('#chatLista'); if (!z) return;
+  const t = ++turnoLista, q = new URLSearchParams(consulta());
+  if (buscar) q.set('q', buscar);
+  if (verArchivadas) q.set('archivadas', 'true');
+  if (mas) q.set('desde', String(lista.length));
+  try {
+    const r = await api<{ sesiones: SesionIA[]; hay_mas: boolean }>(RUTA + '?' + q);
+    if (t !== turnoLista) return;
+    lista = mas ? lista.concat(r.sesiones) : r.sesiones; hayMas = r.hay_mas;
+  } catch (e: any) { if (t === turnoLista) z.innerHTML = `<p class="ayuda">${esc(e.message)}</p>`; return; }
+  z.innerHTML = lista.map(s => `<button type="button" data-chat="abrir" data-sid="${esc(s.id)}"${sesion && s.id === sesion.id ? ' class="on" aria-current="true"' : ''}>
+      <b>${esc(s.titulo)}</b><small>${esc([deQue(s), s.origen === 'editor' ? 'en el editor' : '', fechaRel(s.actualizado)].filter(Boolean).join(' · '))}</small></button>`).join('')
+    + (hayMas ? '<button type="button" class="chat-mas" data-chat="mas">Ver más</button>' : '')
+    || `<p class="ayuda">${buscar ? 'Nada coincide.' : verArchivadas ? 'No hay archivadas.' : 'Todavía no hay conversaciones aquí.'}</p>`;
+}
+
+function pintarCabecera(): void {
+  const z = $('#chatCab'); if (!z) return;
+  if (!sesion) { z.innerHTML = '<b>Conversación nueva</b>'; return; }
+  const s = sesion;
+  z.innerHTML = `<b title="${esc(s.titulo)}">${esc(s.titulo)}</b>${deQue(s) ? `<span class="insignia">${esc(deQue(s))}</span>` : ''}
+    <span class="chat-acc"><button class="btn fantasma peq" type="button" data-chat="renombrar">Renombrar</button>
+    <button class="btn fantasma peq" type="button" data-chat="asociar">Asociar…</button>
+    <button class="btn fantasma peq" type="button" data-chat="archivar">${s.archivada ? 'Recuperar' : 'Archivar'}</button></span>`;
+}
+
+async function cambiarSesion(cambios: Record<string, unknown>): Promise<void> {
+  if (!sesion) return;
+  const { mensajes } = sesion, n = await api<SesionIA>(RUTA + '/' + sesion.id, { method: 'PATCH', json: cambios });
+  sesion = { ...n, mensajes }; pintarCabecera(); refrescarLista();
+}
+
+/* Elegir de qué proyecto y modelo trata la conversación. */
+async function asociar(): Promise<void> {
+  if (!sesion) return;
+  const s = sesion, del = s.origen === 'editor';
+  let assets: AssetBiblioteca[] = [];
+  try { assets = await api<AssetBiblioteca[]>('/api/biblioteca/assets?mios=true'); } catch { /* sin biblioteca */ }
+  const op = (id: string, nombre: string, elegido?: string): string => `<option value="${esc(id)}"${id === elegido ? ' selected' : ''}>${esc(nombre)}</option>`;
+  const otro = s.asset && !assets.some(a => a.id === s.asset!.id) ? op(s.asset.id, s.asset.nombre, s.asset.id) : '';
+  const d = document.createElement('dialog'); d.className = 'dlg-asociar';
+  d.innerHTML = `<form method="dialog"><h2>¿De qué trata esta conversación?</h2>
+    <label>Mapa<select name="proyecto"${del ? ' disabled' : ''}><option value="">— Ninguno —</option>${proyectos.map(p => op(p.id, p.nombre, s.proyecto?.id)).join('')}</select></label>
+    <label>Modelo de la biblioteca<select name="asset"><option value="">— Ninguno —</option>${otro}${assets.map(a => op(a.id, a.nombre, s.asset?.id)).join('')}</select></label>
+    <div class="fila-btn"><button class="btn fantasma" value="no">Cancelar</button><button class="btn prim" value="si">Guardar</button></div></form>`;
+  document.body.appendChild(d);
+  d.addEventListener('close', () => {
+    const f = d.querySelector('form') as HTMLFormElement, val = (n: string): string | null => (f.elements.namedItem(n) as HTMLSelectElement).value || null;
+    if (d.returnValue === 'si') {
+      const p = val('proyecto'), c: Record<string, unknown> = { asset: val('asset') };
+      if (!del && p !== (s.proyecto?.id || null)) c.proyecto = p;
+      cambiarSesion(c).catch(e => aviso(e.message, 'err'));
+    }
+    d.remove();
+  });
+  d.showModal();
+}
+
+async function accionChat(a: string, el: HTMLElement): Promise<void> {
+  if (a === 'mas') { refrescarLista(true); return; }
+  if (a === 'asociar') { asociar(); return; }
+  if (a === 'renombrar' && sesion) {
+    const t = prompt('Nombre de la conversación', sesion.titulo);
+    if (t && t.trim()) await cambiarSesion({ titulo: t });
+    return;
+  }
+  if (ocupado) { aviso('Espera a que termine.'); return; }
+  if (a === 'abrir') { location.hash = '#asistente?s=' + el.dataset.sid; return; }
+  if (a === 'archivar' && sesion) {
+    const archivar = !sesion.archivada;
+    await cambiarSesion({ archivada: archivar });
+    aviso(archivar ? 'Archivada. La encuentras en «Archivadas».' : 'Recuperada.');
+    if (!archivar) return;
+  }
+  if (a === 'todas') filtro = {};
+  if (a === 'nueva' || a === 'archivar' || a === 'todas') {
+    sesion = null; historial = [];
+    if (location.hash === hashFiltro()) vistaAsistente(); else location.hash = hashFiltro();
+  }
+}
+
+/* Las del editor usan sus herramientas: aquí se leen y se siguen allí. */
+const soloLeer = (): boolean => !!sesion && sesion.origen === 'editor';
 function estadoForm(): void {
-  const b = $('#chatEnviar') as HTMLButtonElement | null; if (b) { b.disabled = ocupado; b.textContent = ocupado ? 'Trabajando…' : 'Enviar'; }
+  const b = $('#chatEnviar') as HTMLButtonElement | null;
+  const l = $('#chatForm'); if (l) l.hidden = soloLeer();
+  if (b) { b.disabled = ocupado; b.textContent = ocupado ? 'Trabajando…' : 'Enviar'; }
 }
 
 const AVISO_APAGADO = `<div class="vacio"><h3>El asistente no está activado en este servidor</h3>
@@ -155,31 +272,62 @@ const AVISO_APAGADO = `<div class="vacio"><h3>El asistente no está activado en 
   servidor —en producción, en la bóveda del panel, grupo <code>map-creator-app</code>— y redespliega. Mientras tanto puedes usar el
   <a href="#cuenta" data-ir-conexiones>MCP con Claude Code</a>, que hace lo mismo desde tu equipo.</p></div>`;
 
+function pieFiltro(): string {
+  const p = filtro.proyecto && proyectos.find(x => x.id === filtro.proyecto);
+  if (!filtro.proyecto && !filtro.asset) return '';
+  return `<p class="chat-filtro">Solo las de ${p ? '«' + esc(p.nombre) + '»' : filtro.asset ? 'este modelo' : 'este mapa'} <button type="button" data-chat="todas">Ver todas</button></p>`;
+}
+
 export async function vistaAsistente(): Promise<void> {
+  const t = ++turnoVista, q = new URLSearchParams(location.hash.split('?')[1] || ''), sid = q.get('s');
+  if (!sid && !ocupado) {
+    filtro = {};
+    for (const k of ['proyecto', 'mapa', 'asset'] as const) { const v = q.get(k); if (v) filtro[k] = v; }
+    sesion = null; historial = [];
+  }
   principal.innerHTML = cabecera('Asistente', 'Pídele en lenguaje normal que cree mapas, diseñe objetos 3D, coloque cosas o publique en la biblioteca. Trabaja con tus permisos y guarda versiones antes de cambios grandes.',
-    '<button class="btn fantasma" type="button" data-chat="nueva">Conversación nueva</button>')
+    '<button class="btn prim" type="button" data-chat="nueva">Conversación nueva</button>')
     + '<div id="chatZona"><div class="cargando">Cargando…</div></div>';
   if (activo === null) {
     try { const c = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json()); activo = !!(c && c.asistente); } catch { activo = false; }
   }
-  const z = $('#chatZona'); if (!z) return;
-  if (!activo) { z.innerHTML = AVISO_APAGADO; return; }
-  z.innerHTML = `<div class="chat">
-    <div class="chat-msjs" id="chatMsjs" aria-live="polite"></div>
-    <form id="chatForm" class="chat-form"><textarea id="chatTexto" rows="2" placeholder="Por ejemplo: «crea un parque con un lago y diseña una banca de madera para ponerla alrededor»" aria-label="Mensaje para el asistente"></textarea>
-      <button class="btn prim" id="chatEnviar" type="submit">Enviar</button></form>
-    <p class="ayuda chat-pie">Usa Claude (Anthropic). Cada mensaje puede hacer varias llamadas; hay un límite por hora. La conversación se borra al cerrar la pestaña.</p></div>`;
-  pintar(); estadoForm();
-  const f = $('#chatForm') as HTMLFormElement, ta = $('#chatTexto') as HTMLTextAreaElement;
-  f.addEventListener('submit', e => { e.preventDefault(); const t = ta.value; ta.value = ''; enviar(t); });
-  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
-  ta.focus();
+  if (sid && !ocupado && (!sesion || sesion.id !== sid || !historial.length)) {
+    try { const s = await api<SesionIA>(RUTA + '/' + encodeURIComponent(sid)); if (t !== turnoVista) return; sesion = s; historial = s.mensajes || []; }
+    catch (e: any) { if (t !== turnoVista) return; sesion = null; historial = []; aviso(e.message, 'err'); }
+  }
+  const z = $('#chatZona'); if (!z || t !== turnoVista) return;
+  const s = sesion, irEditor = s && soloLeer() && s.proyecto && s.proyecto.rol !== 'lector'
+    ? `/editor/?p=${encodeURIComponent(s.proyecto.id)}&m=${encodeURIComponent(s.proyecto.mapa)}&chat=${encodeURIComponent(s.id)}` : '';
+  z.innerHTML = `<div class="chat-marco">
+    <aside class="chat-lado" aria-label="Conversaciones">
+      <input type="search" id="chatBuscar" placeholder="Buscar conversaciones…" aria-label="Buscar conversaciones" value="${esc(buscar)}">
+      ${pieFiltro()}
+      <div class="chat-lista" id="chatLista"><p class="ayuda">Cargando…</p></div>
+      <label class="chk"><input type="checkbox" id="chatArch"${verArchivadas ? ' checked' : ''}> Archivadas</label>
+    </aside>
+    <div class="chat"><div class="chat-cab" id="chatCab"></div>
+      ${activo ? `<div class="chat-msjs" id="chatMsjs" aria-live="polite"></div>
+      ${s && soloLeer() ? `<p class="chat-editor">Esta conversación es del editor. ${irEditor ? `<a class="btn prim peq" href="${irEditor}">Seguirla en el editor</a>` : 'Ya no puedes editar su mapa, así que solo se puede leer.'}</p>` : ''}
+      <form id="chatForm" class="chat-form"><textarea id="chatTexto" rows="2" placeholder="Por ejemplo: «crea un parque con un lago y diseña una banca de madera para ponerla alrededor»" aria-label="Mensaje para el asistente"></textarea>
+        <button class="btn prim" id="chatEnviar" type="submit">Enviar</button></form>
+      <p class="ayuda chat-pie">Usa Claude (Anthropic). Cada mensaje puede hacer varias llamadas; hay un límite por hora. Las conversaciones se guardan en tu cuenta y solo las ves tú.</p>`
+    : (s ? '<div class="chat-msjs" id="chatMsjs"></div>' : '') + AVISO_APAGADO}</div></div>`;
+  pintarCabecera(); refrescarLista(); pintar(); estadoForm();
+  const f = $('#chatForm') as HTMLFormElement | null, ta = $('#chatTexto') as HTMLTextAreaElement | null;
+  if (f && ta) {
+    f.addEventListener('submit', e => { e.preventDefault(); const v = ta.value; if (ocupado) return; ta.value = ''; enviar(v); });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
+    if (!soloLeer()) ta.focus();
+  }
+  const b = $('#chatBuscar') as HTMLInputElement; let reloj = 0;
+  b.addEventListener('input', () => { clearTimeout(reloj); reloj = window.setTimeout(() => { buscar = b.value.trim(); refrescarLista(); }, 250); });
+  ($('#chatArch') as HTMLInputElement).addEventListener('change', e => { verArchivadas = (e.target as HTMLInputElement).checked; refrescarLista(); });
   if (!enlazado) {
     enlazado = true;
     principal.addEventListener('click', e => {
-      const t = e.target as HTMLElement, s = t.closest<HTMLElement>('[data-sug]'), n = t.closest<HTMLElement>('[data-chat="nueva"]');
-      if (s && caja()) { const ta2 = $('#chatTexto') as HTMLTextAreaElement | null; if (ta2) { ta2.value = s.dataset.sug || ''; ta2.focus(); } }
-      else if (n && caja()) { if (ocupado) { aviso('Espera a que termine.'); return; } historial = []; guardar(); pintar(); }
+      const el = e.target as HTMLElement, sug = el.closest<HTMLElement>('[data-sug]'), c = el.closest<HTMLElement>('[data-chat]');
+      if (sug && caja()) { const ta2 = $('#chatTexto') as HTMLTextAreaElement | null; if (ta2) { ta2.value = sug.dataset.sug || ''; ta2.focus(); } }
+      else if (c) accionChat(c.dataset.chat || '', c).catch(ex => aviso(ex.message, 'err'));
     });
   }
 }
