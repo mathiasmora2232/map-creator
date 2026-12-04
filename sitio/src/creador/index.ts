@@ -238,6 +238,9 @@ function guardarBorrador(): void {
 }
 function estado(): void {
   const s = JSON.stringify(piezas) + nombre();
+  const chats = $('#crChats') as unknown as HTMLAnchorElement;
+  chats.hidden = !assetId || !assetMio;
+  if (assetId) chats.href = '/app#asistente?asset=' + encodeURIComponent(assetId);
   $('#crEstado').textContent = !piezas.length ? '' : guardadoEn === s ? 'Guardado' : assetId && assetMio ? 'Cambios sin guardar' : 'Sin guardar';
 }
 const nombre = (): string => ($('#crNombre') as HTMLInputElement).value.trim() || 'Mi objeto';

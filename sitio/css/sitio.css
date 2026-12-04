@@ -533,8 +533,22 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .chat-usos h3{margin:0 0 4px;font-size:15px}.chat-usos p{margin:0 0 8px;color:var(--fg2);font-size:13px}
 .chat-usos button{display:block;width:100%;text-align:left;margin-top:6px;background:var(--panel);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px 10px;cursor:pointer;font:13px/1.4 var(--sans)}
 .chat-usos button:hover{border-color:var(--acc)}
+.chat-marco{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:14px;align-items:start}
+.chat-lado{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 210px);min-height:420px}
+.chat-lista{flex:1;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.chat-lista button{text-align:left;background:none;border:1px solid transparent;border-radius:8px;padding:8px 10px;color:var(--fg);cursor:pointer;font:13.5px/1.35 var(--sans)}
+.chat-lista button:hover{background:var(--bg2)}.chat-lista button.on{background:var(--bg2);border-color:var(--acc)}
+.chat-lista b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-lista small{color:var(--fg2)}.chat-lista .chat-mas{text-align:center;color:var(--fg2)}
+.chat-filtro{margin:0;font-size:13px;color:var(--fg2)}.chat-filtro button{background:none;border:0;padding:0;color:var(--azul);cursor:pointer;font:inherit;text-decoration:underline}
+.chat-cab{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.chat-cab b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.chat-acc{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px}
+.chat-editor{margin:0;padding:10px 12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.chat-form[hidden]{display:none}
+.dlg-asociar form{display:flex;flex-direction:column;gap:12px;min-width:min(340px,80vw)}.dlg-asociar label{display:flex;flex-direction:column;gap:4px}
 .chat-form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
 .chat-form textarea{flex:1;resize:none;min-height:44px;max-height:160px;height:auto}
 .chat-form .btn{height:auto;min-width:110px}
 .chat-pie{margin:0;padding:0 12px 10px;font-size:12px}
+@media (max-width:900px){.chat-marco{grid-template-columns:minmax(0,1fr)}.chat-lado{height:auto;min-height:0}.chat-lista{max-height:180px}}
 @media (max-width:700px){.chat{height:calc(100vh - 170px)}.chat-form{flex-direction:column}.chat-form .btn{height:40px}}
