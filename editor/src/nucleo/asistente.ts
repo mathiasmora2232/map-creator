@@ -58,8 +58,25 @@
     creados = ids;
     const r = await espacio('revisar', { ids: sinN(ids), propios: true }, { sesion: sesion.id, n });
     const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); return o && cambioDe(o, { y: c.y }); }).filter(Boolean);
-    if (lista.length) A.guardar(lista, { etiqueta: 'Revisor: apoyar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
-    revisiones[String(n)] = r.resumen; pintar();
+    pasosHerr = [];
+    if (lista.length) guardarPaso(lista, 'Revisor: apoyar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));
+    if (pasosHerr.length) pasosPor.set('rev:' + n, pasosHerr);
+    revisiones[String(n)] = r.resumen; pintar(); avisoCerrado(pasosHerr);
+  }
+
+  /* ───────── vista en vivo (asistente_vivo.ts): cada cambio se resalta y queda como un paso que se puede deshacer ───────── */
+  const vivo = (): any => window.OOAsistenteVivo;
+  /* Pasos de esta pestaña (los hizo ella, solo ella los puede deshacer): por herramienta (id del tool_use) y por revisión ('rev:<n>'). */
+  const pasosPor = new Map<string, any[]>();
+  let pasosHerr: any[] = [], pasosEncargo: any[] = [], encargoPasos = '';
+  function guardarPaso(lista: any[], etiqueta: string, quitadas?: any[]): void {
+    const pila = A.pasosDeshacer, prev = pila[pila.length - 1];
+    A.guardar(lista, { etiqueta });
+    const ult = pila[pila.length - 1]; if (!ult || ult === prev || !vivo()) return;
+    const p = vivo().paso(ult, quitadas); if (!p) return;
+    p.etiqueta = etiqueta; pasosHerr.push(p);
+    if (encargo && encargo.id !== encargoPasos) { encargoPasos = encargo.id; pasosEncargo = []; }
+    pasosEncargo.push(p);
   }
 
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
@@ -106,7 +123,7 @@
         const id = A.nuevoId() + 'a' + j; ids.push('n' + id);
         lista.push({ id, data: A.docNuevo(id, it.tipo, d, { props: { ia: true, ...(o.nombre ? { nombre: String(o.nombre).slice(0, 80) } : {}), ...(o.en_alto === true ? { libre: true } : {}) } }) });
       });
-      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: colocar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
+      if (lista.length) guardarPaso(lista, 'Asistente: colocar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));
       creados.push(...ids);
       return { colocados: ids.length, ids, errores, revision: await revisarIds(ids) };
     },
@@ -120,7 +137,7 @@
         const props: any = Object.assign({}, o.props || {}); if (c.nombre) props.nombre = String(c.nombre).slice(0, 80); if (typeof c.en_alto === 'boolean') props.libre = c.en_alto;
         const doc = cambioDe(o, datos, props); if (doc) { lista.push(doc); ids.push('n' + o.id); }
       }
-      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: cambiar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') });
+      if (lista.length) guardarPaso(lista, 'Asistente: cambiar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));
       return { editados: lista.length, no_encontrados: no, revision: await revisarIds(ids) };
     },
     medir: (e) => espacio('medir', { ...e, objetos: sinN(e.objetos), pares: (e.pares || []).map(sinN), cerca_de: e.cerca_de ? sinN([e.cerca_de])[0] : undefined }),
@@ -128,7 +145,7 @@
     async alinear_objetos(e) {
       const r = await espacio('alinear', { ...e, ids: sinN(e.ids), referencia: e.referencia ? sinN([e.referencia])[0] : undefined });
       const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); const { id, ...d } = c; return o && cambioDe(o, d); }).filter(Boolean);
-      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: alinear ' + lista.length + ' objetos' });
+      if (lista.length) guardarPaso(lista, 'Asistente: alinear ' + lista.length + ' objetos');
       return { alineados: lista.length, cambios: r.cambios.map((c: any) => ({ ...c, id: 'n' + c.id })), revision: await revisarIds(e.ids || []) };
     },
     async revisar_mapa(e) { return revisarIds(Array.isArray(e.ids) ? e.ids : null); },
@@ -150,7 +167,7 @@
         const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) return;
         nuevo('muro', { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, 2.6), sz: n(t.grosor, 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: 'pintura', color: col(t, '#d8d4cc') }, t.nombre || 'Pared');
       });
-      cada(e.pisos, 'piso', (t) => { const g = n(t.grosor, 0.03); nuevo('habitacion', { ...losa(t), y: n(t.y, 0), grosor: g, sy: g, alto: 2.6, color: col(t, '#cfc7b8') }, t.nombre || 'Piso'); });
+      cada(e.pisos, 'piso', (t) => { const g = n(t.grosor, 0.03); const l = losa(t); nuevo('habitacion', { ...l, area: A.r3(A.areaPol(l.puntos)), y: n(t.y, 0), grosor: g, sy: g, alto: 2.6, color: col(t, '#cfc7b8') }, t.nombre || 'Piso'); });
       cada(e.techos, 'techo', (t) => {
         const g = n(t.grosor, 0.15), d: any = { ...losa(t), y: n(t.y, 2.6), grosor: g, sy: g, color: col(t, '#b9b4aa') };
         if (t.forma && window.OOTechos && OOTechos.DEF[t.forma]) { d.forma = t.forma; if (num(t.inclinacion)) d.inclinacion = n(t.inclinacion); }
@@ -161,7 +178,7 @@
         if (d.forma === 'caracol') d.radio = n(t.radio, d.ancho);
         OOEscaleras.normalizar(d); OOEscaleras.conPie(d, [n(t.x), n(t.z)]); nuevo('escalera', d, t.nombre || 'Escalera');
       });
-      if (lista.length) A.guardar(lista, { etiqueta: 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's') });
+      if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
       creados.push(...ids);
       return { creados: ids.length, ids, errores, revision: await revisarIds(ids) };
     },
@@ -174,7 +191,7 @@
     borrar_objetos(e) {
       const ids = Array.isArray(e.ids) ? e.ids : [], lista: any[] = [], noEstan: string[] = [];
       for (const k of ids) { const o = String(k).startsWith('n') ? E.nuevos().get(String(k).slice(1)) : null; if (o) lista.push({ id: o.docId, data: null }); else noEstan.push(String(k)); }
-      if (lista.length) { A.seleccionar([]); A.guardar(lista, { etiqueta: 'Asistente: borrar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's') }); }
+      if (lista.length) { const cajas = ids.map((k: any) => (String(k).startsWith('n') ? A.cajaEntidad(String(k)) : null)).filter(Boolean); A.seleccionar([]); guardarPaso(lista, 'Asistente: borrar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'), cajas); }
       return { borrados: lista.length, no_encontrados: noEstan };
     },
     async guardar_version(e) {
@@ -242,10 +259,20 @@
   #asis form button.detener{background:var(--err,#c0392b)}
   #asis .asis-estado button{margin-left:6px;background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:1px 8px;cursor:pointer;font:inherit}
   #asisBurbuja.trabajando{animation:asisLatir 1.6s ease-in-out infinite}
+  #asis .asis-cab button[aria-pressed=true]{background:var(--acc);color:var(--acc-fg,#fff)}
+  #asis .m-paso{align-self:stretch;display:flex;gap:6px;align-items:flex-start;margin:-6px 0 0 18px;font-size:12px;color:var(--fg2)}
+  #asis .m-paso ul{flex:1;margin:0;padding:0;list-style:none;cursor:pointer}#asis .m-paso li{margin:1px 0}#asis .m-paso li::first-letter{text-transform:uppercase}
+  #asis .m-paso ul:hover{color:var(--fg)}
+  #asis .m-paso button,#asis .m-encargo{background:none;border:1px solid var(--line);color:var(--fg2);border-radius:6px;padding:1px 7px;cursor:pointer;font:inherit;font-size:12px}
+  #asis .m-paso button:hover,#asis .m-encargo:hover{border-color:var(--acc);color:var(--fg)}
+  #asis .m-paso.hecho ul{text-decoration:line-through;opacity:.6}#asis .m-paso.hecho button{display:none}
+  #asis .m-encargo{align-self:flex-start}
+  #asisVivo{position:fixed;z-index:59;max-width:280px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12.5px;box-shadow:0 6px 22px rgba(0,0,0,.35);pointer-events:none;transition:opacity .3s}
+  #asisVivo[hidden]{display:none}#asisVivo div::first-letter{text-transform:uppercase}
   @keyframes asisLatir{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--acc) 30%,transparent)}}`;
   document.head.appendChild(css);
   const caja = document.createElement('section'); caja.id = 'asis'; caja.hidden = true; caja.setAttribute('aria-label', 'Asistente');
-  caja.innerHTML = `<div class="asis-cab"><span>✦ Asistente</span><button type="button" data-asis="lista" title="Tus conversaciones de este proyecto">Conversaciones</button><button type="button" data-asis="nueva" title="Empezar una conversación nueva">Nueva</button><button type="button" data-asis="cerrar" aria-label="Cerrar">✕</button></div>
+  caja.innerHTML = `<div class="asis-cab"><span>✦ Asistente</span><button type="button" data-asis="seguir" aria-pressed="false" title="La cámara va a cada cambio que hace el asistente">Seguir</button><button type="button" data-asis="lista" title="Tus conversaciones de este proyecto">Conversaciones</button><button type="button" data-asis="nueva" title="Empezar una conversación nueva">Nueva</button><button type="button" data-asis="cerrar" aria-label="Cerrar">✕</button></div>
     <div class="asis-msjs" aria-live="polite"></div>
     <form><textarea rows="2" placeholder="Pídele algo: «rodea el complejo de colinas con un río»…" aria-label="Mensaje para el asistente"></textarea><button type="submit">Enviar</button></form>`;
   document.body.appendChild(caja);
@@ -268,7 +295,7 @@
       msjs.innerHTML = `<div class="asis-vacio">Puedo generar terreno, colocar objetos del catálogo, diseñar objetos nuevos, pintar vegetación y guardar versiones antes de cambiar nada. Prueba:${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
       return;
     }
-    const rev = (i: number): void => { const t = revisiones[String(i)]; if (t) añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); };
+    const rev = (i: number): void => { const t = revisiones[String(i)]; if (t) añadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); pintarPasos(pasosPor.get('rev:' + i)); };
     const res = new Map<string, any>();
     for (const m of historial) if (m.role === 'user' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') res.set(b.tool_use_id, b);
     for (const [i, m] of historial.entries()) {
@@ -281,11 +308,56 @@
         else if (b.type === 'tool_use') {
           const r = res.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
           if (r && r.is_error) el.title = String(r.content || '');
+          pintarPasos(pasosPor.get(b.id));
         }
       }
     }
     rev(historial.length);
+    botonEncargo();
   }
+  /* ───────── pasos en el chat (vista en vivo) ───────── */
+  function pintarPasos(pasos?: any[]): void {
+    for (const p of pasos || []) {
+      if (!p.lineas.length) continue;
+      const d = document.createElement('div'); d.className = 'm-paso' + (p.hecho ? ' hecho' : '');
+      d.innerHTML = `<ul title="Ver en el mapa">${p.lineas.map((l: string) => '<li>' + esc(l) + '</li>').join('')}</ul><button type="button" title="Deshacer este paso">↶ Deshacer</button>`;
+      (d.querySelector('ul') as HTMLElement).addEventListener('click', () => { vivo().resaltar(p.keys); try { const b = A.cajaEntidades(p.keys); if (!b.isEmpty() && A.vista !== 'caminar') A.encuadrarCaja(b); } catch { /* ya no está */ } });
+      (d.querySelector('button') as HTMLElement).addEventListener('click', () => deshacerPasos([p], 'Deshacer paso del asistente'));
+      msjs.appendChild(d);
+    }
+  }
+  /* «Deshacer todo este encargo», al final, cuando el encargo terminó y dejó al menos dos pasos sin deshacer en esta pestaña */
+  function botonEncargo(): void {
+    if (activo(encargo) || !encargo || encargo.id !== encargoPasos) return;
+    const pasos = pasosEncargo.filter((p) => p.lineas.length && !p.hecho); if (pasos.length < 2) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'm-encargo'; b.textContent = '↶ Deshacer todo este encargo (' + pasos.length + ' pasos)';
+    b.addEventListener('click', () => deshacerPasos(pasos, 'Deshacer encargo del asistente'));
+    msjs.appendChild(b);
+  }
+  function deshacerPasos(pasos: any[], etiqueta: string): void {
+    if (activo(encargo)) { añadir('m-her av', 'Espera a que el asistente termine para deshacer.'); return; }
+    if (!vivo()) return;
+    const r = vivo().deshacer(pasos, etiqueta);
+    for (const p of pasos) p.hecho = true;
+    pintar();
+    añadir('m-her ok', esc('Deshecho: ' + r.vueltas + (r.vueltas === 1 ? ' pieza' : ' piezas') + (r.dejadas ? ' · ' + r.dejadas + ' se dejaron como están porque cambiaron después' : '') + '. Ctrl+Z lo rehace.'));
+  }
+  /* con el chat cerrado, los pasos salen un momento junto a la burbuja */
+  const ticker = document.createElement('div'); ticker.id = 'asisVivo'; ticker.hidden = true; ticker.setAttribute('aria-live', 'polite'); document.body.appendChild(ticker);
+  let tTicker = 0;
+  function avisoCerrado(pasos: any[]): void {
+    const lineas = pasos.flatMap((p) => p.lineas);
+    const burbuja = document.getElementById('asisBurbuja');
+    if (!caja.hidden || !lineas.length || !burbuja || burbuja.hidden) return;
+    const r = burbuja.getBoundingClientRect();
+    ticker.innerHTML = lineas.slice(-4).map((l: string) => '<div>' + esc(l) + '</div>').join('');
+    ticker.hidden = false;
+    const w = ticker.offsetWidth, h = ticker.offsetHeight;
+    ticker.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    ticker.style.top = (r.top > h + 16 ? r.top - h - 10 : r.bottom + 10) + 'px';
+    clearTimeout(tTicker); tTicker = window.setTimeout(() => { ticker.hidden = true; }, 4000);
+  }
+  function pintarSeguir(): void { const b = caja.querySelector('[data-asis="seguir"]'); if (b) b.setAttribute('aria-pressed', String(!!(vivo() && vivo().seguir))); }
   /** Qué hace ahora el encargo, en palabras. */
   function actividad(e: any): string {
     const [que, mas] = String(e.actividad || '').split(/:(.*)/s);
@@ -436,9 +508,11 @@
   async function ejecutar(b: any): Promise<any> {
     const f = herramientas[b.name];
     enCurso = (ETIQUETAS[b.name] || (() => b.name))(b.input || {}); pintar();
+    pasosHerr = [];
     try {
       if (!f) throw new Error('Herramienta desconocida: ' + b.name);
       const res = await f(b.input || {});
+      if (pasosHerr.length) { pasosPor.set(b.id, pasosHerr); avisoCerrado(pasosHerr); }
       return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(res ?? { ok: true }) };
     } catch (e: any) {
       return { type: 'tool_result', tool_use_id: b.id, content: 'Error: ' + (e.message || String(e)), is_error: true };
@@ -486,6 +560,7 @@
     if (s) enviar(s.dataset.sug || '');
     else if (a && a.dataset.asis === 'cerrar') cerrar();
     else if (a && a.dataset.asis === 'reintentar') enviar();
+    else if (a && a.dataset.asis === 'seguir') { if (vivo()) vivo().seguir = !vivo().seguir; pintarSeguir(); }
     else if (a && !ocupado) accion(a.dataset.asis || '', a).catch((ex: any) => añadir('m-err', esc(ex.message || String(ex))));
   });
   async function accion(q: string, a: HTMLElement): Promise<void> {
@@ -497,7 +572,7 @@
     else if (q === 'renombrar') { const t = prompt('Nombre de la conversación', a.dataset.titulo || ''); if (t && t.trim()) { await pedir(RUTA + '/' + id, 'PATCH', { titulo: t }); await pintarLista(); } }
     else if (q === 'archivar') { await pedir(RUTA + '/' + id, 'PATCH', { archivada: true }); if (sesion && sesion.id === id) { cerrarFuente(); sesion = null; historial = []; revisiones = {}; encargo = null; } await pintarLista(); }
   }
-  function abrir(): void { caja.hidden = false; if (!cargada) cargarPrimera(); else { pintar(); if (sesion && !fuente) mirar(); } ta.focus(); }
+  function abrir(): void { caja.hidden = false; pintarSeguir(); if (!cargada) cargarPrimera(); else { pintar(); if (sesion && !fuente) mirar(); } ta.focus(); }
   function cerrar(): void { caja.hidden = true; if (!activo(encargo) && !(encargo && encargo.revisar)) cerrarFuente(); }
 
   importado = importar();
@@ -569,5 +644,5 @@
     
   }).catch(() => { /* sin asistente */ });
 
-  window.OOAsistente = { abrir, enviar, detener, herramientas, historial: () => historial, encargo: () => encargo };
+  window.OOAsistente = { abrir, enviar, detener, herramientas, historial: () => historial, encargo: () => encargo, pasos: () => pasosEncargo };
 })();

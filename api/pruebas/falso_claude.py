@@ -74,11 +74,23 @@ def responder(c):
         palabras = dice.split("lento", 1)[1].split()
         time.sleep(float(palabras[0]) if palabras and palabras[0].replace(".", "").isdigit() else 3)
     if res and not dice:
+        # vista en vivo: tras construir, mueve la primera pared (dos pasos en un encargo)
+        try:
+            r0 = json.loads(res[0]["content"])
+        except ValueError:
+            r0 = {}
+        if isinstance(r0, dict) and r0.get("creados") and r0.get("ids"):
+            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "editar_objetos", "input": {"cambios": [
+                {"id": r0["ids"][0], "x": 1.5}]}}], "tool_use"
         try:
             ed = json.loads(res[0]["content"]).get("editor")
         except ValueError:
             ed = None
         return texto("Listo: [Abrir](%s)" % ed if ed else "Hecho.")
+    if "en vivo" in dice:
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "construir", "input": {"paredes": [
+            {"x1": 0, "z1": 0, "x2": 4, "z2": 0, "nombre": "Norte"}, {"x1": 4, "z1": 0, "x2": 4, "z2": 3, "nombre": "Este"}],
+            "pisos": [{"x": 2, "z": 1.5, "ancho": 4, "fondo": 3}]}}], "tool_use"
     if "coloca " in dice:
         pid = dice.split("coloca ")[1].split()[0]
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_objetos", "input": {"proyecto": pid, "objetos": [
