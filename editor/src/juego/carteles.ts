@@ -38,7 +38,10 @@
     montaje: [['pared', 'En la pared'], ['pie', 'De pie (con postes)'], ['colgado', 'Colgado del techo']],
     alinear: [['centro', 'Centrado'], ['izq', 'A la izquierda'], ['der', 'A la derecha']],
     estilo: [['metal_oficina', 'Metálica de oficina con marco'], ['vidrio_aluminio', 'Vidrio con perfil de aluminio'], ['bano_gris', 'Baño gris con letrero azul'],
-      ['madera', 'Madera de oficina'], ['corrediza', 'Corrediza de vidrio (comedor)'], ['reja', 'Portón / reja metálica'], ['persiana', 'Persiana enrollable de galpón'], ['simple', 'Hoja simple'], ['doble', 'Doble de madera'], ['paneles', 'Clásica con paneles']],
+      ['madera', 'Madera de oficina'], ['corrediza', 'Corrediza de vidrio (comedor)'], ['reja', 'Portón / reja metálica'], ['persiana', 'Persiana enrollable de galpón'], ['simple', 'Hoja simple'], ['doble', 'Doble de madera'], ['paneles', 'Clásica con paneles'],
+      ['seccional', 'Garaje seccional (paneles que suben)'], ['basculante', 'Garaje basculante (una hoja que se acuesta)'], ['granero', 'De granero (corre por fuera)'], ['bolsillo', 'De bolsillo (entra en la pared)'], ['vidrio', 'Vidrio templado sin marco']],
+    auto: [['', 'Según el tipo (garaje y corredizas, sí)'], ['si', 'Sí, al acercarse'], ['no', 'No, solo con E']],
+    modeloTrampilla: [['', 'Trampilla con escalerilla'], ['lisa', 'Trampilla sin escalerilla'], ['sotano', 'Puerta de sótano (dos hojas inclinadas)']],
     modeloVentana: [['', 'Con parteluz (clásica)'], ['fija', 'Fija, un solo vidrio'], ['dos_hojas', 'Dos hojas'], ['corredera', 'Corredera'], ['guillotina', 'Guillotina'], ['cuadricula', 'Con cuadrícula'], ['contraventanas', 'Con contraventanas']]
   };
   const CAMPOS = [['texto', 'Texto (Enter = otra línea)', 'text'], ['senal', 'Señal o pictograma', 'opc'], ['alto', 'Alto de letra (m)'],

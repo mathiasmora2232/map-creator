@@ -29,11 +29,13 @@
   const rc = new T.Raycaster();
   function rayo(o?, d?, max?, opts?) { rc.set(o, d); rc.near = 0; rc.far = max; const h = A.pickRayo(rc, opts); return h && h.t <= max ? h : null; }
   let excl = null; const sucioExcl = () => { excl = null; };
+  /* garaje, corredizas y trampillas abiertas (puertas_auto.js) tampoco chocan */
+  const conAuto = (s?) => { const ab = window.OOPuertasAuto ? OOPuertasAuto.abiertas() : []; return ab.length ? new Set<any>([...s, ...ab]) : s; };
   function excluidos() {
-    if (excl) return excl; excl = new Set<any>();
+    if (excl) return conAuto(excl); excl = new Set<any>();
     for (const o of nv().values()) if (tb(o.tipo) === 'nota' || tb(o.tipo) === 'luz') excl.add('n' + o.id);
     for (const a of abiertas.values()) for (const k of a.p.keys) excl.add(k);
-    return excl;
+    return conAuto(excl);
   }
   E.on('recompute', sucioExcl); E.on('mapa', () => { sucioExcl(); puertasOrig = null; abiertas.clear(); });
 
@@ -54,7 +56,7 @@
   function puertaDe(key?) {
     if (!key) return null;
     if (key[0] === 'p') { if (!puertasOrig) indexar(); return puertasOrig.get(key) || null; }
-    if (key[0] === 'n') { const o = nv().get(key.slice(1)); if (o && tb(o.tipo) === 'puerta') return { id: key, nombre: A.nombreTipo(o.tipo), o, keys: new Set<any>([key]) }; }
+    if (key[0] === 'n') { const o = nv().get(key.slice(1)); if (o && (tb(o.tipo) === 'puerta' || tb(o.tipo) === 'trampilla')) return { id: key, nombre: A.nombreTipo(o.tipo), o, keys: new Set<any>([key]) }; }
     return null;
   }
   const _m = new T.Matrix4(), _mb = new T.Matrix4(), _mr = new T.Matrix4(), _t1 = new T.Matrix4(), _t2 = new T.Matrix4(), _inv = new T.Matrix4();
@@ -85,7 +87,10 @@
   function reaplicar() { for (const a of abiertas.values()) aplicarPuerta(a); if (abiertas.size) A.marcar(); }
   E.on('render', () => setTimeout(reaplicar, 0)); E.on('seleccion', () => setTimeout(reaplicar, 0));
   function alternarPuerta(key?, abrir?) {
-    const p = puertaDe(key); if (!p) return false; const a0 = abiertas.get(p.id);
+    const p = puertaDe(key); if (!p) return false;
+    if (p.o && window.OOPuertasAuto && OOPuertasAuto.maneja(p.o)) { const ok = OOPuertasAuto.alternar(p.o, abrir); if (ok) A.pista((OOPuertasAuto.abierta(p.o) ? 'Cerrando: ' : 'Abriendo: ') + p.nombre + '.'); return ok; } /* no giran: suben, corren o se levantan */
+    if (p.o && tb(p.o.tipo) !== 'puerta') return false;
+    const a0 = abiertas.get(p.id);
     if (abrir == null) abrir = !a0 || a0.obj === 0;
     const g = geometriaPuerta(p);
     let obj = 0;
@@ -99,7 +104,7 @@
     for (const [id, a] of abiertas) { if (a.ang === a.obj) continue; const v = 5 * dt; a.ang = Math.abs(a.obj - a.ang) <= v ? a.obj : a.ang + Math.sign(a.obj - a.ang) * v; aplicarPuerta(a); mov = true; if (a.ang === 0 && a.obj === 0) { abiertas.delete(id); sucioExcl(); } }
     return mov;
   }
-  const abierta = (key?) => { const p = puertaDe(key); return !!(p && abiertas.has(p.id) && abiertas.get(p.id).obj !== 0); };
+  const abierta = (key?) => { const p = puertaDe(key); if (p && p.o && window.OOPuertasAuto && OOPuertasAuto.maneja(p.o)) return OOPuertasAuto.abierta(p.o); return !!(p && abiertas.has(p.id) && abiertas.get(p.id).obj !== 0); };
 
   /* ---------- movimiento ---------- */
   function choque(d?, L?) {
@@ -145,6 +150,7 @@
       p.y = j.pies + j.alto; if (Math.abs(p.y - y0) > 1e-5) mov = true;
     }
     if (animarPuertas(dt)) mov = true;
+    if (window.OOPuertasAuto && OOPuertasAuto.paso(dt, new V3(p.x, j.pies, p.z))) { mov = true; sucioExcl(); }
     if (j.linterna && luz) { luz.position.copy(p); luz.target.position.copy(p).add(new V3(0, 0, -1).applyQuaternion(camP.quaternion)); }
     if (mov || andar.cambio) { camP.quaternion.setFromEuler(new T.Euler(andar.pitch, andar.yaw, 0, 'YXZ')); andar.cambio = false; if (j.linterna && luz) luz.target.position.copy(p).add(new V3(0, 0, -1).applyQuaternion(camP.quaternion)); j.tMira = 0; mov = true; }
     const t = performance.now(); if (t - j.tMira > 120) { j.tMira = t; actualizarMira(); }

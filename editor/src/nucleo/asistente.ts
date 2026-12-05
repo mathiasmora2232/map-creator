@@ -79,6 +79,8 @@
     pasosEncargo.push(p);
   }
 
+  /* los mismos que ESTILOS_PUERTA de api/app/plataforma.py */
+  const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja'];
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
     estado_mapa() {
       const L = A.limitesMapa, porTipo: Record<string, number> = {}, ult: any[] = [];
@@ -163,9 +165,13 @@
         return { x: A.r3(cx), z: A.r3(cz), giroY: 0, puntos: p.map((q) => [A.r3(q[0] - cx), A.r3(q[1] - cz)]), sx: A.r3(Math.max(...xs) - Math.min(...xs)), sz: A.r3(Math.max(...zs) - Math.min(...zs)) };
       };
       const col = (t: any, def: string) => String(t.color || def).slice(0, 9);
+      const muros: { id: string; d: any }[] = [];   /* las paredes de esta llamada, por su número (las puertas pueden apuntar a ellas) */
       cada(e.paredes, 'pared', (t) => {
-        const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) return;
-        nuevo('muro', { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, 2.6), sz: n(t.grosor, 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: 'pintura', color: col(t, '#d8d4cc') }, t.nombre || 'Pared');
+        const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) { muros.push(null as any); return; }
+        const pre = window.OOPresetsMuro && t.tipo ? OOPresetsMuro.PRESETS[t.tipo] : null; /* tipos del editor: bajo, tabique, bloque… (presets_muro.ts) */
+        const d: any = { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, pre ? pre.sy : 2.6), sz: n(t.grosor, pre ? pre.sz : 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: pre ? pre.material : 'pintura', color: col(t, pre ? pre.color : '#d8d4cc') };
+        if (pre) d.preset = t.tipo;
+        nuevo('muro', d, t.nombre || (pre ? pre.n : 'Pared')); muros.push({ id: ids[ids.length - 1].slice(1), d });
       });
       cada(e.pisos, 'piso', (t) => { const g = n(t.grosor, 0.03); const l = losa(t); nuevo('habitacion', { ...l, area: A.r3(A.areaPol(l.puntos)), y: n(t.y, 0), grosor: g, sy: g, alto: 2.6, color: col(t, '#cfc7b8') }, t.nombre || 'Piso'); });
       cada(e.techos, 'techo', (t) => {
@@ -177,6 +183,23 @@
         const d: any = { ...OOEscaleras.params, forma: t.forma || 'recta', giro: t.lado === 'der' ? 'der' : 'izq', ancho: n(t.ancho, 1.1), alto: n(t.alto), y: n(t.y, 0), giroY: n(t.giro, 0), barandas: t.barandas || 'ninguna', color: col(t, '#b9b4aa') };
         if (d.forma === 'caracol') d.radio = n(t.radio, d.ancho);
         OOEscaleras.normalizar(d); OOEscaleras.conPie(d, [n(t.x), n(t.z)]); nuevo('escalera', d, t.nombre || 'Escalera');
+      });
+      /* puertas: en una pared de esta llamada (número) o una que ya existe (n…); mismas cuentas que datos_puerta de plataforma.py */
+      cada(e.puertas, 'puerta', (t) => {
+        let m: { id: string; d: any } | null = null;
+        if (typeof t.pared === 'number') m = muros[t.pared] || null;
+        else { const k = String(t.pared || '').replace(/^n/, ''), o = E.nuevos().get(k); if (o && A.tipoBase(o.tipo) === 'muro') m = { id: k, d: o.datos }; }
+        if (!m) { errores.push(`puerta: «pared» tiene que ser el número de una pared de esta llamada o el id n… de una pared nueva (${JSON.stringify(t.pared)})`); return; }
+        const g = (+m.d.giroY || 0) * A.DEG, largo = +m.d.sx, altoM = +m.d.sy, w = Math.min(Math.max(0.4, n(t.ancho, 0.9)), Math.max(0.4, largo - 0.1));
+        const u = Math.max(-(largo - w) / 2, Math.min((largo - w) / 2, n(t.u, 0))), estilo = ESTILOS_PUERTA.includes(t.estilo) ? t.estilo : 'metal_oficina';
+        const d: any = { x: A.r3(+m.d.x + u * Math.cos(g)), y: +m.d.y || 0, z: A.r3(+m.d.z - u * Math.sin(g)), giroY: A.r3((+m.d.giroY || 0) + (t.abre_al_otro_lado ? 180 : 0)), sx: A.r3(w), sy: A.r3(Math.min(n(t.alto, 2.1), altoM - 0.1)), sz: +m.d.sz || 0.15, alfeizar: 0, color: col(t, '#5d666b'), hoja: String(t.hoja || '#4a555a').slice(0, 9), muro: m.id, muro_alto: altoM, estilo };
+        if (t.auto === 'si' || t.auto === 'no') d.auto = t.auto;
+        if (d.sy < 0.5) throw new Error('alto');
+        nuevo('puerta', d, t.nombre || 'Puerta');
+      });
+      cada(e.trampillas, 'trampilla', (t) => {
+        const tipo = t.tipo === 'sotano' ? 'sotano' : t.tipo === 'lisa' ? 'lisa' : '';
+        nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
       creados.push(...ids);

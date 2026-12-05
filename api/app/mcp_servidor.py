@@ -279,22 +279,30 @@ async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
 
 
 @mcp.tool(description="Crea paredes rectas de (x1, z1) a (x2, z2). Opcional por pared: alto (m, 2.6), grosor (m, 0.15), y (base), color (#rrggbb). "
-                      "Para una habitación cerrada, encadena las esquinas.", annotations=CREAR)
+                      "tipo: bajo (medio muro de 1 m con albardilla; su alto se cambia con alto), tabique, bloque, exterior, malla, reja. "
+                      "Para una habitación cerrada, encadena las esquinas. Las puertas van después con construir (puertas, con el id de la pared).", annotations=CREAR)
 async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     r = await _llamar(plataforma.paredes, pid, p["mapa_inicial"], paredes, u)
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Crea pisos, techos y escaleras de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
+@mcp.tool(description="Crea pisos, techos, escaleras, puertas y trampillas de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
                       "no lo imites con piezas. piso/techo: x, z (centro), ancho, fondo, o puntos [[x, z], …]; y (techo: altura de los aleros), grosor, color, nombre; "
                       "techo.forma: plano, una_pendiente, dos_aguas, cuatro_aguas, galpon, industrial; inclinacion. escalera: x, z (pie), giro (grados, 0 = sube hacia +X, "
-                      "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), ancho, forma (recta, L, U, caracol), lado (izq, der), barandas (ninguna, izq, der, ambas), y.",
+                      "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), ancho, forma (recta, L, U, caracol), lado (izq, der), barandas (ninguna, izq, der, ambas), y. "
+                      "Un sótano: escalera con y = −profundidad y alto = profundidad, y un piso a esa y (el piso de arriba se abre solo). "
+                      "puerta: pared (id n… de una pared nueva, de crear_paredes), u (metros desde el centro de la pared, a lo largo), ancho, alto, estilo ("
+                      + ", ".join(plataforma.ESTILOS_PUERTA) + "; garaje: persiana = enrollable, seccional, basculante), auto (si/no: se abre sola al acercarse en Caminar; "
+                      "por defecto sí en garaje y corredizas), abre_al_otro_lado, color, hoja, nombre: la pared le abre el hueco sola. "
+                      "trampilla: x, z, y (la cara de arriba del piso), ancho, largo, giro, tipo (trampilla con escalerilla, lisa, sotano = puerta de sótano de dos hojas), "
+                      "fondo (largo de la escalerilla): abre su hueco en el piso.",
           annotations=CREAR)
 async def construir(proyecto: str, pisos: list[dict[str, Any]] | None = None, techos: list[dict[str, Any]] | None = None,
-                    escaleras: list[dict[str, Any]] | None = None) -> dict:
+                    escaleras: list[dict[str, Any]] | None = None, puertas: list[dict[str, Any]] | None = None,
+                    trampillas: list[dict[str, Any]] | None = None) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
-    r = await _llamar(plataforma.construir, pid, p["mapa_inicial"], pisos or [], techos or [], escaleras or [], u)
+    r = await _llamar(plataforma.construir, pid, p["mapa_inicial"], pisos or [], techos or [], escaleras or [], u, puertas or [], trampillas or [])
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 

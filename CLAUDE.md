@@ -80,6 +80,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
   repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
+- Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
+  No giran como las normales: `catalogo.ts` dibuja cada estado con `o.aperturaViva` y se reescriben solo sus piezas (`A.animarNuevo`); el
+  modo Caminar las abre al acercarse (`datos.auto`). Las trampillas abren hueco en la losa como las escaleras (`abreHueco` en `escaleras.ts`).
+  La IA las pone con `construir` (`puertas`, `trampillas`; `paredes[].tipo`): `datos_puerta` de `plataforma.py` y `asistente.ts` hacen
+  las mismas cuentas; si cambias una, cambia la otra.
+- Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 
 ## Producción
 

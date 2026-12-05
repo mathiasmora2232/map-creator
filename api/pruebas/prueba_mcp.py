@@ -134,6 +134,21 @@ async def main():
         comprobar(r["creados"] == 4 and sorted(q["tipo"] for q in o) == ["escalera", "habitacion", "habitacion", "techo"] and not r["revision"].get("pendiente"), "MCP: construir pisos, techo y escalera, cada uno por separado (%s)" % r.get("revision"))
         mal = await m.llamar("construir", proyecto=p2, pisos=[{"x": 1}])
         comprobar("faltan medidas" in mal.get("_error", ""), "MCP: construir sin medidas da un error claro")
+        # puertas en su pared, trampilla en un piso, muro bajo y sótano
+        mw = await m.llamar("crear_paredes", proyecto=p2, paredes=[{"x1": -25, "z1": -10, "x2": -19, "z2": -10, "alto": 3}, {"x1": -25, "z1": -6, "x2": -21, "z2": -6, "tipo": "bajo"}])
+        bajo = next(q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] == mw["ids"][1])
+        comprobar(abs(bajo["tamano_m"][1] - 1.0) < 0.01, "MCP: crear_paredes tipo bajo hace un muro de 1 m (%s)" % bajo["tamano_m"])
+        r = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "n" + mw["ids"][0], "u": 1.5, "ancho": 2.6, "alto": 2.2, "estilo": "seccional"},
+                                                              {"pared": mw["ids"][0], "u": -2, "estilo": "granero", "auto": "si"}],
+                           trampillas=[{"x": 20, "z": 11, "y": 2.8, "ancho": 0.8, "largo": 0.8}],
+                           pisos=[{"x": -15, "z": 12, "ancho": 4, "fondo": 4, "y": -2.8}], escaleras=[{"x": -16, "z": 12, "alto": 2.8, "y": -2.8}])
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        pu = [q for q in o.values() if q["tipo"] == "puerta"]
+        comprobar(r.get("creados") == 5 and len(pu) == 2 and any(q["tipo"] == "trampilla" for q in o.values()), "MCP: construir puertas, trampilla y sótano (%s)" % (r.get("_error") or r.get("revision")))
+        sec = next((q for q in pu if abs(q["tamano_m"][0] - 2.6) < 0.01), None)
+        comprobar(sec is not None and abs(sec["x"] + 20.5) < 0.01 and abs(sec["z"] + 10) < 0.01, "MCP: la puerta queda a u metros del centro de su pared (%s)" % str(sec and (sec["x"], sec["z"])))
+        mal = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "nnoexiste", "u": 0}])
+        comprobar("pared nueva" in mal.get("_error", ""), "MCP: puerta sin pared da un error claro (%s)" % mal.get("_error"))
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")
