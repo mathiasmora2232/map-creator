@@ -260,6 +260,7 @@
   #asis .asis-cab button{background:none;border:0;color:var(--fg2);cursor:pointer;padding:4px 8px;border-radius:6px;font:inherit;font-size:12.5px}
   #asis .asis-cab button:hover{background:var(--hover);color:var(--fg)}
   #asis .asis-msjs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.5}
+  #asis .m-yo.m-adj{background:none;padding:0}
   #asis .m-yo{align-self:flex-end;background:var(--acc);color:var(--acc-fg,#fff);padding:8px 11px;border-radius:12px 12px 2px 12px;max-width:85%;white-space:pre-wrap}
   #asis .m-ia{align-self:flex-start;background:var(--panel2);padding:8px 11px;border-radius:12px 12px 12px 2px;max-width:92%}
   #asis .m-ia p{margin:0 0 6px}#asis .m-ia p:last-child{margin:0}#asis .m-ia ul{margin:0 0 6px;padding-left:18px}#asis .m-ia li{margin:2px 0}
@@ -280,6 +281,7 @@
   #asis form button{background:var(--acc);color:var(--acc-fg,#fff);border:0;border-radius:8px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}
   #asis form button:disabled{opacity:.5;cursor:default}
   #asis form button.detener{background:var(--err,#c0392b)}
+  #asis form button.adj-boton{background:none;color:var(--fg2);border:1px solid var(--line);font-weight:400;padding:0 9px}
   #asis .asis-estado button{margin-left:6px;background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:1px 8px;cursor:pointer;font:inherit}
   #asisBurbuja.trabajando{animation:asisLatir 1.6s ease-in-out infinite}
   #asis .asis-cab button[aria-pressed=true]{background:var(--acc);color:var(--acc-fg,#fff)}
@@ -323,6 +325,7 @@
     for (const m of historial) if (m.role === 'user' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') res.set(b.tool_use_id, b);
     for (const [i, m] of historial.entries()) {
       rev(i);
+      if (m.role === 'user' && window.OOAdjuntos) { const h = OOAdjuntos.htmlDe(m.content); if (h) añadir('m-yo m-adj', h); }
       if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
       for (const b of m.content || []) {
         if (b.type === 'text' && b.text && m.role === 'user' && b.text.startsWith('<contexto>')) continue;
@@ -463,7 +466,11 @@
       for (const b of t.herramientas) resultados.push(await ejecutar(b));
       await pedir(ENC + e.id + '/resultados', 'POST', { pestana: PESTANA, resultados });
     } catch (ex: any) { añadir('m-err', esc(ex.message || String(ex))); }
-    finally { clearInterval(renovar); ejecutando = false; enCurso = ''; pintar(); }
+    finally {
+      clearInterval(renovar); ejecutando = false; enCurso = ''; pintar();
+      /* si mientras tanto llegó «espera al editor» (la siguiente herramienta), se ignoró porque estaba ocupada: se toma ahora */
+      const n = encargo; if (n && n.estado === 'esperando' && !n.tomado) setTimeout(ejecutarPendientes, 0);
+    }
   }
   async function revisarFinal(): Promise<void> {
     const e = encargo;
@@ -544,14 +551,16 @@
 
   /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
   async function enviar(texto?: string): Promise<void> {
-    const t = String(texto || '').trim();
-    if (enviando || ocupado || activo(encargo) || (texto !== undefined && !t)) return;
+    const t = String(texto || '').trim(), ids: string[] = adj && texto !== undefined ? adj.ids() : [];
+    if (enviando || ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+    if (adj && adj.ocupado()) { añadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
     enviando = true; estadoForm();
-    if (t) { creados = []; if (historial.length) pintarTodo(); else msjs.innerHTML = ''; añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
+    if (t || ids.length) { creados = []; if (historial.length) pintarTodo(); else msjs.innerHTML = ''; if (ids.length) añadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
     try {
       if (!sesion) sesion = await pedir(RUTA, 'POST', { origen: 'editor', proyecto: PROYECTO, mapa: A.mapa || undefined });
       const r = await pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', 'POST',
-        { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, clave: PESTANA + '-' + Date.now() });
+        { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: PESTANA + '-' + Date.now() });
+      if (ids.length) adj.vaciar();
       encargo = masNuevo(encargo, r.encargo);
       if (!fuente) mirar();
       pintar();
@@ -571,10 +580,12 @@
     catch (e: any) { añadir('m-err', esc(e.message || String(e))); }
   }
 
+  /* adjuntos: imágenes, PDF y modelos (sitio/src/adjuntos.ts, empaquetado en js/lib/adjuntos.js); se pueden soltar en toda la ventana del chat */
+  const adj = window.OOAdjuntos ? OOAdjuntos.montar({ form, ta, zona: caja }) : null;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (activo(encargo)) { detener(); return; }
-    const t = ta.value; if (ocupado || enviando || !t.trim()) return; ta.value = ''; enviar(t);
+    const t = ta.value; if (ocupado || enviando || (!t.trim() && !(adj && adj.hay()))) return; ta.value = ''; enviar(t);
   });
   ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   caja.addEventListener('keydown', (e) => e.stopPropagation()); /* que los atajos del editor no salten mientras escribes */

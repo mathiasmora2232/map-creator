@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
+from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
 from . import mcp_servidor
 from .seguridad import usuario_opcional, verificado
 
@@ -87,6 +87,7 @@ app.include_router(plantillas.router)
 app.include_router(proyectos.router)
 app.include_router(editor_datos.router)
 app.include_router(asistente.router)
+app.include_router(adjuntos.router)
 app.include_router(asistente.panel)
 app.include_router(encargos.router)
 app.include_router(sesiones_asistente.router)

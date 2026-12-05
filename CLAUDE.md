@@ -36,6 +36,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   (`/api/asistente/sesiones/<id>/vivo`), Detener y topes de pasos y gasto. Las herramientas del editor y del creador las ejecuta una sola
   pestaña (`/tomar` y `/resultados`); sin pestaña abierta, el encargo espera. El navegador no lleva el bucle: no lo vuelvas a poner ahí.
   Panel y creador usan `sitio/src/encargo.ts`; el editor tiene su copia en `asistente.ts`.
+- Adjuntos del chat (imágenes, PDF, modelos): `api/app/adjuntos.py` (tipo por el contenido, nunca por la extensión; motivo claro si no
+  sirve), rutas en `api/app/rutas/adjuntos.py` (tabla `asistente_adjuntos`), UI en `sitio/src/adjuntos.ts` (panel y creador; el editor la
+  recibe empaquetada en `editor/js/lib/adjuntos.js`). En la conversación solo va la referencia `{"type": "adjunto", "id"}`; `para_api` la
+  cambia por la imagen o el documento al llamar a Claude. Los archivos están en `OO_DIR_ARCHIVOS`: todos los procesos tienen que verla.
+  Prueba: `api/pruebas/prueba_adjuntos.py`.
 - Sesiones guardadas en la base: `api/app/rutas/sesiones_asistente.py`. El historial solo crece; no reescribas mensajes ya guardados.
 - Cada bloque `thinking` guardado va firmado y atado a lo que había antes (prompt, herramientas y mensajes). Cambiar herramientas en un
   despliegue invalida los de conversaciones viejas: por eso `_llamar_claude` pide `block_binding.prefix_mismatch_behavior: "drop_block"`

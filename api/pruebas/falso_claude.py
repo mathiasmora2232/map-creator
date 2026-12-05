@@ -73,6 +73,14 @@ def responder(c):
     if "lento" in dice:
         palabras = dice.split("lento", 1)[1].split()
         time.sleep(float(palabras[0]) if palabras and palabras[0].replace(".", "").isdigit() else 3)
+    # adjuntos: dice cuántas imágenes y documentos le llegaron, de qué tipo y cuánto pesan (para comprobar que llegan bien)
+    imgs = [b for b in bloques if b.get("type") == "image"]
+    docs = [b for b in bloques if b.get("type") == "document"]
+    if (imgs or docs) and not res:
+        notas = " ".join(b["text"] for b in bloques if b.get("type") == "text" and b["text"].startswith("<adjunto>"))
+        return texto("Veo %d imagen(es) %s y %d documento(s) %s. %s" % (
+            len(imgs), [b["source"]["media_type"] + ":%d" % len(b["source"]["data"]) for b in imgs],
+            len(docs), [b.get("title") for b in docs], notas))
     if res and not dice:
         # vista en vivo: tras construir, mueve la primera pared (dos pasos en un encargo)
         try:

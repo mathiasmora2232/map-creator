@@ -709,6 +709,12 @@ async def subir_textura(request: Request, usuario=Depends(usuario_actual)):
         datos += trozo
         if len(datos) > texturas.MAX_SUBIDA:
             raise HTTPException(413, {"error": "La imagen pesa más de %d MB." % (texturas.MAX_SUBIDA // 1024 // 1024), "code": "too_large"})
+    from urllib.parse import unquote
+    return await crear_textura(usuario, datos, unquote(request.headers.get("x-nombre") or ""))
+
+
+async def crear_textura(usuario, datos: bytes, nombre: str) -> dict:
+    """Textura propia a partir de una imagen (también la usan los adjuntos del chat: «guardar como textura»)."""
     async with db.pool.acquire() as con:
         n = await con.fetchval("SELECT count(*) FROM texturas WHERE autor_id = $1", usuario["id"])
     if n >= texturas.MAX_POR_PERSONA:
@@ -717,8 +723,7 @@ async def subir_textura(request: Request, usuario=Depends(usuario_actual)):
         color, normal, ancho, alto = await asyncio.to_thread(texturas.procesar, datos)
     except texturas.ErrorTextura as e:
         raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
-    from urllib.parse import unquote
-    nombre = re.sub(r"\.(jpe?g|png|webp)$", "", unquote(request.headers.get("x-nombre") or ""), flags=re.I).strip()[:80] or "Mi textura"
+    nombre = re.sub(r"\.(jpe?g|png|webp)$", "", nombre or "", flags=re.I).strip()[:80] or "Mi textura"
     tid = uuid.uuid4()
     carpeta = config.DIR_ARCHIVOS / CARPETA / "texturas"
     carpeta.mkdir(parents=True, exist_ok=True)
