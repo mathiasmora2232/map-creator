@@ -3,7 +3,7 @@
     python falso_claude.py        y la app con ANTHROPIC_BASE_URL=http://127.0.0.1:18080 ANTHROPIC_API_KEY=sk-falso
 
 Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
-el editor); «modelo …» → definir_modelo (la ejecuta el creador); «falla» → error 400; «lento [s]» → tarda 3 s (o los que diga); lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
+el editor); «modelo …» → definir_modelo (la ejecuta el creador); «construye y mueve» → construir y después editar_objetos (vista en vivo del editor); «falla» → error 400; «lento [s]» → tarda 3 s (o los que diga); lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
 
 Firmas de los bloques thinking, como la API real: cada firma queda atada al modelo y a lo que había antes del bloque (system, tools y mensajes).
 Si al reenviar ya no coincide, responde el mismo 400 que la API («bound to a different conversation»), salvo que la petición lleve la
@@ -73,12 +73,32 @@ def responder(c):
     if "lento" in dice:
         palabras = dice.split("lento", 1)[1].split()
         time.sleep(float(palabras[0]) if palabras and palabras[0].replace(".", "").isdigit() else 3)
+    # adjuntos: dice cuántas imágenes y documentos le llegaron, de qué tipo y cuánto pesan (para comprobar que llegan bien)
+    imgs = [b for b in bloques if b.get("type") == "image"]
+    docs = [b for b in bloques if b.get("type") == "document"]
+    if (imgs or docs) and not res:
+        notas = " ".join(b["text"] for b in bloques if b.get("type") == "text" and b["text"].startswith("<adjunto>"))
+        return texto("Veo %d imagen(es) %s y %d documento(s) %s. %s" % (
+            len(imgs), [b["source"]["media_type"] + ":%d" % len(b["source"]["data"]) for b in imgs],
+            len(docs), [b.get("title") for b in docs], notas))
     if res and not dice:
+        # vista en vivo: tras construir, mueve la primera pared (dos pasos en un encargo)
+        try:
+            r0 = json.loads(res[0]["content"])
+        except ValueError:
+            r0 = {}
+        if isinstance(r0, dict) and r0.get("creados") and r0.get("ids"):
+            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "editar_objetos", "input": {"cambios": [
+                {"id": r0["ids"][0], "x": 1.5}]}}], "tool_use"
         try:
             ed = json.loads(res[0]["content"]).get("editor")
         except ValueError:
             ed = None
         return texto("Listo: [Abrir](%s)" % ed if ed else "Hecho.")
+    if "construye y mueve" in dice:
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "construir", "input": {"paredes": [
+            {"x1": 0, "z1": 0, "x2": 4, "z2": 0, "nombre": "Norte"}, {"x1": 4, "z1": 0, "x2": 4, "z2": 3, "nombre": "Este"}],
+            "pisos": [{"x": 2, "z": 1.5, "ancho": 4, "fondo": 3}]}}], "tool_use"
     if "coloca " in dice:
         pid = dice.split("coloca ")[1].split()[0]
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_objetos", "input": {"proyecto": pid, "objetos": [

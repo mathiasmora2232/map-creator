@@ -96,7 +96,7 @@ document.addEventListener('click', e => {
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
     case 'copiar-registro': copiar(($('#registroUrl') as HTMLInputElement).value); break;
     case 'nuevo-registro': abrirRegistro(); break;
-    default: if (!clicConexiones(a, id) && !clicAssets(a, id)) clicBiblioteca(a, id, b);
+    default: if (!clicConexiones(a, id) && !clicAssets(a, id, b)) clicBiblioteca(a, id, b);
   }
 });
 

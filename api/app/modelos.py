@@ -749,6 +749,289 @@ def _se_tocan(a, b, tol) -> bool:
     return True
 
 
+# ───────────── revisión con las mallas de verdad (interiores) ─────────────
+# Las cajas que envuelven las piezas no sirven dentro de un coche o una casa: la caja de la carrocería envuelve todo el interior, así
+# que un asiento en el aire «tocaba» la carrocería. Aquí se mira la superficie real: si una pieza toca otra, qué hay debajo, si se hunde
+# en el piso y si un vidrio atraviesa algo. Todo en Python puro (sin numpy): se submuestrean vértices y se filtran triángulos por caja.
+
+def _malla_mundo(p) -> dict:
+    uv, _, ut = mallas.unitaria(p)
+    R, s, c = _rot(p["giro"]), p["tamano"], p["centro"]
+    vs = []
+    for x in uv:
+        w = _aplicar(R, (x[0] * s[0], x[1] * s[1], x[2] * s[2]))
+        vs.append((w[0] + c[0], w[1] + c[1], w[2] + c[2]))
+    tris = [(vs[a], vs[b], vs[d]) for a, b, d in ut]
+    return {"v": vs, "t": tris, "mn": [min(v[k] for v in vs) for k in range(3)], "mx": [max(v[k] for v in vs) for k in range(3)]}
+
+
+def _cajas_tris(m) -> list:
+    if "ct" not in m:
+        m["ct"] = [([min(t[0][k], t[1][k], t[2][k]) for k in range(3)], [max(t[0][k], t[1][k], t[2][k]) for k in range(3)]) for t in m["t"]]
+    return m["ct"]
+
+
+def _punto_tri(p, a, b, c) -> float:
+    return _cercano_tri(p, a, b, c)[0]
+
+
+def _cercano_tri(p, a, b, c) -> tuple:
+    """Distancia de un punto a un triángulo (Ericson, «Real-Time Collision Detection» 5.1.5)."""
+    sub = lambda u, v: (u[0] - v[0], u[1] - v[1], u[2] - v[2])
+    dot = lambda u, v: u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+    ab, ac, ap = sub(b, a), sub(c, a), sub(p, a)
+    d1, d2 = dot(ab, ap), dot(ac, ap)
+    if d1 <= 0 and d2 <= 0:
+        q = a
+    else:
+        bp = sub(p, b); d3, d4 = dot(ab, bp), dot(ac, bp)
+        cp = sub(p, c); d5, d6 = dot(ab, cp), dot(ac, cp)
+        vc, vb, va = d1 * d4 - d3 * d2, d5 * d2 - d1 * d6, d3 * d6 - d5 * d4
+        if d3 >= 0 and d4 <= d3:
+            q = b
+        elif vc <= 0 and d1 >= 0 and d3 <= 0:
+            v = d1 / (d1 - d3); q = (a[0] + v * ab[0], a[1] + v * ab[1], a[2] + v * ab[2])
+        elif d6 >= 0 and d5 <= d6:
+            q = c
+        elif vb <= 0 and d2 >= 0 and d6 <= 0:
+            w = d2 / (d2 - d6); q = (a[0] + w * ac[0], a[1] + w * ac[1], a[2] + w * ac[2])
+        elif va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0:
+            w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); q = (b[0] + w * (c[0] - b[0]), b[1] + w * (c[1] - b[1]), b[2] + w * (c[2] - b[2]))
+        else:
+            den = 1.0 / (va + vb + vc); v, w = vb * den, vc * den
+            q = (a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w)
+    return math.sqrt(sum((p[k] - q[k]) ** 2 for k in range(3))), q
+
+
+def _muestra(vs, n=48) -> list:
+    return vs if len(vs) <= n else [vs[int(i * len(vs) / n)] for i in range(n)]
+
+
+def _dentro(p, m, tris) -> bool:
+    """¿El punto está dentro de la malla cerrada m? Cuenta los cruces de una línea vertical hacia arriba (par = fuera)."""
+    x, y, z = p
+    n = 0
+    for (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) in tris:
+        den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
+        if abs(den) < 1e-12:
+            continue
+        l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / den
+        l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / den
+        if l1 < 0 or l2 < 0 or l1 + l2 > 1:
+            continue
+        if l1 * y1 + l2 * y2 + (1 - l1 - l2) * y3 > y:
+            n += 1
+    return n % 2 == 1
+
+
+def _cerca(ma, mb, tol) -> bool:
+    """¿A toca B? Algún vértice de A (de los que caen en la caja de B) está a menos de tol de la superficie de B, o dentro de B."""
+    lo, hi = [x - tol for x in mb["mn"]], [x + tol for x in mb["mx"]]
+    cand = [v for v in ma["v"] if all(lo[k] <= v[k] <= hi[k] for k in range(3))]
+    if not cand:
+        return False
+    clo = [min(v[k] for v in cand) - tol for k in range(3)]
+    chi = [max(v[k] for v in cand) + tol for k in range(3)]
+    tris = [t for t, (a, b) in zip(mb["t"], _cajas_tris(mb)) if all(a[k] <= chi[k] and b[k] >= clo[k] for k in range(3))]
+    for p in _muestra(cand, 160):
+        for t in tris:
+            if _punto_tri(p, *t) <= tol:
+                return True
+    # metida en parte (patas en el cojín, brazo en la puerta) sí toca; del todo dentro (un asiento dentro de una carrocería maciza) no
+    # cuenta como apoyo: así un asiento en el aire dentro del coche sigue saliendo como «flota»
+    altos = [t for t, (a, b) in zip(mb["t"], _cajas_tris(mb)) if a[0] <= chi[0] and b[0] >= clo[0] and a[2] <= chi[2] and b[2] >= clo[2]]
+    pts = _muestra(cand, 16)
+    dentro = sum(1 for p in pts if _dentro(p, mb, altos))
+    return dentro > 0 and (dentro < len(pts) or len(cand) < len(ma["v"]))
+
+
+def _tocan_mallas(ma, mb, tol) -> bool:
+    if any(ma["mn"][k] - tol > mb["mx"][k] or mb["mn"][k] - tol > ma["mx"][k] for k in range(3)):
+        return False
+    return _cerca(ma, mb, tol) or _cerca(mb, ma, tol)
+
+
+def _altura_debajo(x, z, y0, m) -> float | None:
+    """La superficie más alta de la malla m justo debajo de (x, y0, z), o None."""
+    mejor = None
+    for t, (a, b) in zip(m["t"], _cajas_tris(m)):
+        if not (a[0] <= x <= b[0] and a[2] <= z <= b[2]) or a[1] > y0:
+            continue
+        (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = t
+        den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
+        if abs(den) < 1e-12:
+            continue
+        l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / den
+        l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / den
+        l3 = 1 - l1 - l2
+        if min(l1, l2, l3) < -1e-9:
+            continue
+        y = l1 * y1 + l2 * y2 + l3 * y3
+        if y <= y0 + 1e-9 and (mejor is None or y > mejor):
+            mejor = y
+    return mejor
+
+
+def _debajo(i, ms, y0, otros) -> tuple:
+    """Lo que hay debajo de la pieza i (5 puntos de su base): (altura más alta encontrada, índice de la pieza) o (None, None)."""
+    m = ms[i]
+    x0, x1, z0, z1 = m["mn"][0], m["mx"][0], m["mn"][2], m["mx"][2]
+    puntos = [((x0 + x1) / 2, (z0 + z1) / 2)] + [(x0 + (x1 - x0) * fx, z0 + (z1 - z0) * fz) for fx in (.25, .75) for fz in (.25, .75)]
+    mejor, quien = None, None
+    for j in otros:
+        mj = ms[j]
+        if mj["mn"][1] > y0 or mj["mx"][0] < x0 or mj["mn"][0] > x1 or mj["mx"][2] < z0 or mj["mn"][2] > z1:
+            continue
+        for x, z in puntos:
+            y = _altura_debajo(x, z, y0, mj)
+            if y is not None and (mejor is None or y > mejor):
+                mejor, quien = y, j
+    return mejor, quien
+
+
+def es_vidrio(p) -> bool:
+    return p["opacidad"] < 0.7 or bool(re.search(r"vidrio|cristal|parabrisas|luna\b|ventanilla|glass|windshield", _llano(p.get("nombre"))))
+
+
+def _vidrio_cortado(g, x, cg, mx) -> bool:
+    """¿La pieza x atraviesa el vidrio g de lado a lado? (vértices de x a los dos lados del vidrio, dentro de su superficie)."""
+    k = min(range(3), key=lambda q: cg["h"][q])
+    u, v = [q for q in range(3) if q != k]
+    lados = [False, False]
+    for p in mx["v"][:2000]:
+        d = [p[q] - cg["c"][q] for q in range(3)]
+        loc = [sum(d[q] * cg["e"][a][q] for q in range(3)) for a in range(3)]
+        if abs(loc[u]) < cg["h"][u] * .8 and abs(loc[v]) < cg["h"][v] * .8:
+            if loc[k] > cg["h"][k] + 0.005:
+                lados[0] = True
+            elif loc[k] < -cg["h"][k] - 0.005:
+                lados[1] = True
+            if all(lados):
+                return True
+    return False
+
+
+def _mas_cerca(ms, g, otros, limite) -> tuple:
+    """(distancia, [dx, dy, dz], índice) de lo más cercano a las piezas del grupo g, mirando hasta «limite» de distancia."""
+    mejor = (None, None, None)
+    for i in g:
+        mi = ms[i]
+        lo, hi = [x - limite for x in mi["mn"]], [x + limite for x in mi["mx"]]
+        for j in otros:
+            mj = ms[j]
+            if any(lo[k] > mj["mx"][k] or mj["mn"][k] > hi[k] for k in range(3)):
+                continue
+            tris = [t for t, (a, b) in zip(mj["t"], _cajas_tris(mj)) if all(a[k] <= hi[k] and b[k] >= lo[k] for k in range(3))]
+            for p in _muestra(mi["v"], 80):
+                for t in tris:
+                    d, q = _cercano_tri(p, *t)
+                    if d <= limite and (mejor[0] is None or d < mejor[0]):
+                        mejor = (d, [q[k] - p[k] for k in range(3)], j)
+    return mejor
+
+
+def _revisar_mallas(ps, cs, tam, piso, tol, arreglar, corregido, pendiente) -> bool:
+    """Flotando (también dentro de otra pieza), hundido en el piso y vidrios que cortan. Devuelve True si movió algo."""
+    if len(ps) > 160:
+        return False
+    ms = [_malla_mundo(p) for p in ps]
+    n = len(ps)
+    tol = max(2.2 * tol, 0.012)     # contacto: pequeños huecos de unos milímetros (o ~4 cm en un coche) no son «flotar»
+    padre = list(range(n))
+
+    def raiz(i):
+        while padre[i] != i:
+            padre[i] = padre[padre[i]]
+            i = padre[i]
+        return i
+    for i in range(n):
+        for j in range(i):
+            if raiz(i) != raiz(j) and _tocan_mallas(ms[i], ms[j], tol):
+                padre[raiz(i)] = raiz(j)
+    grupos: dict = {}
+    for i in range(n):
+        grupos.setdefault(raiz(i), []).append(i)
+    vol = lambda g: sum((ms[i]["mx"][0] - ms[i]["mn"][0]) * (ms[i]["mx"][1] - ms[i]["mn"][1]) * (ms[i]["mx"][2] - ms[i]["mn"][2]) for i in g)
+    orden = sorted(grupos.values(), key=vol, reverse=True)
+    movido = False
+    for g in orden[1:]:
+        base = min(ms[i]["mn"][1] for i in g)
+        if base <= piso + tol * 2:
+            continue                       # apoya en el suelo
+        fuera = [j for j in range(n) if j not in g]
+        y, quien = None, None
+        for i in g:
+            if ms[i]["mn"][1] <= base + tol * 3:    # las piezas de abajo del grupo
+                yi, qi = _debajo(i, ms, ms[i]["mn"][1] + tol, fuera)
+                if yi is not None and (y is None or yi > y):
+                    y, quien = yi, qi
+        hueco = base - (y if y is not None else piso)
+        if hueco <= tol:
+            continue                       # apoya en lo de debajo (se tocan por poco)
+        nom = lambda j: "«%s»" % (ps[j]["nombre"] or "%s %d" % (ps[j]["forma"], j))
+        sobre = nom(quien) if quien is not None else "el suelo"
+        lado = _mas_cerca(ms, g, fuera, max(0.05, max(tam) * 0.06)) if arreglar and not movido else (None, None, None)
+        if lado[0] is not None and lado[0] < hueco:
+            # lo más cercano está al lado (un espejo junto a la puerta): se arrima a eso
+            d, v, j = lado
+            f = (d - tol * 0.5) / d if d > 0 else 0
+            for i in g:
+                c = ps[i]["centro"]
+                ps[i] = dict(ps[i], centro=tuple(c[k] + v[k] * f for k in range(3)))
+            corregido.append("%s: estaba suelta a %.0f cm de %s y se unió" % (_nombres(ps, g), d * 100, nom(j)))
+            movido = True
+        elif arreglar and not movido and hueco <= max(0.05, tam[1] * 0.35):
+            for i in g:
+                c = ps[i]["centro"]
+                ps[i] = dict(ps[i], centro=(c[0], c[1] - hueco + tol * 0.5, c[2]))
+            corregido.append("%s: flotaba a %.0f cm sobre %s y se apoyó" % (_nombres(ps, g), hueco * 100, sobre))
+            movido = True
+        elif not movido:
+            pendiente.append("%s: flota%s a %.0f cm sobre %s, sin tocar nada" % (_nombres(ps, g), "" if len(g) == 1 else "n", hueco * 100, sobre))
+    if movido:
+        return True
+    # hundido: una pieza que se mete mucho en un piso (una pieza ancha y plana que tiene debajo)
+    for i in range(n):
+        if es_vidrio(ps[i]):
+            continue
+        alto = ms[i]["mx"][1] - ms[i]["mn"][1]
+        medio = (ms[i]["mn"][1] + ms[i]["mx"][1]) / 2
+        planos = [j for j in range(n) if j != i and not es_vidrio(ps[j])
+                  and (ms[j]["mx"][1] - ms[j]["mn"][1]) < 0.25 * min(ms[j]["mx"][0] - ms[j]["mn"][0], ms[j]["mx"][2] - ms[j]["mn"][2])
+                  and ms[j]["mx"][1] < medio and (ms[j]["mx"][0] - ms[j]["mn"][0]) * (ms[j]["mx"][2] - ms[j]["mn"][2])
+                  > 1.5 * (ms[i]["mx"][0] - ms[i]["mn"][0]) * (ms[i]["mx"][2] - ms[i]["mn"][2])]
+        if not planos:
+            continue
+        y, quien = _debajo(i, ms, medio, planos)
+        if y is None:
+            continue
+        hundido = y - ms[i]["mn"][1]
+        if hundido > max(0.03, 0.3 * alto):
+            nom = "«%s»" % (ps[quien]["nombre"] or "%s %d" % (ps[quien]["forma"], quien))
+            if arreglar:
+                c = ps[i]["centro"]
+                ps[i] = dict(ps[i], centro=(c[0], c[1] + hundido, c[2]))
+                corregido.append("%s: se metía %.0f cm en %s y se subió" % (_nombres(ps, [i]), hundido * 100, nom))
+                return True
+            pendiente.append("%s: se mete %.0f cm en %s" % (_nombres(ps, [i]), hundido * 100, nom))
+    # vidrios que cortan lo de dentro (no cuenta la carrocería o el marco que lo rodea)
+    grande = max(range(n), key=lambda i: vol([i]))
+    for gi in range(n):
+        if not es_vidrio(ps[gi]):
+            continue
+        for x in range(n):
+            if x == gi or x == grande or es_vidrio(ps[x]):
+                continue
+            mg, mx_ = ms[gi], ms[x]
+            if any(mg["mn"][k] > mx_["mx"][k] or mx_["mn"][k] > mg["mx"][k] for k in range(3)):
+                continue
+            if all(mx_["mn"][k] <= mg["mn"][k] + tol and mx_["mx"][k] >= mg["mx"][k] - tol for k in range(3)):
+                continue    # lo rodea (marco)
+            if _vidrio_cortado(ps[gi], x, cs[gi], mx_):
+                pendiente.append("%s atraviesa el vidrio %s: muévela o achica el vidrio para que no la corte" % (_nombres(ps, [x]), _nombres(ps, [gi])))
+    return False
+
+
 # Medidas normales de cosas con nombre: (palabras, qué se mide, mínimo, máximo en metros)
 MEDIDAS = [
     (r"silla|taburete|chair", "alto", .4, 1.6), (r"mesa|escritorio|table|desk", "alto", .3, 1.4), (r"banco|banca|bench", "alto", .3, 1.6),
@@ -783,8 +1066,8 @@ def medida_rara(nombre: str, tam) -> str | None:
     return None
 
 
-def revisar(ps: list[dict], nombre: str = "", arreglar: bool = True, rondas: int = 3) -> dict:
-    """Piezas sueltas y medidas raras. Con arreglar, acerca las piezas que quedaron separadas por poco. No cambia lo que le pasan:
+def revisar(ps: list[dict], nombre: str = "", arreglar: bool = True, rondas: int = 4) -> dict:
+    """Piezas sueltas, flotando o hundidas (también dentro de un coche o una casa), vidrios que cortan y medidas raras. Con arreglar, acerca las piezas que quedaron separadas por poco. No cambia lo que le pasan:
     devuelve {"piezas": lista nueva, "corregido": […], "pendiente": […]}."""
     ps = [dict(p) for p in ps]
     corregido, pendiente = [], []
@@ -834,8 +1117,14 @@ def revisar(ps: list[dict], nombre: str = "", arreglar: bool = True, rondas: int
                     movido = True
                     break       # cambia las distancias: se recalcula todo
         if not movido:
-            for g in sueltos:
-                pendiente.append("%s: no toca%s ninguna otra pieza ni el suelo" % (_nombres(ps, g), "" if len(g) == 1 else "n"))
+            # lo fino (y los avisos) con las mallas de verdad: flotando aunque esté dentro de otra pieza, hundido, vidrios que cortan
+            pend: list = []
+            if ronda < rondas and _revisar_mallas(ps, cs, tam, mn[1], tol, arreglar, corregido, pend):
+                continue
+            if ronda >= rondas or not len(ps) <= 160:
+                for g in sueltos:
+                    pend.append("%s: no toca%s ninguna otra pieza ni el suelo" % (_nombres(ps, g), "" if len(g) == 1 else "n"))
+            pendiente.extend(pend)
             break
     r = medida_rara(nombre, tam)
     if r:

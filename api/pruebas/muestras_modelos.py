@@ -57,9 +57,9 @@ mustang = [
     # laterales
     {"forma": "caja", "nombre": "Estribo", "centro": [.89, .27, 0], "tamano": [.1, .1, 1.85], **NEGRO, "bisel": .03, **LADO},
     {"forma": "tubo", "nombre": "Línea de la puerta", "centro": [.945, .6, -.12], "tamano": [.01, .5, 1.2], "camino": [[0, 1, 0], [.6, .5, .02], [.3, 0, .06], [.3, 0, .94], [.6, .5, .98], [0, 1, 1]], "radio": .004, "recto": True, **NEGRO, **LADO},
-    {"forma": "caja", "nombre": "Manija", "centro": [.93, .77, -.5], "tamano": [.03, .03, .18], **ROJO, "bisel": .01, **LADO},
-    {"forma": "loft", "nombre": "Espejo", "centro": [.98, 1.0, .55], "tamano": [.2, .13, .14], **ROJO, "secciones": [[0, 1, .1, 1, .9, .5], [.7, .9, .1, .9, .9, .7], [1, .4, .3, .6, .9, 1]], **LADO},
-    {"forma": "tubo", "nombre": "Brazo del espejo", "centro": [.9, .94, .56], "tamano": [.12, .05, .02], "camino": [[0, 0, .5], [1, 1, .5]], "radio": .018, **NEGRO, **LADO},
+    {"forma": "caja", "nombre": "Manija", "centro": [.835, .77, -.5], "tamano": [.03, .03, .18], **ROJO, "bisel": .01, **LADO},
+    {"forma": "loft", "nombre": "Espejo", "centro": [.9, 1.0, .55], "tamano": [.2, .13, .14], **ROJO, "secciones": [[0, 1, .1, 1, .9, .5], [.7, .9, .1, .9, .9, .7], [1, .4, .3, .6, .9, 1]], **LADO},
+    {"forma": "tubo", "nombre": "Brazo del espejo", "centro": [.82, .94, .56], "tamano": [.12, .05, .02], "camino": [[0, 0, .5], [1, 1, .5]], "radio": .018, **NEGRO, **LADO},
 ]
 for z in (1.42, -1.38):
     mustang += [

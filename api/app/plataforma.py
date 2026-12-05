@@ -228,8 +228,13 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
     return {"colocados": len(ids), "ids": ids, "errores": errores}
 
 
+# tipos de muro del editor (editor/src/catalogo/presets_muro.ts): alto, grosor, material y color de cada uno
+PRESETS_MURO = {"exterior": (3.6, 0.5, "pintura", "#ecebe4"), "tabique": (2.6, 0.1, "pintura", "#e8e6df"), "bloque": (2.8, 0.2, "bloque", "#d9d6cf"),
+                "bajo": (1.0, 0.15, "bloque", "#d9d6cf"), "malla": (2.0, 0.06, "metal", "#7d848b"), "reja": (1.8, 0.06, "metal", "#202428")}
+
+
 async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
-    """Muros rectos de (x1, z1) a (x2, z2)."""
+    """Muros rectos de (x1, z1) a (x2, z2). `tipo` (bajo, tabique, bloque, exterior, malla, reja) los hace como ese tipo del editor."""
     if not tramos or len(tramos) > 500:
         raise error("Entre 1 y 500 paredes por llamada.")
     base = item_catalogo("muro") or {"tipo": "muro", "datos": {"sy": 2.6, "sz": 0.15, "color": "#d8d4cc"}}
@@ -243,6 +248,9 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
         if L < 0.05:
             continue
         datos = dict(base["datos"])
+        pre = PRESETS_MURO.get(t.get("tipo") or "")
+        if pre:
+            datos.update({"preset": t["tipo"], "sy": pre[0], "sz": pre[1], "material": pre[2], "color": pre[3]})
         datos.update({"x": (x1 + x2) / 2, "y": float(t.get("y") or 0), "z": (z1 + z2) / 2, "sx": L,
                       "sy": float(t.get("alto") or datos.get("sy") or 2.6), "sz": float(t.get("grosor") or datos.get("sz") or 0.15),
                       "giroY": math.degrees(math.atan2(-(z2 - z1), x2 - x1))})
@@ -323,19 +331,74 @@ def datos_escalera(t: dict) -> dict:
     return d
 
 
-async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario) -> dict:
-    """Pisos, techos y escaleras de verdad (los mismos objetos que hace una persona en el editor): cada uno por separado, y el editor abre
-    solo los huecos donde una escalera llega a un piso o techo."""
+ESTILOS_PUERTA = ("metal_oficina", "madera", "paneles", "doble", "simple", "vidrio_aluminio", "vidrio", "bano_gris", "corrediza", "granero", "bolsillo",
+                  "persiana", "seccional", "basculante", "reja")
+class _SinPared(Exception):
+    """La puerta apunta a algo que no es una pared nueva del mapa."""
+
+
+TIPOS_TRAMPILLA = {"trampilla": "", "lisa": "lisa", "sotano": "sotano"}
+
+
+def datos_puerta(t: dict, muro: dict, muro_id: str) -> dict:
+    """Puerta encajada en una pared nueva, como la pone a mano el editor (colocarHueco de editor.ts): a `u` metros del centro de la pared,
+    a lo largo de ella; la pared le abre el hueco sola. Mismas cuentas en editor/src/nucleo/asistente.ts (construir → puertas)."""
+    g = math.radians(float(muro.get("giroY") or 0))
+    largo, alto_muro = float(muro["sx"]), float(muro["sy"])
+    w = min(max(0.4, float(t.get("ancho") or 0.9)), max(0.4, largo - 0.1))
+    u = max(-(largo - w) / 2, min((largo - w) / 2, float(t.get("u") or 0)))
+    estilo = t.get("estilo") if t.get("estilo") in ESTILOS_PUERTA else "metal_oficina"
+    d = {"x": float(muro["x"]) + u * math.cos(g), "y": float(muro.get("y") or 0), "z": float(muro["z"]) - u * math.sin(g),
+         "giroY": float(muro.get("giroY") or 0) + (180 if t.get("abre_al_otro_lado") else 0),
+         "sx": w, "sy": min(float(t.get("alto") or 2.1), alto_muro - 0.1), "sz": float(muro.get("sz") or 0.15), "alfeizar": 0,
+         "color": str(t.get("color") or "#5d666b")[:9], "hoja": str(t.get("hoja") or "#4a555a")[:9], "muro": muro_id, "muro_alto": alto_muro, "estilo": estilo}
+    if t.get("auto") in ("si", "no"):
+        d["auto"] = t["auto"]
+    if d["sy"] < 0.5:
+        raise ValueError
+    return d
+
+
+def datos_trampilla(t: dict) -> dict:
+    """Trampilla en un piso (abre su hueco en la losa que tiene a su altura) o puerta de sótano (tipo «sotano»)."""
+    tipo = TIPOS_TRAMPILLA.get(t.get("tipo") or "trampilla", "")
+    return {"x": float(t["x"]), "y": float(t.get("y") or 0), "z": float(t["z"]), "giroY": float(t.get("giro") or 0),
+            "sx": max(0.3, float(t.get("ancho") or (1.4 if tipo == "sotano" else 0.9))), "sz": max(0.3, float(t.get("largo") or (1.6 if tipo == "sotano" else 0.9))),
+            "apertura": 0, "fondo": max(0.5, float(t.get("fondo") or 2.6)), "modeloTrampilla": tipo,
+            "color": str(t.get("color") or "#55595e")[:9], "hoja": str(t.get("hoja") or "#7a5a3c")[:9]}
+
+
+async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario, puertas: list | None = None, trampillas: list | None = None) -> dict:
+    """Pisos, techos, escaleras, puertas y trampillas de verdad (los mismos objetos que hace una persona en el editor): cada uno por separado,
+    y el editor abre solo los huecos donde una escalera o una trampilla llega a un piso o techo, y donde una puerta está en su pared."""
     docs, ids = [], []
-    if not 1 <= len(pisos) + len(techos) + len(escaleras) <= 300:
+    puertas, trampillas = puertas or [], trampillas or []
+    if not 1 <= len(pisos) + len(techos) + len(escaleras) + len(puertas) + len(trampillas) <= 300:
         raise error("Entre 1 y 300 piezas por llamada.")
+    muros = {}
+    if puertas:
+        pedidos = [str(t.get("pared") or "") for t in puertas if isinstance(t, dict)]
+        for d in (await _docs_por_ids(pid, pedidos + [x[1:] for x in pedidos if x.startswith("n")])).values():
+            if (d.get("tipo") or "").split(":")[0] == "muro":
+                muros[d.get("id_objeto")] = d.get("datos") or {}
+
+    def puerta(t: dict) -> dict:
+        mid = str(t.get("pared") or "")
+        if mid not in muros and mid.startswith("n"):   # el id tal cual o con la «n» del editor delante
+            mid = mid[1:]
+        if mid not in muros:
+            raise _SinPared(mid)
+        return datos_puerta(t, muros[mid], mid)
     for tipo, lista, nombre, hacer in (("habitacion", pisos, "Piso", lambda t: datos_losa(t, False)), ("techo", techos, "Techo", lambda t: datos_losa(t, True)),
-                                       ("escalera", escaleras, "Escalera", datos_escalera)):
+                                       ("escalera", escaleras, "Escalera", datos_escalera), ("puerta", puertas, "Puerta", puerta),
+                                       ("trampilla", trampillas, "Trampilla", datos_trampilla)):
         for j, t in enumerate(lista):
             try:
                 datos = hacer(t)
                 if any(isinstance(v, float) and not math.isfinite(v) for v in datos.values()):
                     raise ValueError
+            except _SinPared as e:
+                raise error("%s #%d: «pared» tiene que ser el id de una pared nueva del mapa (n…), no «%s»." % (nombre, j, e.args[0] if e.args else ""))
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise error("%s #%d: faltan medidas o no son números." % (nombre, j))
             id_ = nuevo_id(mapa) + tipo[0] + str(j)
