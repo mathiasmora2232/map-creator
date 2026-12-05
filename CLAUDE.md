@@ -56,6 +56,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Las coordenadas son gemelas: `uv_textura` (`mallas.py`) y `uvTextura` (`mallas.ts`). Prueba: `api/pruebas/prueba_texturas.py`.
 - Panel: Mis assets (`sitio/src/panel/vistas/assets.ts`) y Biblioteca (`biblioteca.ts`). Editor: Construir → Mis assets
   (`editor/src/construccion/mis_assets.ts`); una puerta o ventana con `modelo` se dibuja con el GLB del asset dentro del hueco.
+- Versiones en vez de duplicados: cada guardado de un asset con piezas (creador, asistente o «volver») queda en `asset_historial`
+  (`_apuntar`, `historial_trabajo`, `volver_a` en `biblioteca.py`). El asistente cambia lo que ya existe con `leer_modelo` + `cambiar_modelo`
+  (no `crear_modelo`). No confundir con `asset_versiones`: esas son las fijas que se publican.
 - Biblioteca de assets: `api/app/rutas/biblioteca.py`; los `.glb` de `api/biblioteca/` se publican al arrancar. Modelos con piezas
   (`crear_modelo`): `api/app/modelos.py` (GLB y miniatura SVG sin dependencias).
 - Creador de assets: página `/creador` (`sitio/src/creador/`, con `three` de npm empaquetado). Sus formas (`mallas.ts`) tienen que coincidir

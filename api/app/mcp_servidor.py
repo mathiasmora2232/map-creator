@@ -489,17 +489,60 @@ async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: s
     if publicar:
         raise ToolError(NO_PUBLICAR)
     ficha = {"subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo_ficha, "materiales": materiales}
-    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha)
+    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha, "guardado", "asistente")
     a = r["asset"]
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"],
-                     # enlaces para la persona: verlo en Mis assets (marcado) y abrirlo en el creador; nunca la Biblioteca
-                     "ver": "%s/app#assets?a=%s" % (base_enlaces(), a["id"]),
-                     "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), a["id"], a["id"]),
+                     **_enlaces_asset(a["id"]),
                      "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")}},
            "resumen": r["resumen"]}
     if r.get("proyecto"):
         out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
     return out
+
+
+def _enlaces_asset(aid: str) -> dict:
+    """Para la persona: verlo en Mis assets (marcado) y abrirlo en el creador; nunca la Biblioteca."""
+    return {"ver": "%s/app#assets?a=%s" % (base_enlaces(), aid),
+            "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), aid, aid)}
+
+
+@mcp.tool(description="Lee las piezas de un modelo tuyo hecho con piezas (crear_modelo o el creador), para cambiarlo con cambiar_modelo. "
+                      "Búscalo antes con buscar_biblioteca(solo_mios=true).", annotations=LEER)
+async def leer_modelo(asset: str) -> dict:
+    u = await _usuario()
+    m = await _llamar(BIB.piezas_de, asset, u)
+    h = await _llamar(BIB.historial_trabajo, asset, u) if m.get("mio") else []
+    return {"id": m["id"], "nombre": m["nombre"], "mio": m["mio"], "version": h[0]["version"] if h else None, "piezas": m["piezas"]}
+
+
+@mcp.tool(description="Cambia un modelo tuyo que ya existe («mejora el Mustang», «ponle ruedas más grandes»): guarda las piezas nuevas como una "
+                      "VERSIÓN NUEVA del mismo asset (con historial, se puede volver atrás) y los mapas que ya lo usan conservan su copia. Usa esto, "
+                      "no crear_modelo, cuando el pedido es sobre algo que ya existe; crea uno nuevo solo si la persona lo pide. Pasa TODAS las "
+                      "piezas (las que no cambian también: lee las de ahora con leer_modelo) y una nota corta de qué cambió. " + INSTRUCCIONES_MODELO,
+          annotations=CAMBIAR)
+async def cambiar_modelo(asset: str, piezas: list[dict[str, Any]], nota: str, nombre: str | None = None, proyecto: str | None = None) -> dict:
+    u = await _usuario()
+    r = await _llamar(BIB.actualizar_modelo, asset, u, piezas, nombre, None, None, proyecto, "asistente", nota)
+    a = r["asset"]
+    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "tamano_m": a.get("tamano_m"), "version": r["version"], **_enlaces_asset(a["id"])},
+           "resumen": r["resumen"]}
+    if r.get("proyecto"):
+        out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
+    return out
+
+
+@mcp.tool(description="Historial de versiones de un modelo tuyo (cada guardado del creador o del asistente), del más nuevo al más viejo.", annotations=LEER)
+async def historial_modelo(asset: str) -> dict:
+    u = await _usuario()
+    h = await _llamar(BIB.historial_trabajo, asset, u)
+    return {"versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h]}
+
+
+@mcp.tool(description="Deja un modelo tuyo como estaba en una versión de su historial. No borra nada: queda como una versión nueva.", annotations=CAMBIAR)
+async def volver_a_version(asset: str, version: int) -> dict:
+    u = await _usuario()
+    r = await _llamar(BIB.volver_a, asset, version, u, "asistente")
+    return {"asset": {"id": r["asset"]["id"], "nombre": r["asset"]["nombre"], "version": r["version"], **_enlaces_asset(r["asset"]["id"])}}
 
 
 @mcp.tool(description="Añade un asset de la biblioteca a un proyecto. Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos.", annotations=CREAR)

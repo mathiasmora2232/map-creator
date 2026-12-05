@@ -255,6 +255,36 @@ async def main():
         st, _ = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % a["id"], cab=A)
         comprobar(st == 409, "creador: un .glb subido no se abre en el creador (409)")
 
+        # versiones en vez de duplicados: «mejora la banca» cambia el mismo asset y queda historial para volver atrás
+        aid = cm["asset"]["id"]
+        lm = await m.llamar("leer_modelo", asset=aid)
+        comprobar(lm.get("mio") and lm["version"] == 2 and len(lm["piezas"]) == 3, "versiones: leer_modelo da las piezas y la versión de ahora (%s)" % lm.get("version"))
+        n_antes = len((await m.llamar("buscar_biblioteca", solo_mios=True, limite=100))["assets"])
+        cv = await m.llamar("cambiar_modelo", asset=aid, piezas=lm["piezas"] + [{"forma": "esfera", "centro": [0, 3.2, 0], "tamano": 0.4, "nombre": "Bola"}],
+                            nota="Bola arriba")
+        comprobar(cv["asset"]["id"] == aid and cv["asset"]["version"] == 3 and cv["asset"]["ver"].endswith("?a=" + aid),
+                  "versiones: cambiar_modelo guarda la versión 3 del mismo asset (%s)" % cv.get("asset", cv))
+        n_despues = len((await m.llamar("buscar_biblioteca", solo_mios=True, limite=100))["assets"])
+        comprobar(n_despues == n_antes, "versiones: cambiar no crea un asset nuevo (%d → %d)" % (n_antes, n_despues))
+        hm = (await m.llamar("historial_modelo", asset=aid))["versiones"]
+        comprobar([v["version"] for v in hm] == [3, 2, 1] and hm[0]["actual"] and hm[0]["origen"] == "asistente" and hm[0]["nota"] == "Bola arriba"
+                  and hm[1]["origen"] == "creador" and hm[2]["piezas"] == 6, "versiones: historial con origen y nota (%s)" % [(v["version"], v["origen"]) for v in hm])
+        vv = await m.llamar("volver_a_version", asset=aid, version=1)
+        st, pz3 = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % aid, cab=A)
+        comprobar(vv["asset"]["version"] == 4 and len(pz3["piezas"]) == 6, "versiones: volver a la 1 deja sus 6 piezas como versión 4 (no borra nada)")
+        st, g = Cliente().j("GET", "/api/biblioteca/assets/%s/guardados" % aid, cab=A)
+        comprobar(st == 200 and len(g) == 4 and g[0]["nota"] == "Vuelta a la versión 1" and g[0]["mini"], "versiones: el panel lee el historial con miniaturas")
+        st, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/2/volver" % aid, cab=A)
+        st2, pz4 = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % aid, cab=A)
+        comprobar(st == 200 and len(pz4["piezas"]) == 3, "versiones: «Volver a esta» desde el panel")
+        st, _ = Cliente().j("GET", "/api/biblioteca/assets/%s/guardados" % aid, cab=B)
+        st2, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/1/volver" % aid, cab=B)
+        comprobar(st in (403, 404) and st2 in (403, 404), "versiones: otra cuenta no ve ni toca el historial (%d, %d)" % (st, st2))
+        st, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/99/volver" % aid, cab=A)
+        comprobar(st == 404, "versiones: una versión que no existe da 404")
+        no = await m.llamar("cambiar_modelo", asset=a["id"], piezas=lm["piezas"], nota="x")
+        comprobar("_error" in no, "versiones: un .glb subido no se cambia con piezas")
+
         mal = await m.llamar("crear_modelo", nombre="Mala", piezas=[{"forma": "toro"}])
         comprobar("_error" in mal and "toro" in mal["_error"], "crear_modelo rechaza formas que no existen")
 

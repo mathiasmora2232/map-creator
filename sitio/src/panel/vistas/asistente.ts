@@ -43,7 +43,7 @@ const ETIQUETAS: Record<string, string> = {
   renombrar_proyecto: 'Renombrando', duplicar_proyecto: 'Duplicando el proyecto', mover_a_papelera: 'Mandando a la papelera',
   buscar_catalogo: 'Buscando en el catálogo', listar_objetos: 'Mirando los objetos', colocar_objetos: 'Colocando objetos', crear_paredes: 'Levantando paredes',
   editar_objetos: 'Moviendo objetos', borrar_objetos: 'Borrando objetos', generar_terreno: 'Pidiendo el terreno', guardar_version: 'Guardando una versión',
-  listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca',
+  listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca', leer_modelo: 'Leyendo el modelo', cambiar_modelo: 'Guardando una versión nueva del modelo', historial_modelo: 'Mirando las versiones del modelo', volver_a_version: 'Volviendo a una versión del modelo',
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
   publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
   altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa',
@@ -85,7 +85,7 @@ function tarjetaModelo(resultado: string): void {
   const id = j && j.asset && j.asset.id; if (!id) return;
   const d = añadir('m-modelo', '<span class="cargando">…</span>'); if (!d) return;
   api<any>('/api/biblioteca/assets/' + encodeURIComponent(id)).then(a => {
-    d.innerHTML = `${a.mini ? `<img src="${esc(a.mini)}" alt="">` : ''}<div><b>${esc(a.nombre)}</b><small>${(a.tamano_m || []).map((v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ')} m · ${a.visibilidad === 'publica' ? 'público' : 'privado'}</small>
+    d.innerHTML = `${a.mini ? `<img src="${esc(a.mini)}" alt="">` : ''}<div><b>${esc(a.nombre)}</b><small>${(a.tamano_m || []).map((v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ')} m · ${a.visibilidad === 'publica' ? 'público' : 'privado'}${j.asset.version > 1 ? ' · versión ' + j.asset.version : ''}</small>
       <span class="fila-btn"><a class="btn fantasma peq" href="${esc(a.url)}" download>Descargar .glb</a><a class="btn fantasma peq" href="${esc(urlMisAssets(a.id).slice(4))}">Ver en Mis assets</a></span></div>`;
   }).catch(() => d.remove());
 }
@@ -108,7 +108,7 @@ function pintar(): void {
       else if (b.type === 'tool_use') {
         const r = resultados.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
-        if (b.name === 'crear_modelo' && r && !r.is_error) tarjetaModelo(String(r.content || ''));
+        if ((b.name === 'crear_modelo' || b.name === 'cambiar_modelo' || b.name === 'volver_a_version') && r && !r.is_error) tarjetaModelo(String(r.content || ''));
       }
     }
   }
