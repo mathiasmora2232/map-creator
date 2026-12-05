@@ -211,7 +211,8 @@ async def main():
                   {"forma": "cupula", "centro": [0, 2, 0], "tamano": [0.4, 0.2, 0.4]}, {"forma": "cono", "centro": [0.8, 0.3, 0], "tamano": [0.2, 0.6, 0.2]}]
         cm = await m.llamar("crear_modelo", nombre="Banca IA", piezas=piezas, proyecto=pid, categoria="pruebas")
         comprobar(cm.get("tipo_para_colocar", "").startswith("modelo:as-") and cm["asset"]["visibilidad"] == "privada"
-                  and abs(cm["resumen"]["tamano_m"][1] - 2.1) < 0.01, "MCP: crear_modelo (piezas → GLB en la biblioteca y en el proyecto)")
+                  and any("cupula" in x and "se apoyó" in x for x in cm["resumen"]["revision"]["corregido"]) and cm["resumen"]["tamano_m"][1] < 2.1,
+                  "MCP: crear_modelo (piezas → GLB en la biblioteca y en el proyecto; la cúpula que flotaba baja al tejado) %s" % cm["resumen"]["revision"])
         comprobar(cm["asset"]["ver"].endswith("/app#assets?a=" + cm["asset"]["id"]) and "/creador?id=" + cm["asset"]["id"] in cm["asset"]["editar"]
                   and "volver=" in cm["asset"]["editar"], "crear_modelo: enlaces a Mis assets y al creador (no a la biblioteca)")
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})

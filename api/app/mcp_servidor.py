@@ -52,9 +52,16 @@ Realismo (salvo que pidan caricatura, entonces estilo="caricatura"): medidas y p
 curvas donde el objeto las tiene (loft y torno antes que cajas para coches, muebles torneados o plantas), detalle por capas (volumen
 principal, luego juntas, marcos y molduras, luego tornillos, manijas y rejillas), colores naturales y apagados, vidrio y metal de verdad,
 copias con variacion. Las piezas que se tocan se solapan un poco; nada suelto en el aire.
+Interiores (coches, casas, cabinas): arma primero lo que sostiene y apoya cada pieza en algo de verdad. Un coche: piso de la cabina
+(caja plana a ~0,25 m), asientos encima del piso (base del cojín sobre el piso, cojín a ~0,5 m, respaldo pegado detrás), tablero delante
+justo debajo del parabrisas (de puerta a puerta, a ~0,85-1 m), volante delante del asiento del conductor (centro a ~0,95 m, ~0,4 m por
+delante del respaldo, inclinado ~20 grados hacia la persona) unido al tablero con una columna, palanca entre los asientos, franjas del
+techo apoyadas en el techo (no encima del vidrio). Una casa: piso, paredes sobre el piso, muebles sobre el piso o contra la pared.
+Ventanas y parabrisas: vidrio fino (0,5-1 cm, material vidrio) dentro del hueco de su marco; nada de dentro lo atraviesa.
 detalle: basico (fondo, muchos iguales; hasta 6 000 triángulos), medio (normal, 25 000) o alto (si piden mucho detalle o es el objeto
 principal, 70 000). Si se pasa del tope, el servidor baja el detalle de lo pequeño. Entre 3 y 150 entradas de piezas (400 ya repetidas).
-El resultado trae revision: si hay algo pendiente (piezas sueltas, medidas raras), corrígelo antes de dar el modelo por terminado."""
+El resultado trae revision: si hay algo pendiente (piezas sueltas o flotando, hundidas, un vidrio que corta algo, medidas raras),
+corrígelo antes de dar el modelo por terminado."""
 
 INSTRUCCIONES = """Map Creator es un editor de mapas 3D para juegos (exporta a Unity y Godot) y planos. Un proyecto tiene un mapa
 principal (`mapa_inicial`). Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; el giro es en grados alrededor de Y.

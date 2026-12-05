@@ -66,6 +66,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El chat del panel (`sitio/src/panel/vistas/asistente.ts` → `POST /api/asistente`) usa las herramientas del MCP: una herramienta nueva
   del MCP aparece sola en el chat. Lanza `ToolError` (no `ValueError`) para que el mensaje llegue al cliente.
 
+- Revisor de modelos (`revisar` en `api/app/modelos.py`): mira las mallas de verdad, no solo las cajas (`_revisar_mallas`): piezas
+  flotando aunque estén dentro de una carrocería, hundidas en un piso, vidrios que cortan algo; arregla bajando o arrimando a lo más
+  cercano. Sin numpy: si lo cambias, mide el tiempo (hoy ~0,5 s un coche de 112 piezas). Casos malos y buenos en `prueba_espacio.py`.
 - Medidas y revisor del mapa: `api/app/espacio.py` (sin Claude). Mallas de piezas: `api/app/mallas.py` y su gemela
   `sitio/src/creador/mallas.ts`. Pruebas sin servidor: `prueba_espacio.py` y `prueba_mallas.py`. Cada regla nueva del revisor lleva un caso malo
   y uno bueno (que no avise de más).
