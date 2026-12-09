@@ -21,7 +21,7 @@ for (const f of ['plano', 'dos_aguas']) items.push({ h: 'cubierta', forma: f, n:
 for (const e of ['tubos', 'pretil']) items.push({ h: 'baranda', estilo: e, n: e });
 items.push({ h: 'plataforma', preset: 'a', n: 'a' }, { h: 'plataforma', preset: 'b', n: 'b' }, { n: 'Caracol', fn: () => 0 }, { h: 'escalera', n: 'Escalera' });
 const e = (h, p, u = -1) => { const j = w.OOMenu.elegido(items, h, p, u); return j < 0 ? null : items[j].n; };
-ok(items.filter((i) => i.h === 'pared').length === 6, 'el menú tiene 6 paredes (antes se marcaban todas)');
+ok(items.filter((i) => i.h === 'pared').length === 7, 'el menú tiene 7 paredes, con el muro bajo (antes se marcaban todas)');
 ok(e('pared', { pared: { preset: '' } }) === 'Pared' && e('pared', { pared: { preset: 'reja' } }) === 'Reja' && e('pared', { pared: { preset: 'tabique' } }) === 'Tabique de oficina', 'solo la pared elegida');
 ok(e('habitacion', { habitacion: { modo: 'rect' } }) === 'Habitación' && e('habitacion', { habitacion: { modo: 'edificio' } }) === 'Edificio', 'solo la habitación elegida');
 ok(e('cubierta', { cubierta: { forma: 'dos_aguas' } }) === 'dos_aguas', 'solo la cubierta elegida');
