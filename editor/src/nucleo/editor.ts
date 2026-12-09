@@ -1784,19 +1784,42 @@ function dibujarEtiquetas() {
     /* (2.1) los nombres de zona (secciones del código del mapa, p. ej. «Sistemas») son una ayuda de vista general: en 3D solo de lejos,
        y no flotan sobre el techo cuando la cámara está a la altura de la fachada */
     for (const z of zonas) { if (vista === '3d' && cam.position.distanceTo(z.p) < 90) continue; lst.push({ p: z.p, t: z.nombre, c: 'zona' }); }
-    for (const o of nuevos.values()) { if (tipoBase(o.tipo) !== 'habitacion' || !o.partes || !o.partes.length) continue; const d = o.datos; lst.push({ p: new V3(d.x, (+d.y || 0) + 0.3, d.z), t: (d.nombre ? d.nombre + ' · ' : '') + fmt(areaHab(d), 1) + ' m²', c: 'hab' }); }
+    const habs = [];
+    for (const o of nuevos.values()) { if (tipoBase(o.tipo) !== 'habitacion' || !o.partes || !o.partes.length) continue; const d = o.datos; habs.push({ p: new V3(d.x, (+d.y || 0) + 0.3, d.z), t: (d.nombre ? d.nombre + ' · ' : '') + fmt(areaHab(d), 1) + ' m²', c: 'hab', key: 'n' + o.id }); }
+    /* las más cercanas primero: si dos se pisan, gana la de delante */
+    habs.sort((a?, b?) => a.p.distanceToSquared(cam.position) - b.p.distanceToSquared(cam.position)); lst.push(...habs);
   }
-  let n = 0;
+  let n = 0; const ocupado = []; const tapadas = vista === '3d' ? etiquetasTapadas(lst) : null;
   for (const it of lst) {
     _v.copy(it.p).project(cam); if (_v.z > 1 || _v.z < -1) continue;
     const x = (_v.x + 1) / 2 * r.width, y = (1 - _v.y) / 2 * r.height; if (x < -50 || y < -20 || x > r.width + 50 || y > r.height + 20) continue;
     if (it.p.y > clip.constant + 2 && it.c === 'zona') continue;
+    if (it.c === 'hab') { /* no a través de paredes ni techos (3D) y sin amontonarse (todas las vistas) */
+      if (tapadas && tapadas.has(it.key)) continue;
+      const w = it.t.length * 7 + 18, h = 22, q = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+      if (ocupado.some((o?) => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1])) continue; ocupado.push(q);
+    }
     let el = etqPool[n]; if (!el) { el = document.createElement('div'); etqEl.appendChild(el); etqPool.push(el); }
     if (el.textContent !== it.t) el.textContent = it.t; const cl = 'etq3d ' + (it.c || ''); if (el.className !== cl) el.className = cl;
     el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`; el.style.display = ''; n++;
     if (n > 120) break;
   }
   for (let k = n; k < etqPool.length; k++) etqPool[k].style.display = 'none';
+}
+/* etiquetas de habitación tapadas por algo (pared, techo, otro piso) entre la cámara y la etiqueta: rayo con pickRayo, repasado como
+   mucho cada 300 ms y solo si la cámara o la escena cambiaron */
+let tapCache = { t: 0, clave: '', set: new Set() }, tapPend: any = 0;
+function etiquetasTapadas(lst?) {
+  const ahora = performance.now(), clave = cam.position.toArray().map((v?) => v.toFixed(1)).join() + '|' + nuevos.size + '|' + clip.constant;
+  if (clave === tapCache.clave) return tapCache.set;
+  if (ahora - tapCache.t < 300) { if (!tapPend) tapPend = setTimeout(() => { tapPend = 0; sucio = true; }, 320); return tapCache.set; } /* repasa al parar la cámara */
+  const set = new Set(), rr = new THREE.Raycaster();
+  for (const it of lst) {
+    if (it.c !== 'hab') continue; const dist = cam.position.distanceTo(it.p); if (dist < 0.5) continue;
+    rr.set(cam.position, it.p.clone().sub(cam.position).normalize()); rr.far = dist;
+    const h = pickRayo(rr, { todo: true }); if (h && h.t < dist - 0.25 && h.key !== it.key) set.add(it.key);
+  }
+  tapCache = { t: ahora, clave, set }; return set;
 }
 function dibujarRejilla() {
   const cv = $('#rejilla'), g = cv.getContext('2d'); const W = cv.width, H = cv.height; g.clearRect(0, 0, W, H);
