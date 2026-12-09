@@ -100,6 +100,10 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar`/`editar` de `plataforma.py` y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+- Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
+  Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
+  y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),
+  Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
 - Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y

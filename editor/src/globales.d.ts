@@ -79,6 +79,7 @@ declare var OOSombras: any;
 declare var OOEnCurso: any;
 declare var OOAberturas: any;
 declare var OOAberturasPro: any;
+declare var OOCaminarVivo: any;
 declare var OOSeparar: any;
 declare var OOAgua: any;
 declare var OOAguaFormas: any;
