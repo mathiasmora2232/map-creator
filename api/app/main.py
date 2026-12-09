@@ -17,7 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from . import config, db
 from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
 from . import mcp_servidor
-from .seguridad import usuario_opcional, verificado
+from . import permisos
+from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, verificado
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -58,12 +59,37 @@ async def cabeceras_y_origen(request: Request, siguiente):
             return JSONResponse({"error": "Origen no permitido", "code": "permission_denied"}, 403)
     # enlaces del MCP: salen del origen por el que entró la petición (si no hay OO_URL_PUBLICA)
     mcp_servidor.origen_peticion.set(mcp_servidor.origen_valido(request.url.scheme, request.headers.get("host")))
+    # permisos por sección (permisos.REGLAS): lo que el administrador no le dio a esta persona no llega a la ruta
+    ruta, usuario = request.scope["path"], None
+    if ruta.startswith(("/api/", "/mcp/")) and not ruta.startswith(("/api/cuenta/entrar", "/api/cuenta/registro", "/api/salud")):
+        usuario = await usuario_opcional(request)
+        negado = permisos.permitido(usuario, request.method, ruta)
+        if negado is not None:
+            respuesta = JSONResponse(negado.detail, negado.status_code)
+            _cookies_sesion(request, respuesta)
+            return respuesta
     respuesta = await siguiente(request)
+    _cookies_sesion(request, respuesta)
+    if usuario is not None and respuesta.status_code < 400:
+        ev = permisos.evento(request.method, ruta)
+        if ev:   # registro de la plataforma: quién hizo qué y cuándo
+            async with db.pool.acquire() as con:
+                await auditar(con, "plataforma", ev, request, usuario_id=usuario["id"], detalle={"ruta": ruta})
     if request.url.path.startswith("/sitio/"):
         respuesta.headers["Cache-Control"] = "no-cache"
     if request.url.path.startswith(("/api/", "/_blob/", "/app", "/editor", "/creador", "/mcp")):
         respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"   # lo de dentro (también lo publicado) solo es para quien tiene cuenta
     return respuesta
+
+
+def _cookies_sesion(request: Request, respuesta) -> None:
+    """Cookies que dejó usuario_opcional: las nuevas tras una renovación, o borrar las que ya no valen (salvo que la ruta acabe de
+    poner otras, como al entrar)."""
+    st = request.state
+    if getattr(st, "cookies_nuevas", None):
+        poner_cookies(respuesta, *st.cookies_nuevas)
+    elif getattr(st, "cookies_borrar", False) and not any(config.COOKIE_ACCESO in v for v in respuesta.headers.getlist("set-cookie")):
+        borrar_cookies(respuesta)
 
 
 @app.exception_handler(HTTPException)

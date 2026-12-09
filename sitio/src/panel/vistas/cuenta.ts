@@ -1,7 +1,7 @@
 /* #cuenta: tarjeta del perfil a la izquierda y pestañas a la derecha (perfil, seguridad, preferencias, actividad, datos). */
 import { api, aviso, campoCodigo, esc, fechaRel, miniatura } from '../../comun';
 import { $, datosForm, ls, objetivo, type El } from '../../dom';
-import type { Perfil, Sesion } from '../../tipos';
+import type { EventoSesion, Perfil, Sesion } from '../../tipos';
 import { avatarHtml, cargarYo, guardarPref, orden, ORDENES, pintarAvatarMenu, ponerOrden, principal, proyectos, urlEditor, yo, type Orden } from '../estado';
 import { cabecera, porEdicion } from '../piezas';
 import { enlazarConexiones, htmlConexiones } from './conexiones';
@@ -19,7 +19,7 @@ export function vistaCuenta(): void {
       <h2>${esc(yo.nombre)}</h2>
       ${yo.empresa ? `<p class="tenue">${esc(yo.empresa)}</p>` : ''}
       <p class="tenue mono peq-t">${esc(yo.email)}</p>
-      <div class="insignias">${yo.es_admin ? '<span class="rol">Admin</span>' : ''}${correo && yo.email_verificado ? '<span class="insignia ok">Correo verificado</span>' : ''}${yo.dos_pasos ? '<span class="insignia ok">Dos pasos</span>' : ''}</div>
+      <div class="insignias">${yo.rol === 'lector' ? '<span class="rol lector">Solo lectura</span>' : yo.es_admin ? '<span class="rol">Admin</span>' : ''}${correo && yo.email_verificado ? '<span class="insignia ok">Correo verificado</span>' : ''}${yo.dos_pasos ? '<span class="insignia ok">Dos pasos</span>' : ''}</div>
       ${yo.bio ? `<p class="bio">${esc(yo.bio)}</p>` : ''}
       <div class="cifras-mini" id="perfilCifras"></div>
       <p class="tenue peq-t" id="perfilDesde"></p>
@@ -66,9 +66,13 @@ export function vistaCuenta(): void {
           <p class="error-form" id="errDosPasos" role="alert"></p>
           <div class="fila-btn"><button class="btn prim" type="submit">${yo.dos_pasos ? 'Desactivar' : 'Activar'}</button><button class="btn fantasma" type="button" data-a="cancelar-dos-pasos">Cancelar</button></div>
         </form></div>
-      <div class="caja"><h2>Sesiones abiertas</h2><p class="ayuda">Los dispositivos y navegadores donde tu cuenta está abierta. Cierra los que no reconozcas.</p>
+      <div class="caja"><h2>Sesiones abiertas</h2><p class="ayuda">Los dispositivos y navegadores donde tu cuenta está abierta. Cierra los que no reconozcas.
+          Una sesión se cierra sola tras 2 horas sin usarla.</p>
+        <label class="chk"><input type="checkbox" data-a="mantener-sesion"${yo.mantener_sesion ? ' checked' : ''}> Mantener sesión 7 días <span class="tenue">(sin uso, en vez de 2 horas; solo en dispositivos tuyos)</span></label>
         <div class="sesiones" id="listaSesiones"><div class="cargando">Cargando…</div></div>
-        <div><button class="btn" type="button" data-a="cerrar-otras">Cerrar todas las demás sesiones</button></div></div>`,
+        <div class="fila-btn"><button class="btn" type="button" data-a="cerrar-otras">Cerrar las demás sesiones</button><button class="btn fantasma" type="button" data-a="cerrar-todas">Cerrar todas (también esta)</button></div></div>
+      <div class="caja"><h2>Inicios de sesión</h2><p class="ayuda">Entradas, intentos fallidos y cierres de tu cuenta, con IP y navegador. Si ves algo que no fuiste tú, cambia la contraseña.</p>
+        <div class="adm-eventos" id="listaInicios"><div class="cargando">Cargando…</div></div></div>`,
     preferencias: `<div class="caja"><h2>Apariencia</h2><p class="ayuda">Tema del panel y de la web en este navegador y en los demás donde entres.</p>
         <div class="opciones-tema" role="radiogroup" aria-label="Tema">${[['sistema', 'Como el sistema', '🖥️'], ['claro', 'Claro', '☀️'], ['oscuro', 'Oscuro', '🌙']].map(([k, n, ic]) => `<button type="button" role="radio" data-a="tema" data-t="${k}" aria-checked="${(P.tema || 'sistema') === k}" class="${(P.tema || 'sistema') === k ? 'on' : ''}"><span>${ic}</span>${n}</button>`).join('')}</div></div>
       <div class="caja"><h2>Editor</h2>
@@ -165,6 +169,12 @@ async function cargarPerfil(): Promise<void> {
     const cif = [[p.mapas, 'mapas'], [p.compartidos, 'compartidos'], [p.cambios, 'cambios'], [p.invitaciones, 'invitaciones']].map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
     for (const id of ['#perfilCifras', '#perfilCifras2']) { const c = $(id); if (c) c.innerHTML = cif; }
     if (ses) pintarSesiones(ses);
+    const ini = $('#listaInicios');
+    if (ini) {
+      const evs = await api<EventoSesion[]>('/api/cuenta/actividad');
+      ini.innerHTML = evs.slice(0, 20).map(e => `<div class="adm-ev ${/fallo|bloqueado|reuso|suspendida/.test(e.evento) ? 'alerta' : ''}"><time>${esc(new Date(e.fecha).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</time>
+        <span><b>${esc(e.texto)}</b></span><small class="tenue">${e.ip ? esc(e.ip) : ''}${e.dispositivo ? ' · ' + esc(e.dispositivo) : ''}</small></div>`).join('') || '<p class="tenue">Nada todavía.</p>';
+    }
     const act = $('#listaActividad');
     if (act) {
       const lista = proyectos.slice().sort(porEdicion).slice(0, 8);
@@ -176,7 +186,7 @@ async function cargarPerfil(): Promise<void> {
 export function pintarSesiones(ses: Sesion[]): void {
   const l = $('#listaSesiones'); if (!l) return;
   l.innerHTML = ses.map(x => `<div class="sesion"><span class="sesion-ic" aria-hidden="true">${/iPhone|Android/.test(x.dispositivo) ? '📱' : '💻'}</span>
-    <span class="datos"><b>${esc(x.dispositivo)}${x.actual ? ' <span class="insignia ok">Esta sesión</span>' : ''}</b><small>${x.ip ? esc(x.ip) + ' · ' : ''}abierta ${fechaRel(x.creado)}</small></span>
+    <span class="datos"><b>${esc(x.dispositivo)}${x.actual ? ' <span class="insignia ok">Esta sesión</span>' : ''}</b><small>${x.ip ? esc(x.ip) + ' · ' : ''}abierta ${fechaRel(x.creado)} · usada ${fechaRel(x.ultimo_uso)}</small></span>
     ${x.actual ? '' : `<button class="btn fantasma peq" data-a="cerrar-sesion" data-id="${esc(x.id)}">Cerrar</button>`}</div>`).join('') || '<p class="tenue">Solo esta sesión.</p>';
 }
 

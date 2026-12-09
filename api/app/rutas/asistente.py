@@ -12,15 +12,14 @@ import asyncio
 import json
 import logging
 import re
-import time
-from collections import defaultdict, deque
+
 
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from .. import config, db, espacio, modelos, plataforma
+from .. import config, db, espacio, modelos, permisos, plataforma
 from ..mcp_servidor import INSTRUCCIONES_MODELO
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 from . import sesiones_asistente as SES
@@ -79,6 +78,7 @@ pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usua
 
 N = {"type": "number"}
 PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
+PUNTO = {"type": "array", "items": N, "minItems": 2, "maxItems": 2}
 _LOSA = {"type": "object", "properties": {
     "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
     "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
@@ -112,10 +112,10 @@ HERRAMIENTAS = [
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
-    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas, ventanas y trampillas con el mismo sistema que la construcción a mano: cada pieza se "
-                                       "edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta o ventana abre el suyo en su pared. "
+    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas, ventanas, trampillas y balcones con el mismo sistema que la construcción a mano: "
+                                       "cada pieza se edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta o ventana abre el suyo en su pared. "
                                        "Puertas y ventanas siempre con esto (tienen marco, hojas, herrajes, vidrio y alféizar), nunca con crear_modelo. "
-                                       "No los imites con cajas. Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
+                                       "No los imites con cajas: tampoco balcones, terrazas, pasarelas ni almenas (usa «balcones»). Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
      "input_schema": {"type": "object", "properties": {
          "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"},
              "tipo": {"type": "string", "enum": list(plataforma.PRESETS_MURO), "description": "bajo = medio muro de 1 m con albardilla (alto lo cambia)"}}, "required": ["x1", "z1", "x2", "z2"]}},
@@ -138,12 +138,29 @@ HERRAMIENTAS = [
          "trampillas": {"type": "array", "items": {"type": "object", "properties": {"x": N, "z": N, "y": {**N, "description": "cara de arriba del piso"}, "ancho": N, "largo": N,
              "giro": N, "tipo": {"type": "string", "enum": list(plataforma.TIPOS_TRAMPILLA), "description": "trampilla (con escalerilla), lisa, sotano (puerta de sótano)"},
              "fondo": {**N, "description": "largo de la escalerilla"}}, "required": ["x", "z"]}},
+         "balcones": {"type": "array", "description": "balcón, terraza, pasarela o almenas de verdad (nunca con cajas): se pegan solos a la pared y a los pisos de al lado, "
+                      "toman la altura del piso, abren la puerta de salida y ponen baranda solo en los lados abiertos",
+             "items": {"type": "object", "properties": {
+                 "tipo": {"type": "string", "enum": list(plataforma.TIPOS_BALCON), "description": "balcon (sale de una pared), terraza (baranda en los bordes de un piso o techo plano), pasarela (une dos pisos), almena (encima de un muro)"},
+                 "pared": {"description": "balcon/almena: id n… de una pared o el número (desde 0) de una pared de esta llamada"},
+                 "u": {**N, "description": "metros desde el centro de la pared, a lo largo de ella"},
+                 "lado": {"type": "string", "enum": ["fuera", "izq", "der"], "description": "hacia dónde sale (fuera = el lado sin piso; izq = +Z de la pared)"},
+                 "nivel": {**N, "description": "altura del piso del balcón (por defecto la del piso interior que toca la pared)"},
+                 "ancho": N, "fondo": N, "preset": {"type": "string", "enum": list(plataforma.PRESETS_BALCON)},
+                 "baranda": {"type": "string", "enum": list(plataforma.ESTILOS_BARANDA)}, "puerta": {"type": "boolean", "description": "false = no abrir salida"},
+                 "piso": {"type": "string", "description": "terraza: id n… del piso, losa o techo plano"},
+                 "desde": {"type": "array", "items": N, "description": "pasarela: [x, y, z] en el borde del primer piso (y = su cara de arriba)"},
+                 "hasta": {"type": "array", "items": N, "description": "pasarela: [x, y, z] en el borde del otro piso"},
+                 "nombre": {"type": "string"}}, "required": ["tipo"]}},
          "pisos": {"type": "array", "items": _LOSA},
          "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
          "escaleras": {"type": "array", "items": {"type": "object", "properties": {
-             "x": {**N, "description": "pie"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
-             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA)}, "lado": {"type": "string", "enum": ["izq", "der"]},
-             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"]}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
+             "x": {**N, "description": "salida (pie)"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z (sin llegada)"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
+             "llegada": {**PUNTO, "description": "[x, z] del borde del piso de arriba: la escalera termina ahí, sube desde el pie hacia ella y, en el editor, prueba la forma que quepa sin chocar"},
+             "preset": {"type": "string", "enum": list(plataforma.PRESETS_ESCALERA), "description": "madera (casa), flotante (moderno), industrial (fábrica), concreto (exterior), caracol, castillo (medieval), oficina, jardin (deck)"},
+             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA) + ["auto"], "description": "auto = la que quepa"}, "lado": {"type": "string", "enum": ["izq", "der"], "description": "hacia dónde gira la L o la U"},
+             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"], "description": "lados con baranda (por defecto, los que no están contra una pared)"},
+             "baranda": {"type": "string", "enum": list(plataforma.ESTILOS_BARANDA), "description": "estilo (por defecto el del preset)"}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
          "additionalProperties": False}},
     {"name": "pintar_vegetacion", "description": "Pinta vegetación en un círculo (un objeto «vegetación» con todas las plantas).",
      "input_schema": {"type": "object", "properties": {"x": N, "z": N, "radio": N,
@@ -196,7 +213,6 @@ HERRAMIENTAS = [
 ]
 
 _cliente: anthropic.AsyncAnthropic | None = None
-_llamadas: dict[str, deque] = defaultdict(deque)
 _tareas: set = set()
 
 
@@ -207,15 +223,49 @@ def cliente() -> anthropic.AsyncAnthropic:
     return _cliente
 
 
-def _limitar(uid: str):
-    ahora, cola = time.monotonic(), _llamadas[uid]
-    while cola and ahora - cola[0] > 3600:
-        cola.popleft()
-    if len(cola) >= config.ASISTENTE_LIMITE_HORA:
-        espera = int(3600 - (ahora - cola[0])) + 1
-        raise HTTPException(429, {"error": f"Llegaste al límite del asistente ({config.ASISTENTE_LIMITE_HORA} llamadas por hora). Prueba en {espera // 60 + 1} min.",
+async def comprobar_ia(uid) -> None:
+    """Antes de cada llamada a Claude: la persona tiene la sección «asistente» (lo decide el administrador) y no pasó sus límites de
+    llamadas por hora y por día, ni su tope de gasto (US$) o de tokens del mes. Los límites propios están en `usuarios` (NULL = los del
+    servidor) y el consumo en `asistente_uso`, así que valen con varios procesos."""
+    async with db.pool.acquire() as con:
+        u = await con.fetchrow("SELECT rol, es_admin, permisos, suspendido, ia_llamadas_hora, ia_llamadas_dia, ia_tope_mes, ia_tokens_mes "
+                               "FROM usuarios WHERE id = $1", uid)
+        if u is None or u["suspendido"]:
+            raise HTTPException(403, {"error": "Tu cuenta está suspendida.", "code": "cuenta_suspendida"})
+        if not permisos.puede(u, "asistente", "editar"):
+            raise HTTPException(403, {"error": "El administrador no te dio acceso al asistente.", "code": "permiso_denegado", "seccion": "asistente"})
+        uso = await con.fetchrow(
+            "SELECT count(*) FILTER (WHERE creado > now() - interval '1 hour') AS hora, count(*) FILTER (WHERE creado > now() - interval '1 day') AS dia, "
+            "coalesce(sum(gasto) FILTER (WHERE creado >= date_trunc('month', now())), 0) AS gasto, "
+            "coalesce(sum(tokens_entrada + tokens_salida) FILTER (WHERE creado >= date_trunc('month', now())), 0) AS tokens, "
+            "min(creado) FILTER (WHERE creado > now() - interval '1 hour') AS primera_hora "
+            "FROM asistente_uso WHERE usuario_id = $1 AND creado > least(now() - interval '1 day', date_trunc('month', now()))", uid)
+    # el límite propio manda (0 = nada); sin límite propio vale el del servidor, donde 0 = sin límite
+    lim = lambda propio, servidor: (servidor or None) if propio is None else propio  # noqa: E731
+    hora, dia = lim(u["ia_llamadas_hora"], config.ASISTENTE_LIMITE_HORA), lim(u["ia_llamadas_dia"], config.ASISTENTE_LIMITE_DIA)
+    tope, tokens = lim(u["ia_tope_mes"], config.ASISTENTE_TOPE_MES), lim(u["ia_tokens_mes"], config.ASISTENTE_TOKENS_MES)
+    if hora is not None and uso["hora"] >= hora:
+        raise HTTPException(429, {"error": f"Llegaste a tu límite del asistente ({hora} llamadas por hora). Prueba en un rato.", "code": "resource_exhausted"})
+    if dia is not None and uso["dia"] >= dia:
+        raise HTTPException(429, {"error": f"Llegaste a tu límite del asistente ({dia} llamadas por día). Prueba mañana.", "code": "resource_exhausted"})
+    if tope is not None and float(uso["gasto"]) >= float(tope):
+        raise HTTPException(429, {"error": f"Llegaste a tu tope de gasto del asistente de este mes ({float(tope):.2f} US$). Habla con el administrador.",
                                   "code": "resource_exhausted"})
-    cola.append(ahora)
+    if tokens is not None and int(uso["tokens"]) >= int(tokens):
+        raise HTTPException(429, {"error": f"Llegaste a tu tope de tokens del asistente de este mes ({int(tokens):,}).".replace(",", "."),
+                                  "code": "resource_exhausted"})
+
+
+async def registrar_uso(uid, origen: str, modelo: str, uso: dict | None, gasto: float, con=None) -> None:
+    u = uso or {}
+    entrada = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+    sql = "INSERT INTO asistente_uso (usuario_id, origen, modelo, tokens_entrada, tokens_salida, gasto) VALUES ($1, $2, $3, $4, $5, $6)"
+    args = (uid, origen[:40], (modelo or "")[:80], int(entrada), int(u.get("output_tokens") or 0), gasto)
+    if con is not None:
+        await con.execute(sql, *args)
+    else:
+        async with db.pool.acquire() as c:
+            await c.execute(sql, *args)
 
 
 # ───────────── piezas de un turno ─────────────
@@ -541,14 +591,19 @@ HERRAMIENTA_PIEZAS = {
 MAX_PIEZAS_IA = 200
 
 
-async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: list) -> dict:
+async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: list, uid=None) -> dict:
     texto = "Pedido: " + pedido
     if piezas:
         texto = ("Modelo actual «%s» (%d piezas):\n%s\n\n" % (nombre or "Modelo", len(piezas), json.dumps(piezas, ensure_ascii=False, separators=(",", ":")))
                  + ("Piezas seleccionadas (índices desde 0): %s\n\n" % seleccion if seleccion else "") + texto)
     mensajes = [{"role": "user", "content": texto}]
     for intento in range(2):
+        if intento and uid is not None:
+            await comprobar_ia(uid)
         r = await _llamar_claude(SISTEMA_PIEZAS, [HERRAMIENTA_PIEZAS], mensajes)
+        if uid is not None:
+            from .encargos import _costo
+            await registrar_uso(uid, "piezas", r.get("model") or config.ASISTENTE_MODELO, r.get("usage"), _costo(r.get("model") or config.ASISTENTE_MODELO, r.get("usage")))
         uso = next((b for b in r.get("content") or [] if b.get("type") == "tool_use" and b.get("name") == "definir_modelo"), None)
         if uso is None:
             charla = " ".join(b.get("text", "") for b in r.get("content") or [] if b.get("type") == "text").strip()
@@ -610,8 +665,8 @@ async def asistente_piezas(request: Request, usuario=Depends(usuario_actual)):
     if piezas is not None and (not isinstance(piezas, list) or len(piezas) > modelos.MAX_PIEZAS):
         raise HTTPException(400, {"error": "Piezas no válidas.", "code": "invalid_argument"})
     seleccion = [i for i in (cuerpo.get("seleccion") or []) if isinstance(i, int)][:200]
-    _limitar(str(usuario["id"]))
-    return _con_latidos(_disenar(pedido, piezas, str(cuerpo.get("nombre") or "")[:80], seleccion))
+    await comprobar_ia(usuario["id"])
+    return _con_latidos(_disenar(pedido, piezas, str(cuerpo.get("nombre") or "")[:80], seleccion, usuario["id"]))
 
 
 # ───────────── chat del creador de assets ─────────────

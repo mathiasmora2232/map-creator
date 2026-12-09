@@ -5,7 +5,7 @@
    convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 6;
+  const VERSION_INTERFAZ = 7;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -99,5 +99,18 @@
     finally { ex.liberar(pn, nn); }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, version: VERSION_INTERFAZ };
+  /* Revisor de la construcción (nucleo/src/revisor.rs): piezas planas [clase, objeto, y0, y1, n, x, z, …] y suelo [x0, z0, paso, nx, nz, h…]
+     → avisos de 9 números [clase, a, b, x, y, z, x2, z2, valor]. Solo existe en el motor: sin él, null. */
+  function revisar(piezas: Float64Array, suelo: Float64Array): Float64Array | { error: string } | null {
+    if (!ex || !ex.revisar) return null;
+    const np = piezas.length, ns = suelo.length, pp = ex.reservar(np * 8 || 8), ps = ex.reservar(ns * 8 || 8);
+    try {
+      new Float64Array(ex.memory.buffer, pp, np).set(piezas); new Float64Array(ex.memory.buffer, ps, ns).set(suelo);
+      const n = ex.revisar(pp, np, ps, ns); if (n < 0) return { error: n === -1 ? 'piezas mal formadas' : 'suelo mal formado' };
+      const out = new Float64Array(ex.memory.buffer, ex.revision_ptr(), n * 9).slice(); ex.revision_soltar(); return out;
+    } catch (err) { console.warn('motor.wasm revisar:', err); return { error: (err && (err as Error).message) || 'el motor falló' }; }
+    finally { ex.liberar(pp, np * 8 || 8); ex.liberar(ps, ns * 8 || 8); }
+  }
+
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, version: VERSION_INTERFAZ };
 })();

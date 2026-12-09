@@ -434,7 +434,7 @@ _ENTERRABLE = re.compile(r"\b(?:roca|piedra|arbol|palmera|arbusto|pino|tronco|pl
 _DELGADO = re.compile(r"\b(?:arbol|palmera|pino|farola|poste|luminaria|semaforo|senal|reflector|sombrilla)\b")
 _NATURAL = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|roca|piedra|tronco|follaje|flor|flores|hierba|cesped)\b")
 _ENCIMA_OK = re.compile(r"\b(?:silla|taburete|banca|banco|sillon|tacho|cajonera|computador|monitor)\b")
-NO_CHOCA = {"luz", "cartel", "calle", "suelo", "techo", "habitacion", "fundacion", "hueco", "puerta", "ventana", "trampilla", "edificio", "kit", "escalera", "rampa", "tunel"}
+NO_CHOCA = {"luz", "cartel", "calle", "suelo", "techo", "habitacion", "fundacion", "hueco", "puerta", "ventana", "trampilla", "edificio", "kit", "escalera", "rampa", "tunel", "balcon"}
 NO_APOYA = {"luz", "cartel", "coche", "arbol", "muro", "edificio", "kit", "trailer"}
 
 
@@ -453,7 +453,7 @@ def en_alto(o) -> bool:
         return True
     if re.search(r"\b(?:poste|farola|luminaria|arbol|columna|semaforo|torre|reflector)\b", _etq(o)) and o["tam"][1] >= 1.5:
         return False
-    return o["base"] in ("luz", "cartel", "techo", "escalera", "rampa", "edificio") or (isinstance(o["soporte"], dict) and o["soporte"].get("tipo") not in (None, "terreno", "auto")) \
+    return o["base"] in ("luz", "cartel", "techo", "escalera", "rampa", "edificio", "balcon") or (isinstance(o["soporte"], dict) and o["soporte"].get("tipo") not in (None, "terreno", "auto")) \
         or bool(EN_ALTO.search(_etq(o)))
 
 
@@ -538,7 +538,7 @@ def _problemas(m: Mapa, ids: set) -> list[dict]:
             out.append({"clase": "tamano", "id": i, "texto": "«%s» %s" % (n, r)})
         elif r:
             out.append({"clase": "tamano", "id": i, "texto": "«%s» %s" % (n, r)})
-        if o["base"] not in ("techo", "habitacion", "muro", "luz", "cartel", "escalera", "rampa", "edificio", "kit") and not o["libre"]:
+        if o["base"] not in ("techo", "habitacion", "muro", "luz", "cartel", "escalera", "rampa", "edificio", "kit", "balcon") and not o["libre"]:
             alto = o["y1"] - o["y0"]
             suelos = [m.altura(*p) for p in o["huella"]] + [m.altura(x, z)]
             ap, que = m.apoyo(o)
