@@ -126,7 +126,13 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   nuevo publica `window.OOAlgo`, decláralo ahí.
 - Probar con el contenedor montando el repo: compila primero (`npm run build`), porque el servidor sirve `editor/js` y `sitio/js`.
 
-## Rust (motor/)
+## Rust (motor/, nucleo/, servidor/)
+
+- **Decisión del dueño (2026-12-09): todo lo nuevo de servidor y de cálculo pesado se hace en Rust**, y Python se va pasando por fases
+  (`docs/PLAN_RUST.md`). El asistente y el MCP siguen en Python por ahora. Un PR a `main` por fase.
+- `servidor/`: puerta de entrada (axum) delante de Python; detalles en `servidor/README.md`. CI: `.github/workflows/rust.yml`.
+- Reglas para todo el Rust: `cargo fmt`, `clippy --all-targets -- -D warnings`, sin `unwrap`/`expect` fuera de las pruebas
+  (`[lints.clippy]`), y `cargo test`.
 
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.

@@ -17,3 +17,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
