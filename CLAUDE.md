@@ -82,22 +82,72 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 - Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
   recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
-- El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
-  repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
+- Escalera nueva (`escalera` con `v: 2`, `docs/DISENO_ESCALERAS.md`): cuentas en `construccion/escalera_plan.ts` (presets, tramos ≤ 16,
+  contrahuella ≤ 18 cm, solucionador que nunca deja una escalera imposible), barandas en `barandas_sistema.ts` (`OOBarandas`, también para
+  balcones), dibujo/herramienta/asas en `escalera_nueva.ts`. Las viejas (sin `v`) siguen en `escaleras.ts` y módulos `escaleras_*.ts`.
+  Gemela del servidor: `api/app/escalera_plan.py` (`datos_escalera` de `plataforma.py`): si cambias una, cambia la otra;
+  `node editor/pruebas/prueba_escaleras.mjs` las compara. En el navegador: `node editor/pruebas/prueba_escaleras_nav.mjs <url>`.
+- Balcón, terraza, pasarela y almenas (objeto `balcon`): `construccion/balcones.ts` (`OOBalcones`). Se pega a la pared, toma el nivel del
+  piso interior, entra hasta el eje de la pared, se estira hasta paredes y pisos a < 60 cm (sin franjas abiertas), abre la salida (la ventana
+  pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
+  `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
+  `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
+- Revisor de la construcción (Construir → «Revisar construcción», `construccion/revisor_obra.ts`, `OORevisorObra`): huecos, bordes con
+  caída sin baranda, flotando y atravesado en Rust (`nucleo/src/revisor.rs` por el motor); pasos bloqueados (puertas, vanos, arcos)
+  con la misma colisión de Caminar (`A.pickRayo`, `todo: true`), diciendo qué bloquea. El asistente los recibe como `obra` en
+  `revisar_mapa` y al construir. Prueba: `node editor/pruebas/prueba_revisor_obra_nav.mjs <url>` (malo y bueno por regla).
+- El asistente construye con la herramienta `construir` (mismos objetos que a mano).
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
 - Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
   No giran como las normales: `catalogo.ts` dibuja cada estado con `o.aperturaViva` y se reescriben solo sus piezas (`A.animarNuevo`); el
   modo Caminar las abre al acercarse (`datos.auto`). Las trampillas abren hueco en la losa como las escaleras (`abreHueco` en `escaleras.ts`).
   La IA las pone con `construir` (`puertas`, `trampillas`; `paredes[].tipo`): `datos_puerta` de `plataforma.py` y `asistente.ts` hacen
   las mismas cuentas; si cambias una, cambia la otra.
+- Paredes de la IA: los extremos que casi se tocan (< 30 cm) se juntan al crearlas, con las que ya hay y entre sí, también en T
+  (`unir_extremos` en `plataforma.py` y su gemela `OOUnionParedes.unirExtremos` en `nucleo/menu.ts`: si cambias una, cambia la otra).
+  Al construir paredes en el editor se detectan las habitaciones como a mano. El área de una habitación sale siempre de sus puntos
+  (`areaHab` en `editor.ts`); el revisor avisa `area_cero` y `recinto_abierto` (`espacio.py`). Pruebas: `prueba_espacio.py`,
+  `prueba_construir.mjs` y `node editor/pruebas/prueba_recintos.mjs <url>`.
+- Caminar pisa el terreno con relieve (`terreno` en `caminar_pro.ts`, con `OOTerreno.alturaEn`): el suelo es lo más alto entre la pieza
+  de abajo y el terreno si se alcanza con un paso (50 cm); una ladera más alta frena como una pared. Un escalón de 45–50 cm se sube
+  (solo choca el rayo bajo y detrás hay suelo a un paso). Prueba: `node editor/pruebas/prueba_caminar_escaleras_nav.mjs <url>`.
+- Caminar (primera persona): los techos se ven siempre (se quita el corte de planta y lo que oculta la barra de capas; vuelve al salir).
+  «Ocultar techos» (T) es opcional y se recuerda (`cortaTechos` en `localStorage['oo-caminar']`). Prueba con captura:
+  `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar`/`editar` de `plataforma.py` y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+- Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
+  Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
+  y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),
+  Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
+- Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y
+  aspillera): `catalogo/aberturas_pro.ts` (`OOAberturasPro`), que llena el vano entero que abre `huecoDe`. La IA las pone con `construir`
+  (`puertas[].hojas`, `ventanas`): las ventanas solo en muros exteriores y mirando afuera (`lado_exterior`/`datos_ventana` en
+  `plataforma.py` y su gemela `ladoExterior` en `asistente.ts`: si cambias una, cambia la otra). Casos en `prueba_espacio.py`.
+- Etiquetas de m²: se ocultan tras los muros (rayo con caché), no se montan entre sí y en Caminar solo sale el cuarto donde estás
+  (`dibujarEtiquetas` en `editor.ts`). Texturas de suelo: el motor (`generar_material` en `motor/src/textura.rs`) hace tierra, pasto,
+  roca, adoquín, madera, arena, grava, nieve y losas a 1024 px con normales y rugosidad en el alfa, en gris y teñidas por el material
+  (`texturaSuelo` en `materiales_pro.ts`); los suelos con material del catálogo las usan solos (`materialAuto` en `materiales.ts`, solo
+  la vista) y el terreno mezcla cuatro por zonas en su shader (`terreno.ts`). Prueba con capturas: `node editor/pruebas/prueba_visual.mjs <url>`.
 - Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
   Datos: `espacio.analizar` (MCP `analizar_mapa`, op `analizar` del editor). Detalles en `docs/MCP.md`; pruebas `prueba_mejoras.py` y `.mjs`.
+
+## Sesiones, permisos y administración
+
+- Sesiones en `api/app/seguridad.py`: `sesiones` (familia) + `sesion_tokens` (solo SHA-256). Cookies `mc_acceso` (15 h) y `mc_renovar`
+  (rota en cada uso; reusar una vieja pasada la gracia revoca la familia). Inactividad 2 h, o 7 días con `usuarios.mantener_sesion`.
+  La rotación es transparente en `usuario_opcional`; las cookies nuevas las pone el único middleware de `main.py`.
+- Todo lo de sesiones y administración queda en `auditoria` (`auditar(...)`, nunca lanza). Las acciones de la plataforma se apuntan
+  solas según `permisos.EVENTOS` (+ texto en `NOMBRES_EVENTOS`).
+- Permisos: `api/app/permisos.py` (rol admin/editor/lector + nivel propio por sección en `usuarios.permisos`). El middleware aplica
+  `REGLAS` a toda `/api/` y `/mcp/`: **una ruta nueva que escribe o que pertenece a una sección necesita su regla** (y su caso en
+  `prueba_admin.py`). La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
+- Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
+  cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
 ## Producción
 
@@ -126,8 +176,17 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   nuevo publica `window.OOAlgo`, decláralo ahí.
 - Probar con el contenedor montando el repo: compila primero (`npm run build`), porque el servidor sirve `editor/js` y `sitio/js`.
 
-## Rust (motor/)
+## Rust (motor/, nucleo/, servidor/)
 
+- **Decisión del dueño (2026-12-09): todo lo nuevo de servidor y de cálculo pesado se hace en Rust**, y Python se va pasando por fases
+  (`docs/PLAN_RUST.md`). El asistente y el MCP siguen en Python por ahora. Un PR a `main` por fase.
+- `servidor/`: puerta de entrada (axum) delante de Python; detalles en `servidor/README.md`. CI: `.github/workflows/rust.yml`.
+- Reglas para todo el Rust: `cargo fmt`, `clippy --all-targets -- -D warnings`, sin `unwrap`/`expect` fuera de las pruebas
+  (`[lints.clippy]`), y `cargo test`.
+
+- `nucleo/`: cálculo puro sin dependencias que comparten el motor (WASM) y el servidor. Hoy: exportar a FBX 7.4, OBJ y .unitypackage
+  (`nucleo::convertir`; el script de Unity que va dentro está en `nucleo/src/unity/`). Probar a mano: `cargo run --example exportar --
+  mapa.glb carpeta`. Prueba en el navegador: `node editor/pruebas/prueba_exportar.mjs <url>`. Detalles en `nucleo/README.md`.
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el

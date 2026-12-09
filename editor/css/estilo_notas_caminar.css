@@ -48,3 +48,9 @@ details.sec.ne-insp > summary{color:var(--acc);font-weight:600}
 .cam-mapa{position:absolute;right:12px;bottom:58px;z-index:6;width:180px;height:180px;border-radius:10px;border:2px solid var(--acc);background:var(--panel2);box-shadow:var(--sombra);pointer-events:none}
 .cam-mapa[hidden]{display:none}
 @media (max-width:700px){.cam-mapa{width:120px;height:120px}.cam-ayuda{display:none}}
+/* Caminar más vivo (caminar_vivo.ts): viñeta, destello de la foto y qué hace E */
+.cam-vineta{position:absolute;inset:0;z-index:3;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 58%,rgba(0,0,0,.28) 100%);transition:background-color .18s}
+.cam-vineta.flash{background-color:rgba(255,255,255,.55);transition:none}
+.cam-vineta[hidden],.cam-accion[hidden]{display:none}
+.cam-accion{position:absolute;left:50%;top:calc(50% + 46px);transform:translateX(-50%);z-index:6;pointer-events:none;padding:3px 10px;border-radius:999px;background:rgba(255,122,0,.88);color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap}
+.cam-accion kbd{background:rgba(255,255,255,.25);border-radius:4px;padding:0 5px;margin-right:4px;font:inherit}

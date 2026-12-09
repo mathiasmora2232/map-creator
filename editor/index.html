@@ -209,21 +209,31 @@
 <div id="menuHerr" class="menu-flot" role="menu" hidden></div>
 <div id="menuPaneles" class="menu-flot" role="menu" hidden></div>
 <div id="menuExportar" class="menu-flot menu-exportar" role="menu" hidden>
+  <p class="guia-formatos">¿Cuál elijo? <b>Unity</b>: .unitypackage · <b>Unreal o Blender</b>: FBX · <b>web o Godot</b>: GLB · <b>lo más simple</b>: OBJ.</p>
   <div class="menu-tit"><span class="motor motor-unity">Unity</span>Para Unity</div>
-  <button role="menuitem" data-a="exp-unity-todo">Todo el mapa para Unity<small>.glb + escena .json + guía de pasos</small></button>
-  <button role="menuitem" data-a="exp-unity-zona">Una zona para Unity…</button>
+  <button role="menuitem" data-a="exp-up-todo" class="destacado">Todo el mapa (.unitypackage)<small>doble clic en Unity 2021+: materiales, prefabs y escena listos</small></button>
+  <button role="menuitem" data-a="exp-up-sel">Solo la selección (.unitypackage)</button>
+  <button role="menuitem" data-a="exp-up-zona">Una zona (.unitypackage)…</button>
+  <button role="menuitem" data-a="exp-unity-todo">Con glTFast (.glb + escena .json)<small>la forma anterior, si ya usas glTFast o UnityGLTF</small></button>
   <button role="menuitem" data-a="exp-ayuda" data-motor="unity" class="ayuda-exp">¿Cómo lo abro en Unity?</button>
   <hr>
-  <div class="menu-tit"><span class="motor motor-godot">Godot</span>Para Godot 4</div>
-  <button role="menuitem" data-a="exp-godot-todo">Todo el mapa para Godot<small>escena .tscn + .glb, con colisiones</small></button>
-  <button role="menuitem" data-a="exp-godot-zona">Una zona para Godot…</button>
-  <button role="menuitem" data-a="exp-ayuda" data-motor="godot" class="ayuda-exp">¿Cómo lo abro en Godot?</button>
+  <div class="menu-tit"><span class="motor motor-fbx">FBX</span>Unreal, Blender, Maya, 3ds Max</div>
+  <button role="menuitem" data-a="exp-fbx-todo">Todo el mapa (.fbx)<small>el estándar de los programas 3D: jerarquía, materiales y texturas dentro</small></button>
+  <button role="menuitem" data-a="exp-fbx-sel">Solo la selección (.fbx)</button>
+  <button role="menuitem" data-a="exp-fbx-zona">Una zona (.fbx)…</button>
   <hr>
-  <div class="menu-tit"><span class="motor motor-gltf">glTF</span>Blender, Unreal y otros (.glb)</div>
-  <button role="menuitem" data-a="exp-glb-todo">Todo el mapa (.glb)</button>
+  <div class="menu-tit"><span class="motor motor-gltf">GLB</span>Web, Godot y three.js</div>
+  <button role="menuitem" data-a="exp-glb-todo">Todo el mapa (.glb)<small>glTF binario: el más fiel, con comportamientos en «extras»</small></button>
   <button role="menuitem" data-a="exp-glb-sel">Solo la selección (.glb)</button>
   <button role="menuitem" data-a="exp-glb-zona">Una zona (.glb)…</button>
+  <button role="menuitem" data-a="exp-godot-todo">Todo el mapa para Godot 4<small>escena .tscn + .glb, con colisiones</small></button>
+  <button role="menuitem" data-a="exp-godot-zona">Una zona para Godot…</button>
+  <button role="menuitem" data-a="exp-ayuda" data-motor="godot" class="ayuda-exp">¿Cómo lo abro en Godot?</button>
   <button role="menuitem" data-a="exp-ayuda" data-motor="blender" class="ayuda-exp">¿Cómo lo abro en Blender?</button>
+  <hr>
+  <div class="menu-tit"><span class="motor motor-obj">OBJ</span>Lo más simple</div>
+  <button role="menuitem" data-a="exp-obj-todo">Todo el mapa (.obj en .zip)<small>lo abre casi todo; sin jerarquía (OBJ + MTL + texturas)</small></button>
+  <button role="menuitem" data-a="exp-obj-sel">Solo la selección (.obj en .zip)</button>
   <hr>
   <div class="menu-tit">Datos y respaldo</div>
   <button role="menuitem" data-a="validar-mapa">Revisar el mapa (avisos)<small>escaleras, pendientes, flotando, anclajes, materiales</small></button>
@@ -258,6 +268,7 @@
 <script src="js/lib/recorte.js"></script>
 <script src="js/lib/adjuntos.js"></script>
 <script src="js/lib/mejoras.js"></script>
+<script src="js/catalogo/aberturas_pro.js"></script>
 <script src="js/catalogo/catalogo.js"></script>
 <script src="js/catalogo/catalogo_extra.js"></script>
 <script src="js/catalogo/presets_muro.js"></script>
@@ -313,6 +324,11 @@
 <script src="js/construccion/escaleras_pro.js"></script>
 <script src="js/construccion/escaleras_libres.js"></script>
 <script src="js/construccion/escaleras_pasos.js"></script>
+<script src="js/construccion/escalera_plan.js"></script>
+<script src="js/construccion/barandas_sistema.js"></script>
+<script src="js/construccion/escalera_nueva.js"></script>
+<script src="js/construccion/balcones.js"></script>
+<script src="js/construccion/revisor_obra.js"></script>
 <script src="js/construccion/huecos_losas.js"></script>
 <script src="js/construccion/huecos_pared.js"></script>
 <script src="js/construccion/aberturas_asas.js"></script>
@@ -329,6 +345,7 @@
 <script src="js/notas/notas_pro.js"></script>
 <script src="js/notas/notas_editor.js"></script>
 <script src="js/escena/caminar_pro.js"></script>
+<script src="js/escena/caminar_vivo.js"></script>
 <!-- (2.1 pro f6) calidad y exportación al juego -->
 <script src="js/nucleo/validacion.js"></script>
 <script src="js/juego/juego_unity.js"></script>

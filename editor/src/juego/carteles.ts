@@ -39,10 +39,12 @@
     alinear: [['centro', 'Centrado'], ['izq', 'A la izquierda'], ['der', 'A la derecha']],
     estilo: [['metal_oficina', 'Metálica de oficina con marco'], ['vidrio_aluminio', 'Vidrio con perfil de aluminio'], ['bano_gris', 'Baño gris con letrero azul'],
       ['madera', 'Madera de oficina'], ['corrediza', 'Corrediza de vidrio (comedor)'], ['reja', 'Portón / reja metálica'], ['persiana', 'Persiana enrollable de galpón'], ['simple', 'Hoja simple'], ['doble', 'Doble de madera'], ['paneles', 'Clásica con paneles'],
-      ['seccional', 'Garaje seccional (paneles que suben)'], ['basculante', 'Garaje basculante (una hoja que se acuesta)'], ['granero', 'De granero (corre por fuera)'], ['bolsillo', 'De bolsillo (entra en la pared)'], ['vidrio', 'Vidrio templado sin marco']],
+      ['seccional', 'Garaje seccional (paneles que suben)'], ['basculante', 'Garaje basculante (una hoja que se acuesta)'], ['granero', 'De granero (corre por fuera)'], ['bolsillo', 'De bolsillo (entra en la pared)'], ['vidrio', 'Vidrio templado sin marco'],
+      ['medieval', 'Medieval de tablones con herrajes'], ['porton_castillo', 'Portón de castillo (arco de piedra)'], ['moderna', 'Moderna lisa con tirador largo']],
+    hojas: [['', 'Según el tipo'], ['1', 'Una hoja'], ['2', 'Dos hojas']],
     auto: [['', 'Según el tipo (garaje y corredizas, sí)'], ['si', 'Sí, al acercarse'], ['no', 'No, solo con E']],
     modeloTrampilla: [['', 'Trampilla con escalerilla'], ['lisa', 'Trampilla sin escalerilla'], ['sotano', 'Puerta de sótano (dos hojas inclinadas)']],
-    modeloVentana: [['', 'Con parteluz (clásica)'], ['fija', 'Fija, un solo vidrio'], ['dos_hojas', 'Dos hojas'], ['corredera', 'Corredera'], ['guillotina', 'Guillotina'], ['cuadricula', 'Con cuadrícula'], ['contraventanas', 'Con contraventanas']]
+    modeloVentana: [['', 'Con parteluz (clásica)'], ['fija', 'Fija, un solo vidrio'], ['dos_hojas', 'Dos hojas'], ['corredera', 'Corredera'], ['guillotina', 'Guillotina'], ['cuadricula', 'Con cuadrícula'], ['contraventanas', 'Con contraventanas'], ['arco', 'De arco (medio punto, piedra)'], ['medieval', 'Medieval emplomada'], ['aspillera', 'Aspillera de castillo']]
   };
   const CAMPOS = [['texto', 'Texto (Enter = otra línea)', 'text'], ['senal', 'Señal o pictograma', 'opc'], ['alto', 'Alto de letra (m)'],
     ['colorTexto', 'Color del texto', 'color'], ['colorFondo', 'Color del fondo', 'color'], ['placa', 'Placa', 'opc'],

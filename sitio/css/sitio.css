@@ -571,3 +571,23 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .lista-versiones img,.lista-versiones .asset-ic{width:56px;height:42px;object-fit:contain;flex:none;text-align:center}
 .lista-versiones div{flex:1;min-width:0}.lista-versiones small{display:block;opacity:.75}
 h3.sub{font-size:14px;margin:4px 0 8px}
+
+/* administración y permisos */
+body.sin-editar [data-a="nuevo"]{display:none}
+.rol.admin{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc)}
+.insignia.err{background:color-mix(in srgb,#c62828 15%,transparent);color:#c62828}
+.err-t{color:#c62828}
+.btn.peligro{color:#c62828;border-color:color-mix(in srgb,#c62828 40%,transparent)}
+.tabla tr.apagado td{opacity:.6}
+#admBuscarUsuario{flex:1;max-width:360px;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--fg)}
+.adm-ficha h3{margin:18px 0 8px;font-size:15px}
+.adm-permisos,.adm-limites{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 12px}
+.adm-filtros{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 12px;align-items:start;margin-bottom:12px}
+.adm-filtros .campo{margin:0}
+.adm-eventos{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.adm-ev{display:grid;grid-template-columns:120px auto 1fr auto;gap:10px;align-items:baseline;padding:8px 12px;border-top:1px solid var(--line);font-size:13.5px}
+.adm-ev:first-child{border-top:0}
+.adm-ev time{font:500 12px/1.3 var(--mono);color:var(--fg3)}
+.adm-ev.alerta b,.adm-ev.alerta time{color:#c62828}
+#listaInicios .adm-ev{grid-template-columns:120px 1fr auto}
+@media (max-width:700px){.adm-ev{grid-template-columns:1fr}}

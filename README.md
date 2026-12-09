@@ -18,6 +18,11 @@ la del administrador (o las de `OO_ADMINS`).
 **Registro cerrado** (`OO_REGISTRO_ABIERTO=false`): solo se entra con un enlace de invitación. Los dueños de los mapas los crean en
 «Compartir» (dan acceso al mapa y permiten crear la cuenta) y el administrador crea enlaces de solo registro en «Administración».
 
+**Administración y sesiones**: en «Administración» el admin da roles (admin, editor, solo lectura), permisos por sección, acceso y
+límites del asistente, suspende, cierra sesiones, borra cuentas y mira el registro de actividad (guía en `docs/ADMIN.md`). El acceso
+dura `OO_ACCESO_HORAS` (15) y se renueva solo; la sesión se cierra tras `OO_INACTIVIDAD_HORAS` (2) sin uso, u `OO_MANTENER_DIAS` (7)
+con «Mantener sesión 7 días». Límites del asistente por persona: `OO_ASISTENTE_LIMITE_HORA`, `_LIMITE_DIA`, `_TOPE_MES` y `_TOKENS_MES`.
+
 **Correo** (opcional): con `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM` la app envía códigos de 6 dígitos para
 verificar el correo de las cuentas nuevas, recuperar la contraseña («¿Olvidaste tu contraseña?»), entrar en dos pasos (opcional en
 «Cuenta») y cambiar el correo, además de invitaciones y avisos (contraseña cambiada, mapa compartido). Sin `SMTP_HOST` todo eso se
@@ -138,6 +143,9 @@ al recargar. El modo local del editor (`editor/local/servidor.py`) también nece
 ```bash
 python api/pruebas/prueba_api.py http://127.0.0.1:8000     # contra una base de PRUEBA, crea usuarios y proyectos (sin correo)
 python api/pruebas/prueba_correo.py http://127.0.0.1:8000 /ruta/buzon   # con OO_CORREO_ARCHIVO=/ruta/buzon en el servidor
+python api/pruebas/prueba_sesiones.py http://127.0.0.1:8077   # servidor con duraciones cortas (ver la cabecera del archivo)
+python api/pruebas/prueba_admin.py http://127.0.0.1:8077      # con OO_ADMINS=admin-prueba@prueba.test y el Claude falso
+node sitio/pruebas/prueba_admin_panel.mjs http://127.0.0.1:8000  # el panel en Firefox sin ventana
 python -I editor/local/pruebas/prueba_migrar_refs.py       # modo local: migración de referencias
 ```
 

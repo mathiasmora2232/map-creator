@@ -329,7 +329,7 @@ async def _pasos(eid, sid) -> None:
             motivo = "tope_pasos" if e["pasos"] >= e["tope_pasos"] else "tope_gasto"
             await _cerrar(eid, sid, "detenido", motivo, _motivo_texto(motivo, e))
             return
-        AS._limitar(str(f["usuario_id"]))      # 429 con mensaje claro → el encargo queda en error con ese texto
+        await AS.comprobar_ia(f["usuario_id"])  # permiso y límites de la persona: 403/429 con mensaje claro → el encargo queda en error con ese texto
         await _cambiar(eid, sid, actividad="pensando")
         sistema = f["sistema"] or AS.sistema_para(origen, f["usuario_nombre"], f["creado"])
         _fase[str(eid)] = "pensando"
@@ -341,10 +341,12 @@ async def _pasos(eid, sid) -> None:
         primero = next((m["content"] for m in mensajes if m["role"] == "user" and SES.textos(m["content"])), "")
         titulo = f["titulo"] or SES.titulo_de(primero)
         async with db.pool.acquire() as con, con.transaction():
+            gasto = _costo(e["modelo"], r.get("usage"))
             ok = await con.fetchval("UPDATE asistente_encargos SET pasos = pasos + 1, gasto = gasto + $3, actualizado = now() "
-                                    "WHERE id = $1 AND candado = $2 AND estado = 'trabajando' RETURNING 1", eid, YO, _costo(e["modelo"], r.get("usage")))
+                                    "WHERE id = $1 AND candado = $2 AND estado = 'trabajando' RETURNING 1", eid, YO, gasto)
             if not ok:
                 return
+            await AS.registrar_uso(f["usuario_id"], origen, e["modelo"], r.get("usage"), gasto, con)
             if guardar:
                 await SES.anadir(con, sid, n, guardar)
             await con.execute("UPDATE asistente_sesiones SET sistema = $2, titulo = CASE WHEN titulo = '' THEN $3 ELSE titulo END, "

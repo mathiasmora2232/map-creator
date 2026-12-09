@@ -1,10 +1,11 @@
 /* Puente con el motor de Rust (motor/ → editor/wasm/motor.wasm). Carga el .wasm en segundo plano; mientras no esté (o si falla,
    o en un navegador sin WebAssembly) cada función devuelve null y quien la llama usa su versión en TypeScript.
    window.OOMotor = { listo: Promise<boolean>, activo(), crc32(Uint8Array) → number | null, glb(paquete) → Uint8Array | null,
-   terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null, version } */
+   terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null,
+   convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 4;
+  const VERSION_INTERFAZ = 7;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -69,5 +70,47 @@
     } catch (err) { console.warn('motor.wasm textura:', err); return null; }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, version: VERSION_INTERFAZ };
+  /* Material de suelo (motor/src/textura.rs, `generar_material`): color con el tono `colorHex`, rugosidad en el alfa y normales.
+     Solo existe en el motor: sin él, null (materiales_pro y terreno usan entonces texturas_proc.ts, a menos resolución). */
+  const MATERIALES_MOTOR: Record<string, number> = { tierra: 2, cesped: 3, roca: 4, adoquin: 5, madera: 6, arena: 7, grava: 8, nieve: 9, losas: 10 };
+  function texturaMaterial(tam: number, semilla: number, material: string, colorHex: string): { lado: number; color: Uint8ClampedArray; normal: Uint8ClampedArray } | null {
+    const tipo = MATERIALES_MOTOR[material]; if (!ex || !ex.textura_material || !tipo) return null;
+    try {
+      const rgb = parseInt(String(colorHex || '#808080').replace('#', '').slice(0, 6), 16) || 0x808080;
+      const lado = ex.textura_material(tam, semilla >>> 0, tipo, rgb); if (!lado) return null;
+      const n = lado * lado * 4, b = ex.memory.buffer;
+      const out = { lado, color: new Uint8ClampedArray(b, ex.textura_color(), n).slice(), normal: new Uint8ClampedArray(b, ex.textura_normal(), n).slice() };
+      ex.textura_soltar(); return out;
+    } catch (err) { console.warn('motor.wasm textura_material:', err); return null; }
+  }
+
+  /* GLB → FBX binario 7.4, OBJ + MTL en un ZIP o .unitypackage (nucleo/, en Rust). Solo existe en el motor: sin él, null. */
+  const FORMATOS = { fbx: 1, obj: 2, unitypackage: 3 } as const;
+  const ERRORES: Record<number, string> = { 1: 'formato desconocido', 2: 'no es un GLB', 3: 'el GLB está cortado', 4: 'el GLB tiene el JSON roto', 5: 'el GLB tiene un índice fuera de rango', 6: 'el mapa es demasiado grande' };
+  function convertir(formato: keyof typeof FORMATOS, glbBytes: Uint8Array, nombre: string, colisiones: boolean): { datos: Uint8Array } | { error: string } | null {
+    if (!ex || !ex.convertir) return null;
+    const nom = new TextEncoder().encode(nombre || 'Mapa'), nn = nom.length, pn = ex.reservar(nn);
+    try {
+      new Uint8Array(ex.memory.buffer, pn, nn).set(nom);
+      const r = conBytes(glbBytes, (p, n) => ex.convertir(FORMATOS[formato], p, n, pn, nn, colisiones ? 1 : 0));
+      if (r !== 0) return { error: ERRORES[r] || 'código ' + r };
+      const datos = new Uint8Array(ex.memory.buffer, ex.convertido_ptr(), ex.convertido_len()).slice(); ex.convertido_soltar(); return { datos };
+    } catch (err) { console.warn('motor.wasm convertir:', err); return { error: (err && (err as Error).message) || 'el motor falló' }; }
+    finally { ex.liberar(pn, nn); }
+  }
+
+  /* Revisor de la construcción (nucleo/src/revisor.rs): piezas planas [clase, objeto, y0, y1, n, x, z, …] y suelo [x0, z0, paso, nx, nz, h…]
+     → avisos de 9 números [clase, a, b, x, y, z, x2, z2, valor]. Solo existe en el motor: sin él, null. */
+  function revisar(piezas: Float64Array, suelo: Float64Array): Float64Array | { error: string } | null {
+    if (!ex || !ex.revisar) return null;
+    const np = piezas.length, ns = suelo.length, pp = ex.reservar(np * 8 || 8), ps = ex.reservar(ns * 8 || 8);
+    try {
+      new Float64Array(ex.memory.buffer, pp, np).set(piezas); new Float64Array(ex.memory.buffer, ps, ns).set(suelo);
+      const n = ex.revisar(pp, np, ps, ns); if (n < 0) return { error: n === -1 ? 'piezas mal formadas' : 'suelo mal formado' };
+      const out = new Float64Array(ex.memory.buffer, ex.revision_ptr(), n * 9).slice(); ex.revision_soltar(); return out;
+    } catch (err) { console.warn('motor.wasm revisar:', err); return { error: (err && (err as Error).message) || 'el motor falló' }; }
+    finally { ex.liberar(pp, np * 8 || 8); ex.liberar(ps, ns * 8 || 8); }
+  }
+
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, version: VERSION_INTERFAZ };
 })();

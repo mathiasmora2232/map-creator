@@ -47,6 +47,13 @@
   }
   const espacio = (op: string, datos: any, mas: any = {}): Promise<any> => pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/espacio', 'POST', { op, datos: { ...datos, mapa: A.mapa }, docs: frescos(), ...mas });
   const conN = (p: any): any => ({ ...p, id: 'n' + p.id, ...(p.con ? { con: 'n' + p.con } : {}), ...(p.sitio_libre ? { sitio_libre: { ...p.sitio_libre, id: 'n' + p.sitio_libre.id } } : {}) });
+  /* revisor de la construcción del editor (revisor_obra.ts): huecos, bordes sin baranda, pasos bloqueados, flotando, atravesado */
+  function conObra(r: any, ids: string[] | null): any {
+    if (!window.OORevisorObra) return r;
+    try { const o = OORevisorObra.revisar({ ids }); if (!o.avisos.length) return r; const obra = o.avisos.slice(0, 30).map((a: any) => ({ clase: a.clase, ids: a.ids, texto: a.texto }));
+      const out = Object.assign({}, r, { obra }); if (out.todo_bien) delete out.todo_bien; return out; }
+    catch (e: any) { return Object.assign({}, r, { obra_aviso: 'No se pudo revisar la construcción: ' + e.message }); }
+  }
   async function revisarIds(ids: string[] | null): Promise<any> {
     try { const r = await espacio('revisar', ids ? { ids: sinN(ids) } : {}); return r.pendiente.length ? { pendiente: r.pendiente.map(conN), mas: r.mas_pendientes || undefined } : { todo_bien: true }; }
     catch (e: any) { return { aviso: 'No se pudo revisar: ' + e.message }; }
@@ -80,7 +87,29 @@
   }
 
   /* los mismos que ESTILOS_PUERTA de api/app/plataforma.py */
-  const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja'];
+  const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja', 'medieval', 'porton_castillo', 'moderna'];
+  /* los mismos que MODELOS_VENTANA de api/app/plataforma.py */
+  const MODELOS_VENTANA = ['', 'fija', 'dos_hojas', 'corredera', 'guillotina', 'cuadricula', 'contraventanas', 'arco', 'medieval', 'aspillera'];
+  /* Qué cara de una pared da afuera en `u` (metros desde su centro): +1 la +Z local, −1 la −Z, 0 muro interior, null no se sabe. Un lado
+     está «dentro» si tiene techo o piso encima (1,2 a 15 m sobre la base de la pared): un patio con piso pero sin techo es fuera. Sin
+     techos, decide el piso a su altura si solo hay uno. Gemela de lado_exterior de api/app/plataforma.py: si cambias una, cambia la otra. */
+  function poligono(d: any): number[][] {
+    const g = (+d.giroY || 0) * A.DEG, c = Math.cos(g), s = Math.sin(g), x0 = +d.x || 0, z0 = +d.z || 0;
+    const pts = Array.isArray(d.puntos) && d.puntos.length >= 3 ? d.puntos : [[-(+d.sx || 0) / 2, -(+d.sz || 0) / 2], [(+d.sx || 0) / 2, -(+d.sz || 0) / 2], [(+d.sx || 0) / 2, (+d.sz || 0) / 2], [-(+d.sx || 0) / 2, (+d.sz || 0) / 2]];
+    return pts.map((p: any) => [x0 + (+p[0]) * c + (+p[1]) * s, z0 - (+p[0]) * s + (+p[1]) * c]);
+  }
+  function ladoExterior(m: any, u: number, losas: { tipo: string; d: any }[]): number | null {
+    const g = (+m.giroY || 0) * A.DEG, y = +m.y || 0, px = +m.x + u * Math.cos(g), pz = +m.z - u * Math.sin(g), nx = Math.sin(g), nz = Math.cos(g), dd = (+m.sz || 0.15) / 2 + 0.5;
+    const polis = losas.map((l) => ({ ...l, pts: poligono(l.d) }));
+    const cubierto = (x: number, z: number) => polis.some((l) => { const ly = +l.d.y || 0; return ly > y + 1.2 && ly <= y + 15 && A.dentroPoligono(x, z, l.pts); });
+    const enPiso = (x: number, z: number) => polis.some((l) => l.tipo === 'habitacion' && Math.abs((+l.d.y || 0) - y) <= 0.6 && A.dentroPoligono(x, z, l.pts));
+    for (const f of [cubierto, enPiso]) {
+      const a = f(px + nx * dd, pz + nz * dd), b = f(px - nx * dd, pz - nz * dd);
+      if (a && b) return f === cubierto ? 0 : null;
+      if (a || b) return a ? -1 : 1;
+    }
+    return null;
+  }
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
     estado_mapa() {
       const L = A.limitesMapa, porTipo: Record<string, number> = {}, ult: any[] = [];
@@ -159,10 +188,10 @@
       if (lista.length) guardarPaso(lista, 'Asistente: alinear ' + lista.length + ' objetos');
       return { alineados: lista.length, cambios: r.cambios.map((c: any) => ({ ...c, id: 'n' + c.id })), revision: await revisarIds(e.ids || []) };
     },
-    async revisar_mapa(e) { return revisarIds(Array.isArray(e.ids) ? e.ids : null); },
+    async revisar_mapa(e) { const ids = Array.isArray(e.ids) ? e.ids : null; return conObra(await revisarIds(ids), ids); },
     /* mismos objetos y mismas reglas que a mano: pasa por A.guardar, que abre los huecos de las escaleras */
     async construir(e) {
-      const lista: any[] = [], ids: string[] = [], errores: string[] = []; let k = 0;
+      const lista: any[] = [], ids: string[] = [], errores: string[] = [], avisos: string[] = []; let k = 0;
       const nuevo = (tipo: string, datos: any, nombre: string) => { const id = A.nuevoId() + 'c' + (k++); ids.push('n' + id); lista.push({ id, data: A.docNuevo(id, tipo, datos, { props: { ia: true, nombre } }) }); };
       const cada = (l: any, que: string, f: (t: any) => void) => (Array.isArray(l) ? l : []).slice(0, 300).forEach((t: any, j: number) => { try { f(t || {}); } catch { errores.push(`${que} #${j}: faltan medidas o no son números`); } });
       const n = (v: any, def?: number): number => { const r = num(v) ?? def; if (r == null) throw new Error('medida'); return r; };
@@ -175,7 +204,20 @@
       };
       const col = (t: any, def: string) => String(t.color || def).slice(0, 9);
       const muros: { id: string; d: any }[] = [];   /* las paredes de esta llamada, por su número (las puertas pueden apuntar a ellas) */
+      /* prevenir antes que arreglar: los extremos que casi se tocan se juntan, con las paredes que ya hay y entre sí (OOUnionParedes en
+         nucleo/menu.ts, gemela de unir_extremos en plataforma.py); así el recinto se cierra y la habitación no sale con 0 m² */
+      const listaP = (Array.isArray(e.paredes) ? e.paredes : []).slice(0, 300);
+      const crudos = listaP.map((t: any) => { t = t || {}; const v = [+t.x1, +t.z1, +t.x2, +t.z2, +(t.y || 0)]; return v.every(Number.isFinite) ? v : null; });
+      const fijos = [...E.nuevos().values()].filter((o: any) => A.tipoBase(o.tipo) === 'muro' && !(+o.datos.curva)).map((o: any) => {
+        const d = o.datos, g = (+d.giroY || 0) * A.DEG, L = (+d.sx || 0) / 2, ux = Math.cos(g), uz = -Math.sin(g);
+        return [+d.x - ux * L, +d.z - uz * L, +d.x + ux * L, +d.z + uz * L, +d.y || 0];
+      });
+      const validos = crudos.filter(Boolean) as number[][];
+      const unidos = window.OOUnionParedes ? OOUnionParedes.unirExtremos(validos, fijos) : validos;
+      let iu = 0; const unidas = crudos.map((c: any) => (c ? unidos[iu++] : null));
+      let jp = -1;
       cada(e.paredes, 'pared', (t) => {
+        const u = unidas[++jp]; if (u) t = Object.assign({}, t, { x1: u[0], z1: u[1], x2: u[2], z2: u[3] });
         const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) { muros.push(null as any); return; }
         const pre = window.OOPresetsMuro && t.tipo ? OOPresetsMuro.PRESETS[t.tipo] : null; /* tipos del editor: bajo, tabique, bloque… (presets_muro.ts) */
         const d: any = { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, pre ? pre.sy : 2.6), sz: n(t.grosor, pre ? pre.sz : 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: pre ? pre.material : 'pintura', color: col(t, pre ? pre.color : '#d8d4cc') };
@@ -188,10 +230,24 @@
         if (t.forma && window.OOTechos && OOTechos.DEF[t.forma]) { d.forma = t.forma; if (num(t.inclinacion)) d.inclinacion = n(t.inclinacion); }
         nuevo('techo', d, t.nombre || 'Techo');
       });
+      /* escalera nueva (escalera_nueva.ts): mismas cuentas que datos_escalera de plataforma.py; con `llegada`, el solucionador del editor
+         prueba la forma que quepa sin chocar con las paredes y termina en ese borde */
       cada(e.escaleras, 'escalera', (t) => {
-        const d: any = { ...OOEscaleras.params, forma: t.forma || 'recta', giro: t.lado === 'der' ? 'der' : 'izq', ancho: n(t.ancho, 1.1), alto: n(t.alto), y: n(t.y, 0), giroY: n(t.giro, 0), barandas: t.barandas || 'ninguna', color: col(t, '#b9b4aa') };
-        if (d.forma === 'caracol') d.radio = n(t.radio, d.ancho);
-        OOEscaleras.normalizar(d); OOEscaleras.conPie(d, [n(t.x), n(t.z)]); nuevo('escalera', d, t.nombre || 'Escalera');
+        const PL = window.OOEscaleraPlan, X = window.OOEscaleraNueva, P = PL.PRESETS, preset = P[t.preset] ? t.preset : 'madera', pr = P[preset];
+        const formaP = ['recta', 'L', 'U', 'caracol'].includes(t.forma) ? t.forma : 'auto';
+        const d: any = { v: 2, preset, forma: formaP === 'auto' ? (pr.forma === 'auto' ? 'recta' : pr.forma) : formaP, giro: t.lado === 'der' ? 'der' : 'izq', ancho: n(t.ancho, pr.ancho), alto: Math.min(30, Math.max(0.15, n(t.alto, 2.8))), y: n(t.y, 0), giroY: n(t.giro, 0), estructura: pr.estructura, abierta: pr.abierta, color: col(t, pr.color) };
+        const bar: any = {}, estilo = PL.BARANDAS.some((b: string[]) => b[0] === t.baranda) ? t.baranda : null, lados = ['ninguna', 'izq', 'der', 'ambas'].includes(t.barandas) ? t.barandas : null;
+        for (const k of ['izq', 'der']) { if (lados && lados !== 'ambas' && lados !== k) bar[k] = { estilo: 'ninguna' }; else if (estilo) bar[k] = { estilo }; }
+        if (Object.keys(bar).length) d.baranda = bar;
+        if (Array.isArray(t.llegada) && t.llegada.length === 2) {
+          const obst = muros.filter((m) => (+m.d.y || 0) < d.y + d.alto - 0.1).map((m) => ({ pts: PL.rectObj(+m.d.x, +m.d.z, +m.d.sx, Math.max(0.05, +m.d.sz || 0.15), m.d.giroY), pared: true, nombre: 'una pared' }));
+          const res = X.proponer({ S: [n(t.x), n(t.z)], E: [n(t.llegada[0]), n(t.llegada[1])], y: d.y, alto: d.alto, preset, forma: formaP, datos: d, obst });
+          if (!res.ok) { errores.push('escalera: ' + res.motivo); return; }
+          const p = res.propuestas.find((q: any) => formaP === 'auto' || q.forma === formaP) || res.propuestas[0];
+          if (formaP !== 'auto' && p.forma !== formaP) avisos.push(`escalera «${t.nombre || 'Escalera'}»: la forma ${formaP} no cabe; se puso ${p.nombre}`);
+          nuevo('escalera', p.datos, t.nombre || 'Escalera'); return;
+        }
+        PL.normalizar(d); PL.conPie(d, [n(t.x), n(t.z)]); nuevo('escalera', d, t.nombre || 'Escalera');
       });
       /* puertas: en una pared de esta llamada (número) o una que ya existe (n…); mismas cuentas que datos_puerta de plataforma.py */
       cada(e.puertas, 'puerta', (t) => {
@@ -203,6 +259,7 @@
         const u = Math.max(-(largo - w) / 2, Math.min((largo - w) / 2, n(t.u, 0))), estilo = ESTILOS_PUERTA.includes(t.estilo) ? t.estilo : 'metal_oficina';
         const d: any = { x: A.r3(+m.d.x + u * Math.cos(g)), y: +m.d.y || 0, z: A.r3(+m.d.z - u * Math.sin(g)), giroY: A.r3((+m.d.giroY || 0) + (t.abre_al_otro_lado ? 180 : 0)), sx: A.r3(w), sy: A.r3(Math.min(n(t.alto, 2.1), altoM - 0.1)), sz: +m.d.sz || 0.15, alfeizar: 0, color: col(t, '#5d666b'), hoja: String(t.hoja || '#4a555a').slice(0, 9), muro: m.id, muro_alto: altoM, estilo };
         if (t.auto === 'si' || t.auto === 'no') d.auto = t.auto;
+        if (t.hojas === 1 || t.hojas === 2) d.hojas = t.hojas;
         if (d.sy < 0.5) throw new Error('alto');
         nuevo('puerta', d, t.nombre || 'Puerta');
       });
@@ -211,8 +268,52 @@
         nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
+      /* balcones, terrazas, pasarelas y almenas (balcones.ts): van después, porque se pegan a las paredes y pisos ya guardados (también los
+         de esta llamada); se pegan solos, toman la altura del piso, abren la puerta y ponen baranda solo en los lados abiertos */
+      const listaB = (Array.isArray(e.balcones) ? e.balcones : []).slice(0, 100);
+      if (listaB.length && window.OOBalcones) {
+        const lb: any[] = [];
+        listaB.forEach((t0: any, j: number) => {
+          const t = Object.assign({}, t0 || {}); if (typeof t.pared === 'number') { const m = muros[t.pared]; if (!m) { errores.push(`balcón #${j}: no hay pared ${t.pared} en esta llamada`); return; } t.pared = m.id; }
+          let r: any; try { r = OOBalcones.pedido(t); } catch { r = { error: 'faltan medidas o no son números' }; }
+          if (r.error) { errores.push(`balcón #${j}: ${r.error}`); return; }
+          const id = A.nuevoId() + 'b' + (k++), nom = t.nombre || { balcon: 'Balcón', terraza: 'Terraza', pasarela: 'Pasarela', almena: 'Almenas' }[r.datos.variante as string];
+          ids.push('n' + id); lb.push({ id, data: A.docNuevo(id, 'balcon', r.datos, { props: { ia: true, nombre: nom } }) }, ...r.extra);
+          if (r.libre != null && r.libre < 2.1) avisos.push(`${nom}: el techo o alero de encima queda a ${A.r3(r.libre)} m`);
+          if (/sin salida/.test(r.que || '')) avisos.push(`${nom}: ${r.que}`);
+        });
+        if (lb.length) guardarPaso(lb, 'Asistente: ' + lb.length + ' balcón(es) y salidas');
+      }
+      /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
+      const idsMuros = muros.filter(Boolean).map((m) => m.id);
+      const habs: string[] = idsMuros.length && A.detectarHabitaciones ? (A.detectarHabitaciones(true, { muros: idsMuros }) || []).map((h: string) => 'n' + h) : [];
+      ids.push(...habs);
+      /* ventanas: después de crear lo demás (pisos y techos de esta llamada cuentan para saber qué cara da afuera); mismas cuentas que
+         datos_ventana de plataforma.py. Solo en muros exteriores. */
+      if (Array.isArray(e.ventanas) && e.ventanas.length) {
+        const lv: any[] = [], idsV: string[] = []; let kv = 0;
+        const losas = [...E.nuevos().values()].filter((o: any) => ['habitacion', 'techo'].includes(A.tipoBase(o.tipo))).map((o: any) => ({ tipo: A.tipoBase(o.tipo), d: o.datos }));
+        cada(e.ventanas, 'ventana', (t) => {
+          let id = '';
+          if (typeof t.pared === 'number') id = (muros[t.pared] || { id: '' }).id; else id = String(t.pared || '').replace(/^n/, '');
+          const o = id ? E.nuevos().get(id) : null, md = o && A.tipoBase(o.tipo) === 'muro' ? o.datos : null;
+          if (!md) { errores.push(`ventana: «pared» tiene que ser el número de una pared de esta llamada o el id n… de una pared nueva (${JSON.stringify(t.pared)})`); return; }
+          const largo = +md.sx, altoM = +md.sy, w = Math.min(Math.max(0.2, n(t.ancho, 1.2)), Math.max(0.2, largo - 0.3));
+          const u = Math.max(-(largo - w) / 2 + 0.1, Math.min((largo - w) / 2 - 0.1, n(t.u, 0))), modelo = MODELOS_VENTANA.includes(t.modelo) ? t.modelo : '';
+          const al = Math.max(0, n(t.alfeizar, 0.9)), h = Math.min(n(t.alto, 1.2), altoM - al - 0.15); if (h < 0.2) throw new Error('alto');
+          const lado = ladoExterior(md, u, losas);
+          if (lado === 0) { errores.push(`ventana #${kv++}: la pared es interior (hay techo a los dos lados); las ventanas van en muros exteriores`); return; }
+          kv++;
+          const g = (+md.giroY || 0) * A.DEG;
+          const d: any = { x: A.r3(+md.x + u * Math.cos(g)), y: +md.y || 0, z: A.r3(+md.z - u * Math.sin(g)), giroY: A.r3((+md.giroY || 0) + (lado === -1 ? 180 : 0)), sx: A.r3(w), sy: A.r3(h), sz: +md.sz || 0.15, alfeizar: A.r3(al),
+            color: col(t, ['arco', 'medieval'].includes(modelo) ? '#4a3220' : '#f2efe8'), hoja: String(t.hoja || '#3f6b4a').slice(0, 9), muro: id, muro_alto: altoM, modeloVentana: modelo };
+          if (md.color) d.colorMuro = String(md.color).slice(0, 9);
+          const vid = A.nuevoId() + 'v' + (kv - 1); idsV.push('n' + vid); lv.push({ id: vid, data: A.docNuevo(vid, 'ventana', d, { props: { ia: true, nombre: t.nombre || 'Ventana' } }) });
+        });
+        if (lv.length) { guardarPaso(lv, 'Asistente: ' + lv.length + ' ventana' + (lv.length === 1 ? '' : 's')); ids.push(...idsV); }
+      }
       creados.push(...ids);
-      return { creados: ids.length, ids, errores, revision: await revisarIds(ids) };
+      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
     },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');

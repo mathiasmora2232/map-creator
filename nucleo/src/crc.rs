@@ -38,8 +38,8 @@ pub fn crc32(datos: &[u8]) -> u32 {
 
 /// Sigue un CRC (sin la inversión final) con más bytes.
 fn actualizar(mut c: u32, datos: &[u8]) -> u32 {
-    let mut trozos = datos.chunks_exact(8);
-    for b in &mut trozos {
+    let (trozos, resto) = datos.as_chunks::<8>();
+    for b in trozos {
         let a = c ^ u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         c = T[7][(a & 0xFF) as usize]
             ^ T[6][((a >> 8) & 0xFF) as usize]
@@ -50,7 +50,7 @@ fn actualizar(mut c: u32, datos: &[u8]) -> u32 {
             ^ T[1][b[6] as usize]
             ^ T[0][b[7] as usize];
     }
-    for &b in trozos.remainder() {
+    for &b in resto {
         c = T[0][((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
     }
     c
@@ -75,12 +75,17 @@ mod pruebas {
     fn valores_conocidos() {
         assert_eq!(crc32(b""), 0);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32(b"The quick brown fox jumps over the lazy dog"), 0x414F_A339);
+        assert_eq!(
+            crc32(b"The quick brown fox jumps over the lazy dog"),
+            0x414F_A339
+        );
     }
 
     #[test]
     fn igual_que_byte_a_byte_en_todos_los_tamanos() {
-        let d: Vec<u8> = (0..5000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        let d: Vec<u8> = (0..5000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
         for n in [0, 1, 7, 8, 9, 15, 16, 17, 63, 64, 65, 1000, 4999, 5000] {
             assert_eq!(crc32(&d[..n]), lento(&d[..n]), "n = {n}");
         }

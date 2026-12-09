@@ -13,14 +13,15 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import codigos, config, correo, db
-from ..seguridad import (_hash_token, cerrar_sesion, crear_sesion, hashear_clave, parsear_uuid, usuario_actual, usuario_sesion,
+from .. import codigos, config, correo, db, permisos
+from ..seguridad import (usuario_opcional, auditar, borrar_cookies, cerrar_sesion, crear_sesion, revocar_sesiones, sesion_actual, hashear_clave, parsear_uuid, usuario_actual, usuario_sesion,
                          verificado, verificar_clave)
 from .invitaciones import NO_VALIDA, consumir
 
 router = APIRouter(prefix="/api/cuenta", tags=["cuenta"])
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 SIN_CORREO = {"error": "Este servidor no tiene el correo configurado. Pide ayuda al administrador.", "code": "failed_precondition"}
+SUSPENDIDA = {"error": "Tu cuenta está suspendida. Habla con el administrador.", "code": "cuenta_suspendida"}
 
 
 class Registro(BaseModel):
@@ -78,7 +79,8 @@ class CambioCuenta(BaseModel):
 
 
 MAX_PREFERENCIAS = 8000
-SQL_YO = "SELECT id, email, nombre, es_admin, preferencias, email_verificado, dos_pasos, bio, empresa, avatar_v FROM usuarios WHERE id = $1"
+SQL_YO = ("SELECT id, email, nombre, es_admin, rol, permisos, mantener_sesion, preferencias, email_verificado, dos_pasos, bio, empresa, avatar_v "
+          "FROM usuarios WHERE id = $1")
 
 
 def _publico(u):
@@ -86,7 +88,8 @@ def _publico(u):
 
 
 def _completo(u):
-    return _publico(u) | {"es_admin": u["es_admin"], "preferencias": json.loads(u["preferencias"] or "{}"),
+    return _publico(u) | {"es_admin": u["rol"] == "admin", "rol": u["rol"], "permisos": permisos.todos(u), "mantener_sesion": u["mantener_sesion"],
+                          "preferencias": json.loads(u["preferencias"] or "{}"),
                           "email_verificado": verificado(u), "dos_pasos": u["dos_pasos"],
                           "bio": u["bio"], "empresa": u["empresa"], "avatar_v": u["avatar_v"],
                           "correo_activo": config.CORREO_ACTIVO, "registro_abierto": config.REGISTRO_ABIERTO}
@@ -138,11 +141,20 @@ async def registro(datos: Registro, request: Request, respuesta: Response):
 async def entrar(datos: Entrada, request: Request, respuesta: Response):
     email, ip = datos.email.strip(), codigos.ip_cliente(request)
     async with db.pool.acquire() as con:
-        await codigos.frenar(con, email, ip)
-        u = await con.fetchrow("SELECT id, email, nombre, clave_hash, dos_pasos FROM usuarios WHERE lower(email) = lower($1)", email)
+        try:
+            await codigos.frenar(con, email, ip)
+        except HTTPException:
+            await auditar(con, "sesion", "entrar_bloqueado", request, email=email.lower(),
+                          usuario_id=await con.fetchval("SELECT id FROM usuarios WHERE lower(email) = lower($1)", email))
+            raise
+        u = await con.fetchrow("SELECT id, email, nombre, clave_hash, dos_pasos, suspendido FROM usuarios WHERE lower(email) = lower($1)", email)
         if not verificar_clave(u["clave_hash"] if u else None, datos.clave):
             await codigos.anotar_fallo(con, email, ip)
+            await auditar(con, "sesion", "entrar_fallo", request, usuario_id=u["id"] if u else None, email=email.lower())
             raise HTTPException(401, {"error": "Correo o contraseña incorrectos.", "code": "unauthenticated"})
+        if u["suspendido"]:
+            await auditar(con, "sesion", "entrar_suspendida", request, usuario_id=u["id"])
+            raise HTTPException(403, SUSPENDIDA)
         if u["dos_pasos"] and config.CORREO_ACTIVO:
             # La contraseña es correcta, pero falta el código: no hay sesión todavía.
             cid, codigo = await codigos.emitir(con, u["id"], "entrar", u["email"])
@@ -160,7 +172,9 @@ async def entrar_codigo(datos: EntradaCodigo, request: Request, respuesta: Respo
         raise HTTPException(400, {"error": "El código caducó o ya se usó. Vuelve a entrar.", "code": "codigo_caducado"})
     async with db.pool.acquire() as con:
         fila = await codigos.comprobar(con, "entrar", datos.codigo, cid=cid)
-        u = await con.fetchrow("SELECT id, email, nombre FROM usuarios WHERE id = $1", fila["usuario_id"])
+        u = await con.fetchrow("SELECT id, email, nombre, suspendido FROM usuarios WHERE id = $1", fila["usuario_id"])
+        if u["suspendido"]:
+            raise HTTPException(403, SUSPENDIDA)
         await codigos.limpiar_fallos(con, u["email"])
     await crear_sesion(respuesta, request, u["id"])
     return _publico(u)
@@ -234,7 +248,7 @@ async def recuperar_confirmar(datos: Recuperar, request: Request, respuesta: Res
     email, ip = datos.email.strip(), codigos.ip_cliente(request)
     async with db.pool.acquire() as con:
         await codigos.frenar(con, email, ip)
-        u = await con.fetchrow("SELECT id, email, nombre FROM usuarios WHERE lower(email) = lower($1)", email)
+        u = await con.fetchrow("SELECT id, email, nombre FROM usuarios WHERE lower(email) = lower($1) AND suspendido IS NULL", email)
         if u is None:
             await codigos.anotar_fallo(con, email, ip)
             raise HTTPException(400, {"error": "El código caducó o ya se usó. Pide otro.", "code": "codigo_caducado"})
@@ -242,7 +256,7 @@ async def recuperar_confirmar(datos: Recuperar, request: Request, respuesta: Res
         # Quien recibió el código demostró que el correo es suyo: queda verificado. Se cierran todas sus sesiones.
         await con.execute("UPDATE usuarios SET clave_hash = $2, email_verificado = coalesce(email_verificado, now()) WHERE id = $1",
                           u["id"], hashear_clave(datos.clave_nueva))
-        await con.execute("DELETE FROM sesiones WHERE usuario_id = $1", u["id"])
+        await revocar_sesiones(con, u["id"], "recuperar", request)
         await codigos.limpiar_fallos(con, u["email"])
     await crear_sesion(respuesta, request, u["id"])
     await correo.enviar(u["email"], *correo.aviso_clave_cambiada(u["nombre"], correo.url_base(request) + "/recuperar"))
@@ -299,8 +313,7 @@ async def cambiar(datos: CambioCuenta, request: Request, usuario=Depends(usuario
         if datos.clave_nueva:
             await con.execute("UPDATE usuarios SET clave_hash = $2 WHERE id = $1", usuario["id"], hashear_clave(datos.clave_nueva))
             # Al cambiar la clave se cierran las demás sesiones (las de otros dispositivos).
-            await con.execute("DELETE FROM sesiones WHERE usuario_id = $1 AND token_hash <> $2", usuario["id"],
-                              _hash_token(request.cookies.get(config.COOKIE_SESION, "")))
+            await revocar_sesiones(con, usuario["id"], "clave", request, excepto=await sesion_actual(request))
             aviso_clave = True
         if datos.dos_pasos is not None:
             if datos.dos_pasos and not config.CORREO_ACTIVO:
@@ -348,27 +361,62 @@ async def perfil(usuario=Depends(usuario_actual)):
 
 @router.get("/sesiones")
 async def sesiones(request: Request, usuario=Depends(usuario_actual)):
-    actual = _hash_token(request.cookies.get(config.COOKIE_SESION, ""))
+    actual = await sesion_actual(request)
     async with db.pool.acquire() as con:
-        filas = await con.fetch("SELECT token_hash, creado, expira, user_agent, host(ip) AS ip FROM sesiones WHERE usuario_id = $1 AND expira > now() "
-                                "ORDER BY creado DESC", usuario["id"])
-    return [{"id": f["token_hash"].hex()[:32], "dispositivo": _dispositivo(f["user_agent"]), "ip": f["ip"], "creado": f["creado"].isoformat(),
-             "expira": f["expira"].isoformat(), "actual": f["token_hash"] == actual} for f in filas]
+        filas = await con.fetch("SELECT s.id, s.creado, s.ultimo_uso, s.user_agent, host(s.ip) AS ip FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id "
+                                "WHERE s.usuario_id = $1 AND s.revocada IS NULL AND s.ultimo_uso > now() - CASE WHEN u.mantener_sesion "
+                                "THEN make_interval(secs => $2::float8 * 86400) ELSE make_interval(secs => $3::float8 * 3600) END ORDER BY s.ultimo_uso DESC",
+                                usuario["id"], config.MANTENER_DIAS, config.INACTIVIDAD_HORAS)
+    return [{"id": str(f["id"]), "dispositivo": _dispositivo(f["user_agent"]), "ip": f["ip"], "creado": f["creado"].isoformat(),
+             "ultimo_uso": f["ultimo_uso"].isoformat(), "actual": f["id"] == actual} for f in filas]
 
 
 @router.delete("/sesiones/{sid}")
-async def cerrar_otra(sid: str, request: Request, usuario=Depends(usuario_actual)):
-    """sid = primeros 32 caracteres hex del hash de la sesión, o «otras» para cerrar todas menos esta."""
-    actual = _hash_token(request.cookies.get(config.COOKIE_SESION, ""))
+async def cerrar_otra(sid: str, request: Request, respuesta: Response, usuario=Depends(usuario_actual)):
+    """sid = id de una sesión, «otras» (todas menos esta) o «todas» (también esta: hay que volver a entrar)."""
+    actual = await sesion_actual(request)
     async with db.pool.acquire() as con:
         if sid == "otras":
-            n = await con.execute("DELETE FROM sesiones WHERE usuario_id = $1 AND token_hash <> $2", usuario["id"], actual)
-        elif re.fullmatch(r"[0-9a-f]{32}", sid):
-            n = await con.execute("DELETE FROM sesiones WHERE usuario_id = $1 AND token_hash <> $2 AND left(encode(token_hash, 'hex'), 32) = $3",
-                                  usuario["id"], actual, sid)
+            n = await revocar_sesiones(con, usuario["id"], "cerrar_otras", request, excepto=actual)
+        elif sid == "todas":
+            n = await revocar_sesiones(con, usuario["id"], "cerrar_todas", request)
+            borrar_cookies(respuesta)
+        elif parsear_uuid(sid):
+            n = await revocar_sesiones(con, usuario["id"], "cerrada", request, sesion_id=parsear_uuid(sid))
+            if parsear_uuid(sid) == actual:
+                borrar_cookies(respuesta)
         else:
             raise HTTPException(400, {"error": "Sesión no válida.", "code": "invalid_argument"})
-    return {"ok": True, "cerradas": int(n.split()[-1])}
+    return {"ok": True, "cerradas": n}
+
+
+class Mantener(BaseModel):
+    activo: bool
+
+
+@router.put("/mantener-sesion")
+async def mantener_sesion(datos: Mantener, request: Request, usuario=Depends(usuario_actual)):
+    """«Mantener sesión 7 días»: la sesión aguanta 7 días sin uso en vez de 2 h (vale para todas las sesiones de la cuenta)."""
+    async with db.pool.acquire() as con:
+        await con.execute("UPDATE usuarios SET mantener_sesion = $2 WHERE id = $1", usuario["id"], datos.activo)
+        await auditar(con, "sesion", "mantener_" + ("si" if datos.activo else "no"), request, usuario_id=usuario["id"], sesion_id=await sesion_actual(request))
+    return {"ok": True, "mantener_sesion": datos.activo, "horas_sin_uso": config.MANTENER_DIAS * 24 if datos.activo else config.INACTIVIDAD_HORAS}
+
+
+EVENTOS_SESION = {"entrar_ok": "Inicio de sesión", "entrar_fallo": "Contraseña incorrecta", "entrar_bloqueado": "Bloqueado por intentos fallidos",
+                  "entrar_suspendida": "Intento con la cuenta suspendida", "renovar": "Sesión renovada", "salir": "Cierre de sesión",
+                  "revocar": "Sesiones cerradas", "reuso_renovacion": "Uso de una sesión copiada (se cerró)", "mantener_si": "Mantener sesión 7 días: sí",
+                  "mantener_no": "Mantener sesión 7 días: no"}
+
+
+@router.get("/actividad")
+async def actividad(usuario=Depends(usuario_actual)):
+    """Lo último de tus sesiones: inicios, fallos, renovaciones, cierres (fecha, IP y navegador)."""
+    async with db.pool.acquire() as con:
+        filas = await con.fetch("SELECT creado, evento, host(ip) AS ip, user_agent, detalle FROM auditoria WHERE usuario_id = $1 AND tipo = 'sesion' "
+                                "ORDER BY creado DESC LIMIT 50", usuario["id"])
+    return [{"fecha": f["creado"].isoformat(), "evento": f["evento"], "texto": EVENTOS_SESION.get(f["evento"], f["evento"]), "ip": f["ip"],
+             "dispositivo": _dispositivo(f["user_agent"])} for f in filas]
 
 
 @router.delete("")
@@ -378,14 +426,14 @@ async def borrar_cuenta(datos: Borrado, respuesta: Response, request: Request, u
         actual = await con.fetchval("SELECT clave_hash FROM usuarios WHERE id = $1", usuario["id"])
         if not verificar_clave(actual, datos.clave):
             raise HTTPException(400, {"error": "La contraseña no coincide.", "code": "invalid_argument"})
-        if usuario["es_admin"] and await con.fetchval("SELECT count(*) FROM usuarios WHERE es_admin") <= 1 and await con.fetchval("SELECT count(*) FROM usuarios") > 1:
+        if usuario["rol"] == "admin" and await con.fetchval("SELECT count(*) FROM usuarios WHERE rol = 'admin' AND suspendido IS NULL") <= 1 and await con.fetchval("SELECT count(*) FROM usuarios") > 1:
             raise HTTPException(400, {"error": "Eres el único administrador: nombra a otro antes de borrar tu cuenta.", "code": "failed_precondition"})
         pids = [r["id"] for r in await con.fetch("SELECT id FROM proyectos WHERE dueno_id = $1", usuario["id"])]
         await con.execute("DELETE FROM usuarios WHERE id = $1", usuario["id"])
     for pid in pids:
         shutil.rmtree(config.DIR_ARCHIVOS / str(pid), ignore_errors=True)
     _borrar_avatar(usuario["id"])
-    respuesta.delete_cookie(config.COOKIE_SESION, path="/")
+    borrar_cookies(respuesta)
     return {"ok": True, "mapas_borrados": len(pids)}
 
 
@@ -465,6 +513,10 @@ async def ver_avatar(uid: str, _usuario=Depends(usuario_actual)):
 
 
 @publico.get("/config")
-async def config_publica():
-    """Lo que el sitio necesita saber antes de entrar (p. ej. si mostrar «Crear cuenta» o «¿Olvidaste tu contraseña?»)."""
-    return {"registro_abierto": config.REGISTRO_ABIERTO, "correo": config.CORREO_ACTIVO, "asistente": config.ASISTENTE_ACTIVO}
+async def config_publica(request: Request):
+    """Lo que el sitio necesita saber antes de entrar (p. ej. si mostrar «Crear cuenta» o «¿Olvidaste tu contraseña?»). Con sesión, el
+    asistente aparece solo si esta persona tiene acceso a él; exportar, igual."""
+    u = await usuario_opcional(request)
+    return {"registro_abierto": config.REGISTRO_ABIERTO, "correo": config.CORREO_ACTIVO,
+            "asistente": config.ASISTENTE_ACTIVO and (u is None or permisos.puede(u, "asistente", "editar")),
+            "exportar": u is None or permisos.puede(u, "exportar", "editar")}

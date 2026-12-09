@@ -5,7 +5,9 @@
    - Gravedad, suelo y escalones de hasta 50 cm: ojos a 1,65 m del suelo; agacharse con Ctrl o C (ojos a 1,0 m); Espacio salta.
    - Puertas (las del mapa, grupo «puerta:…», y las puestas en el editor): E o clic las abre o las cierra (la hoja gira 90° sobre la
      bisagra, hacia el lado contrario al jugador) y empujarlas un momento las abre solas. Una puerta abierta no choca.
-   - Techos: al entrar bajo un techo o techo falso se corta la vista justo por debajo (T lo apaga); al salir vuelve el corte de antes.
+   - Techos: en primera persona se ven SIEMPRE (techos, techos falsos, cubiertas inclinadas y pisos de arriba): al entrar se quita el
+     corte de la vista de planta (plantas, «paredes a media altura» o a mano) y al salir vuelve. «Ocultar techos» (T) es opcional y se
+     recuerda: corta la vista justo por debajo del techo de encima.
    - Velocidad con la rueda o + / −, correr con Mayús, linterna (F), campo de visión ([ ] o el deslizador).
    - Punto de mira con el nombre de lo que se mira; clic = elegirlo y verlo en el inspector sin salir; Tab o Esc sueltan el ratón.
    - «Teletransportarse aquí» en el menú del clic derecho (3D y planta): entra en primera persona en ese punto mirando hacia donde
@@ -19,8 +21,11 @@
   const A = E.api, T = A.THREE, V3 = T.Vector3, esc = A.esc, tb = A.tipoBase, nv = () => E.nuevos(), DEG = Math.PI / 180;
   const camP = A.camP, andar = A.andar; if (!andar) return;
   const leer = (k?) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
-  const st = Object.assign({ vel: 4, fov: 75, atravesar: false, techos: true, ayuda: false }, leer('oo-caminar') || {});
-  const guardarSt = () => { try { localStorage.setItem('oo-caminar', JSON.stringify({ vel: st.vel, fov: st.fov, atravesar: st.atravesar, techos: st.techos, ayuda: st.ayuda })); } catch (e) { } };
+  /* `techos` = ocultar el techo de encima (apagado por defecto). Se guarda como `cortaTechos`: el `techos: true` que guardaban las
+     versiones anteriores (cuando venía encendido de fábrica) no cuenta. */
+  const guardado = leer('oo-caminar') || {};
+  const st = Object.assign({ vel: 4, fov: 75, atravesar: false, ayuda: false }, guardado, { techos: guardado.cortaTechos === true });
+  const guardarSt = () => { try { localStorage.setItem('oo-caminar', JSON.stringify({ vel: st.vel, fov: st.fov, atravesar: st.atravesar, cortaTechos: st.techos, ayuda: st.ayuda })); } catch (e) { } };
   const OJOS = 1.65, OJOS_AG = 1.0, RADIO = 0.3, PASO = 0.5, GRAV = 20, ALCANCE = 3.5;
   const ABAJO = new V3(0, -1, 0), ARRIBA = new V3(0, 1, 0);
   const j: any = { pies: 0, vy: 0, alto: OJOS, ctrl: false, enSuelo: true, fovAntes: null, corteAntes: null, corte: null, cajaTecho: null, empuje: null, tEmp: 0, mira: null, tMira: 0, tTecho: 0, linterna: false, activo: false };
@@ -108,13 +113,17 @@
 
   /* ---------- movimiento ---------- */
   function choque(d?, L?) {
-    const p = camP.position; let mejor = null;
-    for (const y of [j.pies + PASO - 0.05, j.pies + 1.0, p.y - 0.05]) { if (y > p.y + 0.001) continue; const h = rayo(new V3(p.x, y, p.z), d, L, { todo: true, excluir: excluidos() }); if (h && (!mejor || h.t < mejor.t)) mejor = h; }
+    const p = camP.position; let mejor = null, soloBajo = true;
+    const ys = [j.pies + PASO - 0.05, j.pies + 1.0, p.y - 0.05];
+    for (let i = 0; i < ys.length; i++) { const y = ys[i]; if (y > p.y + 0.001) continue; const h = rayo(new V3(p.x, y, p.z), d, L, { todo: true, excluir: excluidos() }); if (h) { if (i > 0) soloBajo = false; if (!mejor || h.t < mejor.t) mejor = h; } }
+    /* solo choca el rayo bajo: si justo detrás hay suelo a menos de un paso, es un escalón (de 45 a 50 cm) y se sube, no es una pared */
+    if (mejor && soloBajo) { const q = new V3(p.x + d.x * (mejor.t + 0.06), j.pies + 1.0 - 0.06, p.z + d.z * (mejor.t + 0.06)); const h = rayo(q, ABAJO, 1.0, { todo: true, excluir: excluidos() }); if (h && q.y - h.t <= j.pies + PASO + 1e-3) return null; } /* desde la altura del rayo medio (libre): no arranca dentro del escalón */
     return mejor;
   }
   function intentar(dx?, dz?) {
     const L = Math.hypot(dx, dz); if (L < 1e-7) return true;
-    const h = choque(new V3(dx / L, 0, dz / L), L + RADIO); if (!h) { camP.position.x += dx; camP.position.z += dz; return true; }
+    const h = choque(new V3(dx / L, 0, dz / L), L + RADIO);
+    if (!h) { const p = camP.position, k = (L + RADIO) / L; if (ladera(p.x + dx * k, p.z + dz * k)) return { key: null, t: L, ladera: true }; p.x += dx; p.z += dz; return true; }
     return h;
   }
   function empujar(h?, dt?) {
@@ -122,7 +131,17 @@
     if (j.empuje !== p.id) { j.empuje = p.id; j.tEmp = 0; } j.tEmp += dt;
     if (j.tEmp > 0.25) { alternarPuerta(h.key, true); j.empuje = null; j.tEmp = 0; }
   }
-  function suelo() { const p = camP.position, o = new V3(p.x, j.pies + PASO, p.z); const h = rayo(o, ABAJO, 400, { todo: true, excluir: excluidos() }); return h ? o.y - h.t : null; }
+  /* el terreno con relieve (mapa/terreno.ts) no es una pieza: sin esto se caminaba a cota 0 por debajo de él y las escaleras y rampas
+     apoyadas en un terreno alto quedaban fuera de alcance (más de un paso) al subir y al bajar */
+  const terreno = (x?, z?) => (window.OOTerreno && OOTerreno.datos && OOTerreno.datos() ? OOTerreno.alturaEn(x, z) + 0.025 : null);
+  function suelo() {
+    const p = camP.position, o = new V3(p.x, j.pies + PASO, p.z); const h = rayo(o, ABAJO, 400, { todo: true, excluir: excluidos() });
+    let fy = h ? o.y - h.t : null; const yt = terreno(p.x, p.z);
+    if (yt != null && yt <= j.pies + PASO + 1e-3 && (fy == null || yt > fy)) fy = yt; /* se pisa el terreno si se alcanza con un paso */
+    return fy;
+  }
+  /* una ladera más alta que un paso frena como una pared (salvo que pase por encima de la cabeza: un túnel o un sótano) */
+  const ladera = (x?, z?) => { const yt = terreno(x, z); return yt != null && yt > j.pies + PASO + 1e-3 && yt < j.pies + j.alto; };
   function mover(dt?) {
     const K = andar.teclas; dt = Math.min(dt, 0.1);
     const ag = (j.ctrl || K.has('KeyC')) && !st.atravesar, corre = K.has('ShiftLeft') || K.has('ShiftRight');
@@ -154,6 +173,7 @@
     if (j.linterna && luz) { luz.position.copy(p); luz.target.position.copy(p).add(new V3(0, 0, -1).applyQuaternion(camP.quaternion)); }
     if (mov || andar.cambio) { camP.quaternion.setFromEuler(new T.Euler(andar.pitch, andar.yaw, 0, 'YXZ')); andar.cambio = false; if (j.linterna && luz) luz.target.position.copy(p).add(new V3(0, 0, -1).applyQuaternion(camP.quaternion)); j.tMira = 0; mov = true; }
     const t = performance.now(); if (t - j.tMira > 120) { j.tMira = t; actualizarMira(); }
+    if (!st.techos && A.clip.constant < 999) { if (j.corteVista === undefined) j.corteVista = A.corte; A.ponerCorte(null); } /* lo que corte la vista de planta (plantas, media altura) no corta la primera persona */
     if (st.techos && (t - j.tTecho > 150 || !j.pTecho || j.pTecho.distanceToSquared(p) > 0.5)) { j.tTecho = t; j.pTecho = p.clone(); revisarTecho(); } /* cada 150 ms o cada ~70 cm */
     return mov;
   }
@@ -222,15 +242,16 @@
 
   /* ---------- entrar, salir y teletransportarse ---------- */
   function entrar() {
-    j.activo = true; j.vy = 0; j.alto = OJOS; j.corte = null; j.cajaTecho = null; j.corteAntes = null;
+    j.activo = true; j.vy = 0; j.alto = OJOS; j.corte = null; j.cajaTecho = null; j.corteAntes = null; j.corteVista = undefined;
+    if (!st.techos && A.clip.constant < 999) { j.corteVista = A.corte; A.ponerCorte(null); }
     const p = camP.position; const o = new V3(p.x, p.y + 0.3, p.z); const h = rayo(o, ABAJO, 60, { todo: true, excluir: excluidos() });
-    j.pies = h ? o.y - h.t : Math.max(0, p.y - 1.7); p.y = j.pies + OJOS;
+    j.pies = h ? o.y - h.t : Math.max(0, p.y - 1.7); const yt = terreno(p.x, p.z); if (yt != null && (!h || yt > j.pies) && yt < p.y + 0.3) j.pies = yt; p.y = j.pies + OJOS;
     j.fovAntes = camP.fov; camP.fov = st.fov; camP.updateProjectionMatrix();
     if (A.AJ && !A.AJ.minimapa) { j.mmAntes = false; A.AJ.minimapa = true; A.aplicarAjustes(); } else j.mmAntes = null;
     mostrarHud(true); andar.cambio = true; A.marcar();
   }
   function salir() {
-    if (!j.activo) return; j.activo = false; quitarTecho(); if (j.linterna) ponerLinterna(false); j.ctrl = false; for (const x of abiertas.values()) { x.ang = 0; aplicarPuerta(x); } abiertas.clear(); sucioExcl(); /* fuera de la primera persona las puertas vuelven a como están en el mapa */
+    if (!j.activo) return; j.activo = false; quitarTecho(); if (j.corteVista !== undefined) { A.ponerCorte(j.corteVista); j.corteVista = undefined; } if (j.linterna) ponerLinterna(false); j.ctrl = false; for (const x of abiertas.values()) { x.ang = 0; aplicarPuerta(x); } abiertas.clear(); sucioExcl(); /* fuera de la primera persona las puertas vuelven a como están en el mapa */
     if (j.fovAntes) { camP.fov = j.fovAntes; camP.updateProjectionMatrix(); }
     if (j.mmAntes === false) { A.AJ.minimapa = false; A.aplicarAjustes(); } j.mmAntes = null;
     mostrarHud(false); A.marcar();
@@ -295,7 +316,12 @@
   function ponerFov(v?) { st.fov = Math.max(40, Math.min(110, v)); if (A.vista === 'caminar') { camP.fov = st.fov; camP.updateProjectionMatrix(); A.marcar(); } guardarSt(); estadoHud(); }
   function ponerVel(v?) { st.vel = Math.max(0.5, Math.min(40, Math.round(v * 10) / 10)); guardarSt(); estadoHud(); A.pista('Velocidad: ' + A.fmt(st.vel, 1) + ' m/s'); }
   function ponerAtravesar(v?) { st.atravesar = v == null ? !st.atravesar : !!v; j.vy = 0; guardarSt(); estadoHud(); A.pista(st.atravesar ? 'Atravesar paredes: sí (vuelo libre; Espacio sube, C baja).' : 'Atravesar paredes: no (chocas con paredes y objetos).'); return st.atravesar; }
-  function ponerTechos(v?) { st.techos = v == null ? !st.techos : !!v; if (!st.techos) quitarTecho(); else { j.tTecho = 0; revisarTecho(); } guardarSt(); estadoHud(); return st.techos; }
+  function ponerTechos(v?) {
+    st.techos = v == null ? !st.techos : !!v;
+    if (!st.techos) quitarTecho();
+    else { if (j.corteVista !== undefined) { A.ponerCorte(j.corteVista); j.corteVista = undefined; } j.tTecho = 0; revisarTecho(); }
+    guardarSt(); estadoHud(); return st.techos;
+  }
   (function bucle() { requestAnimationFrame(bucle); if (!j.activo || !hud) return; const t = performance.now(); if (t - (hud.tMapa || 0) < 150) return; hud.tMapa = t; const src = A.mmFondo && A.mmFondo.cv; if (!src) return;   /* el fondo sin la marca naranja de la cámara del editor */ const g = hud.mm.getContext('2d');
     /* recorte de hasta ~140 m alrededor del jugador (misma escala que el minimapa del editor: 340 px para el lado mayor del mapa) */
     const L = A.limitesMapa, w = L.max.x - L.min.x, h = L.max.z - L.min.z, e = 340 / Math.max(w, h), ox = (340 - w * e) / 2, oz = (340 - h * e) / 2, p = camP.position;

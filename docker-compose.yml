@@ -46,12 +46,35 @@ services:
       OO_ASISTENTE_MODELO: ${OO_ASISTENTE_MODELO:-claude-opus-5-5}
       OO_ASISTENTE_ESFUERZO: ${OO_ASISTENTE_ESFUERZO:-medium}
       OO_ASISTENTE_LIMITE_HORA: ${OO_ASISTENTE_LIMITE_HORA:-120}
+      OO_ASISTENTE_LIMITE_DIA: ${OO_ASISTENTE_LIMITE_DIA:-0}
+      OO_ASISTENTE_TOPE_MES: ${OO_ASISTENTE_TOPE_MES:-0}
+      OO_ASISTENTE_TOKENS_MES: ${OO_ASISTENTE_TOKENS_MES:-0}
+      OO_ACCESO_HORAS: ${OO_ACCESO_HORAS:-15}
+      OO_INACTIVIDAD_HORAS: ${OO_INACTIVIDAD_HORAS:-2}
+      OO_MANTENER_DIAS: ${OO_MANTENER_DIAS:-7}
       OO_MAX_SUBIDA_MB: ${OO_MAX_SUBIDA_MB:-50}
       OO_MAX_PROYECTOS: ${OO_MAX_PROYECTOS:-50}
     volumes:
       - archivos:/data/archivos
     ports:
       - "${PUERTO_APP:-8000}:8000"
+
+  # Puerta de entrada en Rust (docs/PLAN_RUST.md, fase 0): reenvía a la app lo que Rust todavía no contesta. No arranca si no se
+  # pide el perfil «rust»; para que reciba el tráfico hay que apuntar el túnel a su puerto (ver servidor/README.md).
+  puerta:
+    build:
+      context: servidor
+      dockerfile: Dockerfile
+    profiles: ["rust"]
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      OO_PYTHON_URL: http://app:8000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mapcreator}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mapcreator}
+      OO_RUTAS_RUST: ${OO_RUTAS_RUST:-}
+      OO_SOMBRA: ${OO_SOMBRA:-GET /api/salud}
+    ports:
+      - "${PUERTO_PUERTA:-8080}:8080"
 
   caddy:
     image: caddy:2-alpine

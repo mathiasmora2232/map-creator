@@ -112,6 +112,12 @@ async def main():
         lo = await m.llamar("listar_objetos", proyecto=pid)
         muro = next(o for o in lo["objetos"] if o["tipo"].startswith("muro") and abs(o["z"] + 5) < 0.01)
         comprobar(lo["total"] == 6 and abs(muro["tamano_m"][0] - 10) < 0.01 and abs(muro["giro"]) < 0.01, "MCP: listar_objetos (6, muro de 10 m)")
+        # prevenir: un tabique que empieza a 12 cm de la pared se pega a ella (unión en T) y el recinto se cierra
+        r = await m.llamar("crear_paredes", proyecto=pid, paredes=[{"x1": 0, "z1": -4.88, "x2": 0, "z2": 5}])
+        lo3 = await m.llamar("listar_objetos", proyecto=pid)
+        tab = next(o for o in lo3["objetos"] if o["id"] == r["ids"][0])
+        comprobar(abs(tab["tamano_m"][2] - 10) < 0.02 or abs(tab["tamano_m"][0] - 10) < 0.02, "MCP: el tabique que no llegaba por 12 cm se une a las paredes (%s)" % tab["tamano_m"])
+        await m.llamar("borrar_objetos", proyecto=pid, ids=r["ids"])
         r = await m.llamar("editar_objetos", proyecto=pid, cambios=[{"id": bancas[0], "x": 2, "giro": 90, "nombre": "Banca movida"}])
         lo2 = await m.llamar("listar_objetos", proyecto=pid, tipo="objeto:banca")
         movida = next(o for o in lo2["objetos"] if o["id"] == bancas[0])
@@ -149,6 +155,17 @@ async def main():
         comprobar(sec is not None and abs(sec["x"] + 20.5) < 0.01 and abs(sec["z"] + 10) < 0.01, "MCP: la puerta queda a u metros del centro de su pared (%s)" % str(sec and (sec["x"], sec["z"])))
         mal = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "nnoexiste", "u": 0}])
         comprobar("pared nueva" in mal.get("_error", ""), "MCP: puerta sin pared da un error claro (%s)" % mal.get("_error"))
+        # balcones de verdad: desde una pared (abre la puerta), uno más alto (abre un vano), almenas y pasarela
+        r = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "n" + mw["ids"][0], "u": 0, "lado": "der", "preset": "clasico"},
+                                                               {"tipo": "balcon", "pared": mw["ids"][0], "u": 2, "nivel": 0.9, "ancho": 1.2},
+                                                               {"tipo": "almena", "pared": mw["ids"][0]},
+                                                               {"tipo": "pasarela", "desde": [0, 2.8, 14], "hasta": [6, 2.8, 14], "preset": "industrial"}])
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        tipos = sorted(q["tipo"] for q in o.values())
+        comprobar(r.get("creados") == 6 and tipos.count("balcon") == 4 and "puerta" in tipos and "hueco" in tipos,
+                  "MCP: construir balcones (con puerta y vano de salida), almenas y pasarela (%s)" % (r.get("_error") or tipos))
+        mal = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "nnoexiste"}])
+        comprobar("pared nueva" in mal.get("_error", ""), "MCP: balcón sin pared da un error claro (%s)" % mal.get("_error"))
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")

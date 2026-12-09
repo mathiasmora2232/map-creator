@@ -6,7 +6,9 @@
      Las piezas que solo son colisión llevan el sufijo «-colonly» (Godot las convierte en colisión al importar).
    - Godot 4.4: el .glb y una escena .tscn que lo instancia, con nodos de colisión básicos (StaticBody3D + caja/cilindro) y marcadores
      con los comportamientos en metadatos. Se ponen los dos archivos en la misma carpeta del proyecto y se abre el .tscn.
-   - Unity: el .glb, el JSON de escena y un LEEME con los pasos (glTFast o UnityGLTF).
+   - FBX binario 7.4, OBJ+MTL (.zip) y .unitypackage: el mismo GLB convertido por el motor de Rust (nucleo/, `exportarFormato`).
+     Sin versión en TypeScript: si el motor no carga se avisa y se ofrece el .glb.
+   - Unity con glTFast: el .glb, el JSON de escena y un LEEME con los pasos (glTFast o UnityGLTF).
    - JSON de escena del juego («oo-escena», ver LEEME.md) y JSON «para el juego» («oo-cambios-juego»): los cambios del usuario
      listos para aplicarse a los generadores (scripts/mapa_complejo.gd, mapa_parqueadero.gd) o al constructor de Unity.
    Importar: JSON de escena o zona, GLB/GLTF de una escena (cada nodo pasa a ser un objeto editable) y catálogos de prefabs. */
@@ -157,6 +159,26 @@
     const fn = nombreArchivo(nombre) + '.glb'; descargar(new Blob([r.buf], { type: 'model/gltf-binary' }), fn);
     A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(r.buf.byteLength / 1048576, 1) + ' MB). Unity, Godot y Unreal lo importan.'); return r;
   }
+  /* ---------- FBX, OBJ y .unitypackage: el GLB de siempre convertido por el motor de Rust (nucleo/). No tienen versión en TypeScript:
+     sin el motor se avisa y se ofrece el .glb. ---------- */
+  const FORMATOS = {
+    fbx: { ext: '.fbx', mime: 'application/octet-stream', txt: 'FBX', para: 'Unreal, Blender y Maya lo abren con sus texturas.' },
+    obj: { ext: '_obj.zip', mime: 'application/zip', txt: 'OBJ', para: 'Descomprime el .zip y abre el .obj (las texturas van en «texturas/»).' },
+    unitypackage: { ext: '.unitypackage', mime: 'application/gzip', txt: '.unitypackage', para: 'Ábrelo con doble clic o en Unity: Assets → Import Package → Custom Package.' }
+  } as const;
+  async function exportarFormato(formato: keyof typeof FORMATOS, keys?, nombre?, zona?) {
+    const F = FORMATOS[formato];
+    if (!window.OOMotor || !(await OOMotor.listo) || !OOMotor.activo()) { A.pista('Para exportar en ' + F.txt + ' hace falta el motor (WebAssembly) y no cargó. Recarga la página o usa el .glb, que funciona siempre.'); return null; }
+    const todo = !(keys && keys.length); keys = todo ? todasLasClaves() : keys; const r = await glbDe(keys, { zona, todo }); if (!r) return null;
+    A.pista('Convirtiendo a ' + F.txt + '…'); await new Promise<any>((ok?) => setTimeout(ok, 30));
+    const base = nombreArchivo(nombre), titulo = limpio(nombreMapa() + (nombre ? ' ' + nombre : ''));
+    const out = OOMotor.convertir(formato, new Uint8Array(r.buf), formato === 'obj' ? base : titulo, true);
+    if (!out) { A.pista('No se pudo exportar en ' + F.txt + ': el motor no está disponible. El .glb sí funciona.'); return null; }
+    if ('error' in out) { A.pista('No se pudo exportar en ' + F.txt + ': ' + out.error + '. El .glb sí funciona.'); return null; }
+    const fn = base + F.ext; descargar(new Blob([out.datos as BlobPart], { type: F.mime }), fn);
+    A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(out.datos.byteLength / 1048576, 1) + ' MB). ' + F.para);
+    return { nombre: fn, bytes: out.datos.byteLength, nPiezas: r.nPiezas };
+  }
   /* ---------- JSON de escena («oo-escena», versión 1) ---------- */
   function escenaJSON(keys?, opts?) {
     opts = opts || {}; if (!(keys && keys.length)) { keys = todasLasClaves(); opts.todo = true; }
@@ -230,22 +252,25 @@
   }
   /* ---------- guía «¿Cómo lo abro?» (menú y después de exportar) ---------- */
   const GUIAS = {
-    unity: { n: 'Unity', html: `<ol>
-      <li>Abre tu proyecto en <b>Unity 2022.3 o Unity 6</b> (sirve 3D, URP o HDRP).</li>
-      <li>Instala el importador de glTF una sola vez: <b>Window → Package Manager → + → Add package by name…</b> y escribe <code>com.unity.cloud.gltfast</code>. Pulsa <b>Add</b>.</li>
-      <li>Descomprime el <code>_unity.zip</code> (trae una carpeta con el nombre del proyecto, el día y la hora). Arrastra el <code>.glb</code> de esa carpeta a la ventana <b>Project</b> (por ejemplo a <code>Assets/Mapas/</code>). Unity lo importa como un modelo.</li>
-      <li>Arrastra ese modelo a la <b>Hierarchy</b> y ponle posición 0, 0, 0. Las medidas están en metros, con Y hacia arriba.</li>
-      <li>Para que se pueda caminar encima: selecciona las piezas (o el objeto raíz y sus hijos) y añade <b>Add Component → Mesh Collider</b>. Las piezas que acaban en <code>-colonly</code> son solo colisión: quítales el <i>Mesh Renderer</i>.</li>
-      <li>Luces: <b>Window → Rendering → Lighting → Generate Lighting</b>.</li></ol>
-      <p class="nota-exp">El <code>_escena.json</code> trae cada objeto con sus propiedades y comportamientos (puertas, coches, zonas…), por si quieres un script que los convierta en componentes. Si los materiales salen rosados, revisa que glTFast esté instalado y que importaste el <code>.glb</code> (no otro formato).</p>` },
+    unity: { n: 'Unity', html: `<h4>Con el .unitypackage (lo recomendado)</h4><ol>
+      <li>Abre tu proyecto en <b>Unity 2021 LTS o más nuevo</b> (3D, URP o HDRP).</li>
+      <li>Haz doble clic en el <code>.unitypackage</code> (o en Unity: <b>Assets → Import Package → Custom Package…</b>) y pulsa <b>Import</b>.</li>
+      <li>Al terminar, en <code>Assets/MapCreator/&lt;mapa&gt;/</code> tienes los materiales con el shader de tu proyecto, <code>Prefabs/</code> (el mapa entero y uno por cada objeto nuevo o con comportamientos) y <code>Escenas/</code> con el mapa puesto. Ábrela con doble clic.</li>
+      <li>El prefab del mapa ya trae <b>Mesh Collider</b> para caminar encima. Cada objeto lleva sus propiedades y comportamientos en el componente <b>MapCreatorDatos</b>.</li></ol>
+      <p class="nota-exp">Si tenías una escena sin guardar abierta, la escena del mapa no se crea sola: usa <b>Tools → Map Creator → Crear la escena del mapa</b>. Exportar otra vez el mismo mapa actualiza los mismos archivos (no los duplica).</p>
+      <h4>Con glTFast (la forma anterior)</h4><ol>
+      <li>Instala el importador de glTF una sola vez: <b>Window → Package Manager → + → Add package by name…</b> y escribe <code>com.unity.cloud.gltfast</code>.</li>
+      <li>Descomprime el <code>_unity.zip</code> y arrastra el <code>.glb</code> a la ventana <b>Project</b>; luego el modelo a la <b>Hierarchy</b> en 0, 0, 0 (metros, Y arriba).</li>
+      <li>Para caminar encima añade <b>Mesh Collider</b>; a las piezas <code>-colonly</code> quítales el <i>Mesh Renderer</i>.</li></ol>
+      <p class="nota-exp">El <code>_escena.json</code> trae cada objeto con sus propiedades y comportamientos. Si los materiales salen rosados, revisa que glTFast esté instalado.</p>` },
     godot: { n: 'Godot', html: `<ol>
       <li>Abre tu proyecto en <b>Godot 4.2 o más nuevo</b>.</li>
       <li>Descomprime el <code>_godot.zip</code> y copia su carpeta (el <code>.glb</code> y el <code>.tscn</code> juntos) dentro del proyecto (por ejemplo <code>res://mapas/</code>). Godot importa el <code>.glb</code> solo.</li>
       <li>En el panel <b>Sistema de archivos</b>, haz doble clic en el <code>.tscn</code>: es la escena del mapa, con el modelo y las colisiones (StaticBody3D) ya puestas.</li>
       <li>Para jugarla, instánciala en tu escena principal (arrástrala) o pon una <b>Camera3D</b> y una luz y pulsa <b>F6</b>.</li></ol>
       <p class="nota-exp">Las piezas que acaban en <code>-colonly</code> Godot las convierte en colisión al importar. Los comportamientos van como metadatos en el nodo «Comportamientos».</p>` },
-    blender: { n: 'Blender', html: `<ol>
-      <li>En Blender: <b>Archivo → Importar → glTF 2.0 (.glb/.gltf)</b> y elige el archivo.</li>
+    blender: { n: 'Blender / Unreal', html: `<ol>
+      <li>En Blender: <b>Archivo → Importar → FBX</b> (el <code>.fbx</code>, con las texturas dentro) o <b>glTF 2.0</b> (el <code>.glb</code>). En Unreal: arrastra el <code>.fbx</code> al <b>Content Browser</b>.</li>
       <li>El mapa entra como un objeto raíz con el nombre del mapa y, dentro, sus secciones: <code>Objetos_nuevos</code> (lo que hiciste en el editor, por capas), <code>Suelo</code>, <code>Luces</code>…</li></ol>
       <h4>Lo que puede extrañarte</h4>
       <p class="nota-exp"><b>Las líneas punteadas</b> que salen del centro hacia los objetos son las <i>líneas de relación</i> de Blender: unen cada objeto con su padre (el grupo que lo contiene, que está en el origen). Son normales; se ocultan en <b>Superposiciones → Líneas de relación</b>.<br>
@@ -386,9 +411,14 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
     'exp-json-todo': () => exportarJSON(null, ''), 'exp-json-zona': async () => { const r = await elegirZona('Exportar una zona como escena (.json)'); if (r) exportarJSON(r.keys, r.z.nombre, r.z); },
     'exp-godot-todo': () => exportarGodot(null, ''), 'exp-godot-zona': async () => { const r = await elegirZona('Exportar una zona para Godot'); if (r) exportarGodot(r.keys, r.z.nombre, r.z); },
     'exp-unity-todo': () => exportarUnity(null, ''), 'exp-unity-zona': async () => { const r = await elegirZona('Exportar una zona para Unity'); if (r) exportarUnity(r.keys, r.z.nombre, r.z); }, 'exp-juego': () => exportarJuego(), 'exp-prefabs': () => { if (window.OOPrefabs) OOPrefabs.exportar(); },
+    'exp-up-todo': () => exportarFormato('unitypackage', null, ''), 'exp-up-sel': () => { const k = selOTodo(); if (k) exportarFormato('unitypackage', k, 'seleccion'); },
+    'exp-up-zona': async () => { const r = await elegirZona('Exportar una zona (.unitypackage)'); if (r) exportarFormato('unitypackage', r.keys, r.z.nombre, r.z); },
+    'exp-fbx-todo': () => exportarFormato('fbx', null, ''), 'exp-fbx-sel': () => { const k = selOTodo(); if (k) exportarFormato('fbx', k, 'seleccion'); },
+    'exp-fbx-zona': async () => { const r = await elegirZona('Exportar una zona (.fbx)'); if (r) exportarFormato('fbx', r.keys, r.z.nombre, r.z); },
+    'exp-obj-todo': () => exportarFormato('obj', null, ''), 'exp-obj-sel': () => { const k = selOTodo(); if (k) exportarFormato('obj', k, 'seleccion'); },
     'imp-zona': () => importarArchivo(), 'imp-escena': () => importarArchivo(), 'importar-catalogo': () => importarCatalogo()
   };
   ACC['exp-ayuda'] = (b?) => guia(b && b.dataset.motor);
   document.addEventListener('click', (e?) => { const b = e.target.closest('[data-a]'); if (!b || !ACC[b.dataset.a]) return; e.preventDefault(); ACC[b.dataset.a](b); });
-  window.OOExportar = { guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
+  window.OOExportar = { guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, exportarFormato, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
 })();

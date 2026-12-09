@@ -213,5 +213,73 @@ for malo, que in (({"forma": "extrusion", "perfil": [[0, 0], [1, 1], [1, 0], [0,
     except Exception as e:
         ok(False, "rechaza: " + que, repr(e))
 
+# ── recintos: habitaciones con 0 m² y paredes que casi se tocan (casos malos y buenos) ──
+def pared(x1, z1, x2, z2, **k):
+    return ("muro", dict(P.extremos_y_datos(x1, z1, x2, z2), **k))
+
+
+cuarto = {"n": pared(0, 0, 4, 0), "e": pared(4, 0, 4, 3), "s": pared(4, 3, 0, 3), "o": pared(0, 3, 0, 0)}
+c, _r = clases(mapa(cuarto))
+ok("recinto_abierto" not in c, "cuatro paredes cerradas: no avisa", c)
+c, _r = clases(mapa(dict(cuarto, s=pared(4, 3, 0.1, 3), o=pared(0, 3.08, 0, 0))))
+ok("recinto_abierto" not in c, "huecos de 8–10 cm cuentan como unidos (igual que la detección del editor)", c)
+c, r = clases(mapa(dict(cuarto, s=pared(4, 3, 0.4, 3))))
+ok(c.count("recinto_abierto") >= 1 and any("40 cm" in p["texto"] for p in r["pendiente"]), "pared que no llega por 40 cm: recinto abierto", r["pendiente"])
+c, _r = clases(mapa(dict(cuarto, s=pared(4, 3, 1.5, 3))))
+ok("recinto_abierto" not in c, "un paso de 1,5 m entre paredes es a propósito: no avisa", c)
+c, _r = clases(mapa(dict(cuarto, t=pared(2, 0, 2, 3))))
+ok("recinto_abierto" not in c, "tabique en T que toca las dos paredes: no avisa", c)
+c, _r = clases(mapa(dict(cuarto, t=pared(2, 0.35, 2, 3))))
+ok("recinto_abierto" in c, "tabique en T que no llega por 35 cm: avisa", c)
+hab = lambda pts: ("habitacion", {"x": 0, "z": 0, "puntos": pts, "sy": 0.03, "sx": 4, "sz": 3})
+c, _r = clases(mapa({"h": hab([[0, 0], [4, 0], [4, 3], [0, 3]])}))
+ok("area_cero" not in c, "habitación de 12 m²: no avisa", c)
+c, _r = clases(mapa({"h": hab([[0, 0], [2, 0], [4, 0]])}))
+ok("area_cero" in c, "habitación con los puntos en línea (0 m²): avisa", c)
+c, _r = clases(mapa({"h": hab([[1, 1], [1, 1], [1, 1], [1, 1]])}))
+ok("area_cero" in c, "habitación con los puntos repetidos (0 m²): avisa", c)
+
+# prevenir: las paredes de la IA juntan sus extremos al crearse (gemela de OOUnionParedes.unirExtremos)
+u = P.unir_extremos([[0, 0, 4, 0, 0], [4.12, 0.05, 4, 3, 0], [4, 3, 0, 3.2, 0], [0, 3, 0.03, 0.02, 0]], [])
+ok(u[1][:2] == [4, 0] and u[3][2:4] == [0, 0], "los extremos a menos de 30 cm se juntan", u)
+ok(u[2][2:4] == [0, 3.2] and u[3][:2] == [0, 3.2], "y se encadenan con la pared anterior de la misma llamada", u)
+u = P.unir_extremos([[2, 0.2, 2, 3, 0]], [[0, 0, 4, 0, 0]])
+ok(u[0][:2] == [2, 0], "unión en T con una pared que ya estaba", u)
+u = P.unir_extremos([[0, 0, 4, 0, 0], [0, 1, 4, 1, 3.0]], [])
+ok(u[1] == [0, 1, 4, 1, 3.0], "a otra altura (piso de arriba) no se juntan", u)
+u = P.unir_extremos([[0, 0, 4, 0, 0], [5, 0, 8, 0, 0]], [])
+ok(u[1][:2] == [5, 0], "un paso de 1 m no se cierra", u)
+d = P.datos_losa({"puntos": [[0, 0], [4, 0], [4, 3], [0, 3]]}, False)
+ok(d["area"] == 12 and d["alto"] == 2.6, "el piso que crea la IA lleva su área (no sale 0 m²)", d)
+try:
+    P.datos_losa({"puntos": [[0, 0], [2, 0], [4, 0]]}, False)
+    ok(False, "un piso con los puntos en línea se rechaza")
+except ValueError:
+    ok(True, "un piso con los puntos en línea se rechaza")
+
+# ventanas de la IA: solo en muros exteriores y con la cara de fuera (+Z local) hacia fuera (gemela de ladoExterior en asistente.ts)
+techo = ("techo", {"x": 0, "y": 2.6, "z": 0, "sx": 10, "sz": 8})
+piso = ("habitacion", {"x": 0, "y": 0, "z": 0, "puntos": [[-5, -4], [5, -4], [5, 4], [-5, 4]]})
+sur = {"x": 0, "y": 0, "z": -4, "sx": 10, "sy": 2.6, "sz": 0.2, "giroY": 0, "color": "#c8b89a"}   # su +Z local mira hacia dentro
+este = {"x": 5, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.2, "giroY": 90}                        # su +Z local mira hacia fuera (+x)
+ok(P.lado_exterior(sur, 0, [techo, piso]) == -1 and P.lado_exterior(este, 1, [techo, piso]) == 1, "sabe qué cara de la pared da afuera")
+v = P.datos_ventana({"u": 1, "ancho": 1.2, "modelo": "arco"}, sur, "n1", [techo, piso])
+ok(v["giroY"] == 180 and abs(v["x"] - 1) < 1e-9 and v["colorMuro"] == "#c8b89a" and v["color"] == "#4a3220", "la ventana se gira para mirar afuera", v)
+v = P.datos_ventana({"ancho": 1}, este, "n2", [techo, piso])
+ok(v["giroY"] == 90 and v["modeloVentana"] == "", "si ya mira afuera no se gira; modelo desconocido = el de siempre", v)
+medio = {"x": 0, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.12, "giroY": 90}
+try:
+    P.datos_ventana({}, medio, "n3", [techo, piso])
+    ok(False, "una ventana en un muro interior se rechaza")
+except P._Interior:
+    ok(True, "una ventana en un muro interior se rechaza")
+patio = ("habitacion", {"x": 0, "y": 0, "z": 0, "sx": 40, "sz": 30})
+muralla = {"x": 0, "y": 0, "z": 15, "sx": 40, "sy": 6, "sz": 1, "giroY": 0}
+ok(P.lado_exterior(muralla, 3, [patio]) == 1, "patio sin techo: decide el piso, y la muralla da afuera hacia donde no hay piso")
+ok(P.lado_exterior(muralla, 3, []) is None and P.datos_ventana({}, muralla, "n4", [])["giroY"] == 0, "sin pisos ni techos no se sabe y no se gira")
+alto = ("techo", {"x": 0, "y": 2.6, "z": 0, "sx": 10, "sz": 8})
+sur_arriba = dict(sur, y=2.6)
+ok(P.lado_exterior(sur_arriba, 0, [alto]) is None, "el techo de abajo no cuenta para la pared del piso de arriba")
+
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)

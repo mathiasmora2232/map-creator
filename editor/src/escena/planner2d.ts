@@ -177,7 +177,7 @@
         meter(it);
       }
       if (b === 'muro') { const gy = (+d.giroY || 0) * Math.PI / 180, L = +d.sx || 0, ux = Math.cos(gy), uz = -Math.sin(gy), nx = -uz, nz = ux, off = (+d.sz || 0.2) / 2 + 0.55; o.__cota = { a: [d.x - ux * L / 2 + nx * off, d.z - uz * L / 2 + nz * off], b: [d.x + ux * L / 2 + nx * off, d.z + uz * L / 2 + nz * off], t: A.fmt(L, 2) + ' m', L }; }
-      if (b === 'habitacion' && (!d.suelo || (d.nombre && !/^Piso \d+$/.test(d.nombre)))) { const pts = A.puntosMundoHab(o); const bb = cajaPts(pts.flat()); habs.push({ k, t: d.nombre || 'Habitación', area: +d.area || A.areaPol(pts), x: d.x, z: d.z, bb, pts }); }
+      if (b === 'habitacion' && (!d.suelo || (d.nombre && !/^Piso \d+$/.test(d.nombre)))) { const pts = A.puntosMundoHab(o); const bb = cajaPts(pts.flat()); habs.push({ k, t: d.nombre || 'Habitación', area: A.areaHab(d) || A.areaPol(pts), x: d.x, z: d.z, bb, pts }); }
     }
     /* un objeto nuevo de varias piezas (copias, prefabs, coches) lleva un solo símbolo: el de su caja */
     const porObj = new Map<any, any>(); for (const it of items) if (it.parte) { let l = porObj.get(it.k); if (!l) porObj.set(it.k, l = []); l.push(it); }
