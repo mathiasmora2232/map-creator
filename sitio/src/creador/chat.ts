@@ -3,6 +3,7 @@
    cambiar el modelo, el encargo espera a la página: esta toma esas herramientas (solo una pestaña), las ejecuta y entrega los resultados. */
 import { api, aviso, esc, fechaRel } from '../comun';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, PESTANA, type Encargo, type ErrorEncargo } from '../encargo';
+import { htmlAdjuntosDe, montarAdjuntos, type Adjuntos } from '../adjuntos';
 import { flotante } from '../flotante';
 import type { Pieza, SesionIA } from '../tipos';
 
@@ -19,7 +20,7 @@ const formato = (t: string): string => t.split(/\n{2,}/).map(p => '<p>' + MARCAS
 
 let puente: Puente, sesion: SesionIA | null = null, historial: any[] = [], ocupado = false, cargada = false;
 let encargo: Encargo | null = null, dejarDeMirar: (() => void) | null = null, ejecutando = false, enCurso = '';
-let ventana: HTMLElement, burbuja: HTMLElement, msjs: HTMLElement, ta: HTMLTextAreaElement, btn: HTMLButtonElement;
+let ventana: HTMLElement, burbuja: HTMLElement, msjs: HTMLElement, ta: HTMLTextAreaElement, btn: HTMLButtonElement, adj: Adjuntos | null = null;
 
 function anadir(clase: string, html: string): HTMLElement {
   const d = document.createElement('div'); d.className = clase; d.innerHTML = html; msjs.appendChild(d); msjs.scrollTop = msjs.scrollHeight; return d;
@@ -48,6 +49,7 @@ function pintarMensajes(): void {
   const res = new Map<string, any>();
   for (const m of historial) if (m.role === 'user' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') res.set(b.tool_use_id, b);
   for (const m of historial) {
+    if (m.role === 'user') { const h = htmlAdjuntosDe(m.content); if (h) anadir('m-yo m-adj', h); }
     if (typeof m.content === 'string') { anadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith('<contexto>'))) anadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
@@ -108,18 +110,24 @@ async function ejecutarPendientes(): Promise<void> {
     for (const b of t.herramientas) resultados.push(await ejecutar(b));
     await pedir(ENC + e.id + '/resultados', { pestana: PESTANA, resultados });
   } catch (ex: any) { anadir('m-err', esc(ex.message || String(ex))); }
-  finally { clearInterval(renovar); ejecutando = false; enCurso = ''; pintar(); }
+  finally {
+    clearInterval(renovar); ejecutando = false; enCurso = ''; pintar();
+    /* si mientras tanto llegó «espera al navegador» (la siguiente herramienta), se ignoró porque estaba ocupada: se toma ahora */
+    const n = encargo as Encargo | null; if (n && n.estado === 'esperando' && !n.tomado) setTimeout(() => { void ejecutarPendientes(); }, 0);
+  }
 }
 
 /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
 async function enviar(texto?: string): Promise<void> {
-  const t = String(texto || '').trim();
-  if (ocupado || activo(encargo) || (texto !== undefined && !t)) return;
+  const t = String(texto || '').trim(), ids = adj && texto !== undefined ? adj.ids() : [];
+  if (ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+  if (adj && adj.ocupado()) { anadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
   ocupado = true; btn.disabled = true;
-  if (t) { if (historial.length) pintar(); else msjs.innerHTML = ''; anadir('m-yo', esc(t)); anadir('m-her va', 'Enviando'); }
+  if (t || ids.length) { if (historial.length) pintar(); else msjs.innerHTML = ''; if (ids.length) anadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) anadir('m-yo', esc(t)); anadir('m-her va', 'Enviando'); }
   try {
     if (!sesion) sesion = await api<SesionIA>(RUTA, { method: 'POST', json: { origen: 'creador', asset: puente.asset() } });
-    const r = await pedir<{ encargo: Encargo }>('/api/asistente/creador', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, clave: nuevaClave() });
+    const r = await pedir<{ encargo: Encargo }>('/api/asistente/creador', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: nuevaClave() });
+    if (ids.length && adj) adj.vaciar();
     encargo = masNuevo(encargo, r.encargo);
     if (!dejarDeMirar) seguir();
   } catch (e: any) {
@@ -204,10 +212,11 @@ export function iniciarChat(p: Puente): void {
   const form = ventana.querySelector('form') as HTMLFormElement; btn = form.querySelector('button') as HTMLButtonElement;
   flotante(burbuja, ventana, ventana.querySelector('.vb-cab') as HTMLElement, 'mc-burbuja-creador');
   burbuja.addEventListener('click', () => mostrar(ventana.hidden));
+  adj = montarAdjuntos({ form, ta, zona: ventana });
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (activo(encargo)) { detener(); return; }
-    const t = ta.value; if (ocupado || !t.trim()) return; ta.value = ''; enviar(t);
+    const t = ta.value; if (ocupado || (!t.trim() && !adj?.hay())) return; ta.value = ''; enviar(t);
   });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   ventana.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') mostrar(false); });   // los atajos del creador no saltan mientras escribes

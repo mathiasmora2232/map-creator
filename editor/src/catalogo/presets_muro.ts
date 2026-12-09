@@ -13,9 +13,10 @@
     tabique: { n: 'Tabique de oficina', sy: 2.6, sz: 0.1, material: 'pintura', color: '#e8e6df', nota: 'Tabique liso de 10 cm con zócalo oscuro.' },
     bloque: { n: 'Pared de bloque', sy: 2.8, sz: 0.2, material: 'bloque', color: '#d9d6cf', nota: 'Bloque de 20 cm.' },
     malla: { n: 'Valla de malla', sy: 2.0, sz: 0.06, material: 'metal', color: '#7d848b', nota: 'Postes cada 2,5 m, malla y tubo arriba.' },
+    bajo: { n: 'Muro bajo', sy: 1.0, sz: 0.15, material: 'bloque', color: '#d9d6cf', nota: 'Medio muro de 1 m con albardilla (el alto se cambia en el panel).' },
     reja: { n: 'Reja', sy: 1.8, sz: 0.06, material: 'metal', color: '#202428', nota: 'Barrotes cada 12 cm, pletinas y postes cada 2,5 m.' }
   };
-  const ORDEN = ['', 'exterior', 'tabique', 'bloque', 'malla', 'reja'];
+  const ORDEN = ['', 'exterior', 'tabique', 'bloque', 'bajo', 'malla', 'reja'];
 
   function aplicar(pr?, id?) {
     if (!pr) return;
@@ -66,6 +67,7 @@
     }
     if (id === 'tabique') { for (const s of [-1, 1]) banda(0, 0.1, s * (G / 2 + 0.006), 0.012, '#4a4f55'); return out; }
     if (id === 'bloque') return out;
+    if (id === 'bajo') { banda(alto - 0.002, alto + 0.05, 0, G + 0.06, '#b9b6ae'); return out; } /* albardilla que sobresale 3 cm por cada lado */
     if (id === 'malla' || id === 'reja') {
       const metal = col, posts = [];
       const largo = x1 - x0, n = Math.max(1, Math.round(largo / 2.5));

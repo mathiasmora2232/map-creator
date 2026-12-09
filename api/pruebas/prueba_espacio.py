@@ -162,6 +162,33 @@ ok(len(r["corregido"]) == 1 and not r["pendiente"] and abs(r["piezas"][1]["centr
 r = M.revisar(M.validar([C([0, .5, 0], [1, 1, 1]), C([4, .25, 0], [.5, .5, .5])]), "puesto")
 ok(not r["corregido"] and not r["pendiente"], "bien: dos partes apoyadas en el suelo", r)
 ok("largo" in " ".join(M.revisar(M.validar([C([0, 5, 0], [18, 10, 40])]), "Mustang 1969")["pendiente"]), "un Mustang de 40 m: avisa")
+# interiores (revisión con las mallas): cabina con bastidor, piso, paredes y techo; cada regla con un caso malo y uno bueno
+CAB = [C([0, .15, 0], [1.6, .3, 2], nombre="Bastidor"), C([0, .35, 0], [1.6, .1, 2], nombre="Piso"),
+       C([-.8, .9, 0], [.05, 1, 2], nombre="Pared izquierda"), C([.8, .9, 0], [.05, 1, 2], nombre="Pared derecha"), C([0, 1.425, 0], [1.65, .05, 2], nombre="Techo")]
+asiento = lambda y: C([.35, y, -.3], [.5, .5, .5], nombre="Asiento")
+pend = lambda ps, arr=False: " | ".join(M.revisar(M.validar(ps), "cabina", arr)["pendiente"])
+t = pend(CAB + [asiento(.9)])
+ok("Asiento" in t and "flota" in t and "Piso" in t, "interior: asiento en el aire dentro de la cabina → avisa que flota sobre el piso", t)
+r = M.revisar(M.validar(CAB + [asiento(.9)]), "cabina", True)
+ok(any("Asiento" in x and "se apoyó" in x for x in r["corregido"]) and abs(r["piezas"][-1]["centro"][1] - .65) < .03 and not r["pendiente"],
+   "interior: con arreglar, el asiento baja hasta el piso", r["corregido"])
+ok(pend(CAB + [asiento(.65)]) == "", "bien: asiento apoyado en el piso de la cabina", pend(CAB + [asiento(.65)]))
+t = pend(CAB + [asiento(.45)])
+ok("Asiento" in t and "se mete" in t and "Piso" in t, "interior: asiento hundido 20 cm en el piso → avisa", t)
+r = M.revisar(M.validar(CAB + [asiento(.45)]), "cabina", True)
+ok(any("se subió" in x for x in r["corregido"]) and abs(r["piezas"][-1]["centro"][1] - .65) < .03, "interior: con arreglar, el asiento hundido sube", r["corregido"])
+ok(pend(CAB + [asiento(.64)]) == "", "bien: asiento que entra 1 cm en el piso no avisa", pend(CAB + [asiento(.64)]))
+vidrio = C([0, 1.05, .9], [1.55, .6, .02], nombre="Parabrisas", opacidad=.3)
+volante = lambda z: {"forma": "cilindro", "nombre": "Volante", "centro": [.35, 1.0, z], "tamano": [.38, .04, .38], "giro": [70, 0, 0], "color": "#222222"}
+columna = lambda z: C([.35, .7, z], [.05, .6, .05], nombre="Columna")
+t = pend(CAB + [vidrio, volante(.9), columna(.9)])
+ok("Volante" in t and "atraviesa el vidrio" in t and "Parabrisas" in t, "interior: el volante atraviesa el parabrisas → avisa", t)
+t = pend(CAB + [vidrio, volante(.6), columna(.6)])
+ok("atraviesa" not in t, "bien: volante detrás del parabrisas", t)
+espejo = C([.875, 1.0, .5], [.06, .1, .15], nombre="Espejo")
+r = M.revisar(M.validar(CAB + [espejo]), "cabina", True)
+ok(any("Espejo" in x and "se unió" in x for x in r["corregido"]) and r["piezas"][-1]["centro"][0] < .86, "suelta al lado: el espejo se arrima a la pared (no baja al suelo)", r["corregido"])
+
 import muestras_modelos as MU   # noqa: E402
 for nom, ps in MU.DESPUES.items():
     v = M.validar(M.aplicar_estilo(ps))

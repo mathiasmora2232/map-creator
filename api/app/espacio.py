@@ -65,7 +65,7 @@ def objeto(id_: str, doc: dict) -> dict | None:
     """Documento del mapa → objeto medido, o None si no ocupa sitio (notas, huecos, vegetación pintada…)."""
     tipo, d = str(doc.get("tipo") or ""), doc.get("datos") or {}
     b = base_tipo(tipo)
-    if b in ("nota", "hueco", "puerta", "ventana", "vegetacion", "cota") or isinstance(d.get("plantas"), list):
+    if b in ("nota", "hueco", "puerta", "ventana", "trampilla", "vegetacion", "cota") or isinstance(d.get("plantas"), list):
         return None
     x, y, z = _n(d.get("x")), _n(d.get("y")), _n(d.get("z"))
     sx, sy, sz = medidas(tipo, d)
@@ -427,7 +427,7 @@ _ENTERRABLE = re.compile(r"\b(?:roca|piedra|arbol|palmera|arbusto|pino|tronco|pl
 _DELGADO = re.compile(r"\b(?:arbol|palmera|pino|farola|poste|luminaria|semaforo|senal|reflector|sombrilla)\b")
 _NATURAL = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|roca|piedra|tronco|follaje|flor|flores|hierba|cesped)\b")
 _ENCIMA_OK = re.compile(r"\b(?:silla|taburete|banca|banco|sillon|tacho|cajonera|computador|monitor)\b")
-NO_CHOCA = {"luz", "cartel", "calle", "suelo", "techo", "habitacion", "fundacion", "hueco", "puerta", "ventana", "edificio", "kit", "escalera", "rampa", "tunel"}
+NO_CHOCA = {"luz", "cartel", "calle", "suelo", "techo", "habitacion", "fundacion", "hueco", "puerta", "ventana", "trampilla", "edificio", "kit", "escalera", "rampa", "tunel"}
 NO_APOYA = {"luz", "cartel", "coche", "arbol", "muro", "edificio", "kit", "trailer"}
 
 

@@ -42,6 +42,7 @@ from pydantic import BaseModel
 
 from .. import config, db
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
+from . import adjuntos as RADJ
 from . import asistente as AS
 from . import sesiones_asistente as SES
 
@@ -326,7 +327,7 @@ async def _pasos(eid, sid) -> None:
         sistema = f["sistema"] or AS.sistema_para(origen, f["usuario_nombre"], f["creado"])
         _fase[str(eid)] = "pensando"
         try:
-            r = await _llamar(eid, sid, sistema, await AS.herramientas_de(origen), AS.unir_turnos(mensajes), e["modelo"])
+            r = await _llamar(eid, sid, sistema, await AS.herramientas_de(origen), AS.unir_turnos(await RADJ.para_api(mensajes, f["usuario_id"])), e["modelo"])
         finally:
             _fase.pop(str(eid), None)
         guardar = [{"role": "assistant", "content": r["content"]}] if r["content"] else []    # la API no acepta mensajes vacíos
@@ -413,6 +414,8 @@ async def _crear(request: Request, usuario, origen: str, pid=None):
         raise ACTUALIZADO      # una pestaña abierta antes del despliegue
     bloques = AS._mensaje_nuevo(cuerpo.get("mensaje"))
     sid, uid = parsear_uuid(cuerpo["sesion"]), usuario["id"]
+    if cuerpo.get("adjuntos"):      # imágenes, PDF y modelos ya subidos (rutas/adjuntos.py): en la conversación queda su referencia
+        bloques = await RADJ.referencias(cuerpo["adjuntos"], uid) + (bloques or [])
     clave = str(cuerpo.get("clave") or "")[:64]
     topes = {}
     for k, maximo in (("tope_pasos", config.ASISTENTE_TOPE_PASOS), ("tope_gasto", config.ASISTENTE_TOPE_GASTO)):
