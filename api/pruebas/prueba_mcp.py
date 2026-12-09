@@ -134,6 +134,21 @@ async def main():
         comprobar(r["creados"] == 4 and sorted(q["tipo"] for q in o) == ["escalera", "habitacion", "habitacion", "techo"] and not r["revision"].get("pendiente"), "MCP: construir pisos, techo y escalera, cada uno por separado (%s)" % r.get("revision"))
         mal = await m.llamar("construir", proyecto=p2, pisos=[{"x": 1}])
         comprobar("faltan medidas" in mal.get("_error", ""), "MCP: construir sin medidas da un error claro")
+        # puertas en su pared, trampilla en un piso, muro bajo y sótano
+        mw = await m.llamar("crear_paredes", proyecto=p2, paredes=[{"x1": -25, "z1": -10, "x2": -19, "z2": -10, "alto": 3}, {"x1": -25, "z1": -6, "x2": -21, "z2": -6, "tipo": "bajo"}])
+        bajo = next(q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] == mw["ids"][1])
+        comprobar(abs(bajo["tamano_m"][1] - 1.0) < 0.01, "MCP: crear_paredes tipo bajo hace un muro de 1 m (%s)" % bajo["tamano_m"])
+        r = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "n" + mw["ids"][0], "u": 1.5, "ancho": 2.6, "alto": 2.2, "estilo": "seccional"},
+                                                              {"pared": mw["ids"][0], "u": -2, "estilo": "granero", "auto": "si"}],
+                           trampillas=[{"x": 20, "z": 11, "y": 2.8, "ancho": 0.8, "largo": 0.8}],
+                           pisos=[{"x": -15, "z": 12, "ancho": 4, "fondo": 4, "y": -2.8}], escaleras=[{"x": -16, "z": 12, "alto": 2.8, "y": -2.8}])
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        pu = [q for q in o.values() if q["tipo"] == "puerta"]
+        comprobar(r.get("creados") == 5 and len(pu) == 2 and any(q["tipo"] == "trampilla" for q in o.values()), "MCP: construir puertas, trampilla y sótano (%s)" % (r.get("_error") or r.get("revision")))
+        sec = next((q for q in pu if abs(q["tamano_m"][0] - 2.6) < 0.01), None)
+        comprobar(sec is not None and abs(sec["x"] + 20.5) < 0.01 and abs(sec["z"] + 10) < 0.01, "MCP: la puerta queda a u metros del centro de su pared (%s)" % str(sec and (sec["x"], sec["z"])))
+        mal = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "nnoexiste", "u": 0}])
+        comprobar("pared nueva" in mal.get("_error", ""), "MCP: puerta sin pared da un error claro (%s)" % mal.get("_error"))
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")
@@ -211,7 +226,8 @@ async def main():
                   {"forma": "cupula", "centro": [0, 2, 0], "tamano": [0.4, 0.2, 0.4]}, {"forma": "cono", "centro": [0.8, 0.3, 0], "tamano": [0.2, 0.6, 0.2]}]
         cm = await m.llamar("crear_modelo", nombre="Banca IA", piezas=piezas, proyecto=pid, categoria="pruebas")
         comprobar(cm.get("tipo_para_colocar", "").startswith("modelo:as-") and cm["asset"]["visibilidad"] == "privada"
-                  and abs(cm["resumen"]["tamano_m"][1] - 2.1) < 0.01, "MCP: crear_modelo (piezas → GLB en la biblioteca y en el proyecto)")
+                  and any("cupula" in x and "se apoyó" in x for x in cm["resumen"]["revision"]["corregido"]) and cm["resumen"]["tamano_m"][1] < 2.1,
+                  "MCP: crear_modelo (piezas → GLB en la biblioteca y en el proyecto; la cúpula que flotaba baja al tejado) %s" % cm["resumen"]["revision"])
         comprobar(cm["asset"]["ver"].endswith("/app#assets?a=" + cm["asset"]["id"]) and "/creador?id=" + cm["asset"]["id"] in cm["asset"]["editar"]
                   and "volver=" in cm["asset"]["editar"], "crear_modelo: enlaces a Mis assets y al creador (no a la biblioteca)")
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % cm["asset"]["id"], cab={"Authorization": "Bearer " + ta["token"]})
@@ -254,6 +270,36 @@ async def main():
         comprobar(st == 200 and d[:4] == b"glTF", "creador: descargar el .glb sin guardar")
         st, _ = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % a["id"], cab=A)
         comprobar(st == 409, "creador: un .glb subido no se abre en el creador (409)")
+
+        # versiones en vez de duplicados: «mejora la banca» cambia el mismo asset y queda historial para volver atrás
+        aid = cm["asset"]["id"]
+        lm = await m.llamar("leer_modelo", asset=aid)
+        comprobar(lm.get("mio") and lm["version"] == 2 and len(lm["piezas"]) == 3, "versiones: leer_modelo da las piezas y la versión de ahora (%s)" % lm.get("version"))
+        n_antes = len((await m.llamar("buscar_biblioteca", solo_mios=True, limite=100))["assets"])
+        cv = await m.llamar("cambiar_modelo", asset=aid, piezas=lm["piezas"] + [{"forma": "esfera", "centro": [0, 3.2, 0], "tamano": 0.4, "nombre": "Bola"}],
+                            nota="Bola arriba")
+        comprobar(cv["asset"]["id"] == aid and cv["asset"]["version"] == 3 and cv["asset"]["ver"].endswith("?a=" + aid),
+                  "versiones: cambiar_modelo guarda la versión 3 del mismo asset (%s)" % cv.get("asset", cv))
+        n_despues = len((await m.llamar("buscar_biblioteca", solo_mios=True, limite=100))["assets"])
+        comprobar(n_despues == n_antes, "versiones: cambiar no crea un asset nuevo (%d → %d)" % (n_antes, n_despues))
+        hm = (await m.llamar("historial_modelo", asset=aid))["versiones"]
+        comprobar([v["version"] for v in hm] == [3, 2, 1] and hm[0]["actual"] and hm[0]["origen"] == "asistente" and hm[0]["nota"] == "Bola arriba"
+                  and hm[1]["origen"] == "creador" and hm[2]["piezas"] == 6, "versiones: historial con origen y nota (%s)" % [(v["version"], v["origen"]) for v in hm])
+        vv = await m.llamar("volver_a_version", asset=aid, version=1)
+        st, pz3 = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % aid, cab=A)
+        comprobar(vv["asset"]["version"] == 4 and len(pz3["piezas"]) == 6, "versiones: volver a la 1 deja sus 6 piezas como versión 4 (no borra nada)")
+        st, g = Cliente().j("GET", "/api/biblioteca/assets/%s/guardados" % aid, cab=A)
+        comprobar(st == 200 and len(g) == 4 and g[0]["nota"] == "Vuelta a la versión 1" and g[0]["mini"], "versiones: el panel lee el historial con miniaturas")
+        st, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/2/volver" % aid, cab=A)
+        st2, pz4 = Cliente().j("GET", "/api/biblioteca/assets/%s/piezas" % aid, cab=A)
+        comprobar(st == 200 and len(pz4["piezas"]) == 3, "versiones: «Volver a esta» desde el panel")
+        st, _ = Cliente().j("GET", "/api/biblioteca/assets/%s/guardados" % aid, cab=B)
+        st2, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/1/volver" % aid, cab=B)
+        comprobar(st in (403, 404) and st2 in (403, 404), "versiones: otra cuenta no ve ni toca el historial (%d, %d)" % (st, st2))
+        st, _ = Cliente().j("POST", "/api/biblioteca/assets/%s/guardados/99/volver" % aid, cab=A)
+        comprobar(st == 404, "versiones: una versión que no existe da 404")
+        no = await m.llamar("cambiar_modelo", asset=a["id"], piezas=lm["piezas"], nota="x")
+        comprobar("_error" in no, "versiones: un .glb subido no se cambia con piezas")
 
         mal = await m.llamar("crear_modelo", nombre="Mala", piezas=[{"forma": "toro"}])
         comprobar("_error" in mal and "toro" in mal["_error"], "crear_modelo rechaza formas que no existen")

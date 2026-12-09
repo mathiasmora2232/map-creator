@@ -467,9 +467,47 @@ async def _generar(piezas, nombre: str, estilo: str | None = None, detalle: str 
         raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
 
 
+MAX_HISTORIAL = 50   # entradas por asset; las más viejas se borran
+
+
+async def _apuntar(aid, nombre: str, piezas, mini, tam, origen: str, nota: str = "") -> int:
+    """Añade el estado recién guardado al historial del asset. Devuelve su número."""
+    p = parsear_uuid(aid)
+    async with db.pool.acquire() as con:
+        async with con.transaction():
+            await con.execute("SELECT pg_advisory_xact_lock(hashtext($1::text))", str(p))   # dos guardados a la vez no repiten número
+            n = await con.fetchval("SELECT COALESCE(max(n), 0) + 1 FROM asset_historial WHERE asset_id = $1", p)
+            await con.execute("INSERT INTO asset_historial (asset_id, n, nombre, piezas, mini, tamano_m, origen, nota) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                              p, n, nombre, json.dumps(piezas), mini, json.dumps(tam) if tam else None, origen, (nota or "")[:200])
+            await con.execute("DELETE FROM asset_historial WHERE asset_id = $1 AND n <= $2", p, n - MAX_HISTORIAL)
+    return n
+
+
+async def historial_trabajo(aid, usuario) -> list[dict]:
+    """Los guardados de un asset tuyo, del más nuevo al más viejo. El primero es como está ahora."""
+    a = await obtener(aid, usuario, para_editar=True)
+    async with db.pool.acquire() as con:
+        filas = await con.fetch("SELECT n, nombre, mini, tamano_m, origen, nota, creado, jsonb_array_length(piezas) AS n_piezas FROM asset_historial "
+                                "WHERE asset_id = $1 ORDER BY n DESC", parsear_uuid(a["id"]))
+    return [{"version": f["n"], "nombre": f["nombre"], "mini": f["mini"], "tamano_m": json.loads(f["tamano_m"]) if f["tamano_m"] else None,
+             "origen": f["origen"], "nota": f["nota"], "piezas": f["n_piezas"], "creado": f["creado"].isoformat(), "actual": i == 0}
+            for i, f in enumerate(filas)]
+
+
+async def volver_a(aid, version: int, usuario, origen: str = "volver") -> dict:
+    """Deja el asset como estaba en esa entrada del historial. No borra nada: se apunta como un guardado más."""
+    a = await obtener(aid, usuario, para_editar=True)
+    async with db.pool.acquire() as con:
+        f = await con.fetchrow("SELECT nombre, piezas FROM asset_historial WHERE asset_id = $1 AND n = $2", parsear_uuid(a["id"]), int(version))
+    if not f:
+        raise HTTPException(404, {"error": "Esa versión no está en el historial.", "code": "not_found"})
+    piezas = json.loads(f["piezas"]) if isinstance(f["piezas"], str) else f["piezas"]
+    return await actualizar_modelo(aid, usuario, piezas, f["nombre"], origen=origen, nota="Vuelta a la versión %d" % int(version))
+
+
 async def crear_modelo(usuario, nombre: str, piezas, descripcion: str = "", categoria: str = "general", etiquetas=None,
                        visibilidad: str = "privada", proyecto: str | None = None, estilo: str | None = None, detalle: str | None = None,
-                       ficha: dict | None = None, estado: str = "guardado") -> dict:
+                       ficha: dict | None = None, estado: str = "guardado", origen: str = "creador", nota: str = "") -> dict:
     """Modelo hecho con piezas simples (ver modelos.py) → asset de la biblioteca; con proyecto, además lo añade a ese proyecto."""
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
@@ -477,17 +515,20 @@ async def crear_modelo(usuario, nombre: str, piezas, descripcion: str = "", cate
     etq = _etiquetas(etiquetas) + ["piezas"]
     pj = resumen.pop("piezas_json")
     a = _publico(await crear(usuario, bruto, nombre, descripcion, categoria, etq, "privada", 1, mini, pj, ficha, estado))
-    r = {"asset": a, "resumen": resumen, "piezas": pj}
+    await _apuntar(a["id"], a["nombre"], pj, mini, a.get("tamano_m"), origen, nota or "Creado")
+    r = {"asset": a, "resumen": resumen, "piezas": pj, "version": 1}
     if proyecto:
         r["proyecto"] = await a_proyecto(a["id"], proyecto, usuario)
     return r
 
 
 async def actualizar_modelo(aid, usuario, piezas, nombre: str | None = None, descripcion: str | None = None,
-                            categoria: str | None = None, proyecto: str | None = None) -> dict:
-    """Vuelve a generar un modelo con piezas (solo su autor). Los proyectos que ya lo tenían guardan su copia: con proyecto, se añade
+                            categoria: str | None = None, proyecto: str | None = None, origen: str = "creador", nota: str = "") -> dict:
+    """Vuelve a generar un modelo con piezas (solo su autor) y apunta el guardado en su historial. Los proyectos que ya lo tenían guardan su copia: con proyecto, se añade
     la versión nueva a ese proyecto."""
     a = await obtener(aid, usuario, para_editar=True)
+    if not a.get("con_piezas"):
+        raise HTTPException(409, {"error": "Este modelo se subió como archivo .glb: no se puede cambiar con piezas.", "code": "failed_precondition"})
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
     nombre = (nombre or "").strip()[:80] or a["nombre"]
@@ -506,7 +547,8 @@ async def actualizar_modelo(aid, usuario, piezas, nombre: str | None = None, des
             p, nombre, (a["descripcion"] if descripcion is None else descripcion)[:500],
             ((a["categoria"] if categoria is None else categoria) or "general")[:40], json.dumps(tam) if tam else None, mini, len(bruto),
             json.dumps(pj), rel)
-    r = {"asset": _publico(await obtener(aid, usuario)), "resumen": resumen, "piezas": pj}
+    n = await _apuntar(a["id"], nombre, pj, mini, tam, origen, nota)
+    r = {"asset": _publico(await obtener(aid, usuario)), "resumen": resumen, "piezas": pj, "version": n}
     if proyecto:
         r["proyecto"] = await a_proyecto(a["id"], proyecto, usuario)
     return r
@@ -667,6 +709,12 @@ async def subir_textura(request: Request, usuario=Depends(usuario_actual)):
         datos += trozo
         if len(datos) > texturas.MAX_SUBIDA:
             raise HTTPException(413, {"error": "La imagen pesa más de %d MB." % (texturas.MAX_SUBIDA // 1024 // 1024), "code": "too_large"})
+    from urllib.parse import unquote
+    return await crear_textura(usuario, datos, unquote(request.headers.get("x-nombre") or ""))
+
+
+async def crear_textura(usuario, datos: bytes, nombre: str) -> dict:
+    """Textura propia a partir de una imagen (también la usan los adjuntos del chat: «guardar como textura»)."""
     async with db.pool.acquire() as con:
         n = await con.fetchval("SELECT count(*) FROM texturas WHERE autor_id = $1", usuario["id"])
     if n >= texturas.MAX_POR_PERSONA:
@@ -675,8 +723,7 @@ async def subir_textura(request: Request, usuario=Depends(usuario_actual)):
         color, normal, ancho, alto = await asyncio.to_thread(texturas.procesar, datos)
     except texturas.ErrorTextura as e:
         raise HTTPException(400, {"error": str(e), "code": "invalid_argument"})
-    from urllib.parse import unquote
-    nombre = re.sub(r"\.(jpe?g|png|webp)$", "", unquote(request.headers.get("x-nombre") or ""), flags=re.I).strip()[:80] or "Mi textura"
+    nombre = re.sub(r"\.(jpe?g|png|webp)$", "", nombre or "", flags=re.I).strip()[:80] or "Mi textura"
     tid = uuid.uuid4()
     carpeta = config.DIR_ARCHIVOS / CARPETA / "texturas"
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -843,6 +890,17 @@ async def modelo_glb(datos: VistaModelo, usuario=Depends(usuario_actual)):
 @router.put("/modelos/{aid}")
 async def cambiar_modelo(aid: str, datos: CambioModelo, usuario=Depends(usuario_actual)):
     return await actualizar_modelo(aid, usuario, datos.piezas, datos.nombre, datos.descripcion, datos.categoria, datos.proyecto)
+
+
+@router.get("/assets/{aid}/guardados")
+async def ruta_guardados(aid: str, usuario=Depends(usuario_actual)):
+    """Historial de trabajo (privado del autor): cada guardado del creador o del asistente."""
+    return await historial_trabajo(aid, usuario)
+
+
+@router.post("/assets/{aid}/guardados/{version}/volver")
+async def ruta_volver(aid: str, version: int, usuario=Depends(usuario_actual)):
+    return await volver_a(aid, version, usuario)
 
 
 @router.get("/assets/{aid}/piezas")

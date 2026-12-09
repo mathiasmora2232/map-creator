@@ -82,9 +82,21 @@ HERRAMIENTAS = [
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
-    {"name": "construir", "description": "Crea paredes, pisos, techos y escaleras con el mismo sistema que la construcción a mano: cada pieza se edita por separado y donde una escalera llega a un piso o techo se abre solo el hueco. No los imites con cajas.",
+    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas y trampillas con el mismo sistema que la construcción a mano: cada pieza se "
+                                       "edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta abre el suyo en su pared. "
+                                       "No los imites con cajas. Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
      "input_schema": {"type": "object", "properties": {
-         "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"}}, "required": ["x1", "z1", "x2", "z2"]}},
+         "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"},
+             "tipo": {"type": "string", "enum": list(plataforma.PRESETS_MURO), "description": "bajo = medio muro de 1 m con albardilla (alto lo cambia)"}}, "required": ["x1", "z1", "x2", "z2"]}},
+         "puertas": {"type": "array", "items": {"type": "object", "properties": {
+             "pared": {"description": "id n… de una pared que ya existe, o el número (desde 0) de una de las paredes de esta misma llamada"},
+             "u": {**N, "description": "metros desde el centro de la pared, a lo largo de ella"}, "ancho": N, "alto": N,
+             "estilo": {"type": "string", "enum": list(plataforma.ESTILOS_PUERTA), "description": "garaje: persiana (enrollable), seccional, basculante"},
+             "auto": {"type": "string", "enum": ["si", "no"], "description": "se abre sola al acercarse en Caminar (por defecto sí en garaje y corredizas)"},
+             "abre_al_otro_lado": {"type": "boolean"}, "color": {"type": "string"}, "hoja": {"type": "string"}}, "required": ["pared"]}},
+         "trampillas": {"type": "array", "items": {"type": "object", "properties": {"x": N, "z": N, "y": {**N, "description": "cara de arriba del piso"}, "ancho": N, "largo": N,
+             "giro": N, "tipo": {"type": "string", "enum": list(plataforma.TIPOS_TRAMPILLA), "description": "trampilla (con escalerilla), lisa, sotano (puerta de sótano)"},
+             "fondo": {**N, "description": "largo de la escalerilla"}}, "required": ["x", "z"]}},
          "pisos": {"type": "array", "items": _LOSA},
          "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
          "escaleras": {"type": "array", "items": {"type": "object", "properties": {
@@ -399,7 +411,9 @@ a la papelera algo que el usuario no haya nombrado claramente.
 - El terreno y las exportaciones 3D los calcula el editor del navegador: dilo y da el enlace del editor que devuelven las herramientas.
 - Responde en el idioma del usuario (normalmente español), breve y claro, también en los comentarios entre herramientas. Al terminar, \
 resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la url tal cual la devuelve la herramienta (es una ruta como \
-/editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. No inventes ids: salen de las herramientas."""
+/editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. Si la persona pide \
+cambios sobre un asset que ya existe («mejora el Mustang»), búscalo (buscar_biblioteca con solo_mios), léelo con leer_modelo y guárdalo con \
+cambiar_modelo: es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas."""
 
 # Herramientas del MCP que no tienen sentido en el chat (JSON enormes o archivos en base64)
 FUERA_DEL_PANEL = {"exportar_proyecto", "importar_proyecto", "subir_asset"}

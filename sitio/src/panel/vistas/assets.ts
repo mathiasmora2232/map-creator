@@ -124,16 +124,28 @@ export function abrirPublicar(a: AssetBiblioteca, alPublicar: () => void): void 
   });
 }
 
+interface Guardado { version: number; nombre: string; mini: string | null; origen: string; nota: string; piezas: number; creado: string; actual: boolean }
+const ORIGEN: Record<string, string> = { inicio: 'Como estaba', creador: 'Guardado en el creador', asistente: 'Cambio del asistente', volver: 'Vuelta atrás' };
+
+/* Historial: arriba las versiones de trabajo (cada guardado, se puede volver a cualquiera), abajo las versiones publicadas (fijas). */
 async function historial(a: AssetBiblioteca): Promise<void> {
-  const h = await api<{ version: number; nombre: string; bytes: number; creado: string }[]>('/api/biblioteca/assets/' + a.id + '/historial');
-  dialogo('Historial de «' + a.nombre + '»', h.length ? `<ul class="lista-simple">${h.map(v => `<li><b>Versión ${v.version}</b> · ${esc(v.nombre)} · ${tamano(v.bytes)} · publicada ${fechaRel(v.creado)}</li>`).join('')}</ul>`
-    : '<p>Todavía no lo has publicado. Cada vez que lo publicas se guarda una versión fija.</p>', '<button type="button" class="btn" data-a="cerrar-dlg">Cerrar</button>');
+  const [g, h] = await Promise.all([
+    a.con_piezas ? api<Guardado[]>('/api/biblioteca/assets/' + a.id + '/guardados') : Promise.resolve([] as Guardado[]),
+    api<{ version: number; nombre: string; bytes: number; creado: string }[]>('/api/biblioteca/assets/' + a.id + '/historial')]);
+  const trabajo = g.length ? `<h3 class="sub">Versiones</h3><ul class="lista-versiones">${g.map(v => `<li${v.actual ? ' class="actual"' : ''}>
+      ${v.mini ? `<img src="${esc(v.mini)}" alt="">` : '<span class="asset-ic">▣</span>'}
+      <div><b>Versión ${v.version}</b>${v.actual ? ' <span class="insignia ok">Ahora</span>' : ''}<small>${esc(ORIGEN[v.origen] || v.origen)}${v.nota ? ' · ' + esc(v.nota) : ''} · ${v.piezas} piezas · ${fechaRel(v.creado)}</small></div>
+      ${v.actual ? '' : `<button type="button" class="btn fantasma peq" data-a="ma-volver" data-id="${esc(a.id)}" data-v="${v.version}">Volver a esta</button>`}</li>`).join('')}</ul>`
+    : (a.con_piezas ? '' : '<p>Este modelo se subió como archivo: no tiene versiones de trabajo.</p>');
+  const publicadas = `<h3 class="sub">Publicadas</h3>` + (h.length ? `<ul class="lista-simple">${h.map(v => `<li><b>Versión publicada ${v.version}</b> · ${esc(v.nombre)} · ${tamano(v.bytes)} · ${fechaRel(v.creado)}</li>`).join('')}</ul>`
+    : '<p>Todavía no lo has publicado. Cada vez que lo publicas se guarda una versión fija, que no cambia aunque sigas editando.</p>');
+  dialogo('Historial de «' + a.nombre + '»', trabajo + publicadas, '<button type="button" class="btn" data-a="cerrar-dlg">Cerrar</button>');
 }
 
 const cambiarEstado = (id: string, estado: string, msg: string) => api('/api/biblioteca/assets/' + id, { method: 'PATCH', json: { estado } }).then(() => { aviso(msg); return cargar(); });
 
 /** Clics de «Mis assets» (los reparte index.ts). */
-export function clicAssets(acc: string, id: string): boolean {
+export function clicAssets(acc: string, id: string, b?: HTMLElement): boolean {
   if (!acc.startsWith('ma-')) return false;
   const a = lista.find(x => x.id === id), fallo = (ex: any) => aviso(ex.message, 'err');
   if (acc === 'ma-pestana') { pestana = id as Pestana; vistaAssets().catch(fallo); return true; }
@@ -143,6 +155,12 @@ export function clicAssets(acc: string, id: string): boolean {
   else if (acc === 'ma-despublicar') { if (confirm('¿Despublicar? Dejará de verse en la Comunidad. Quien ya lo añadió conserva su versión.')) api('/api/biblioteca/assets/' + id + '/despublicar', { method: 'POST' }).then(() => { aviso('Despublicado.'); return cargar(); }).catch(fallo); }
   else if (acc === 'ma-duplicar') api('/api/biblioteca/assets/' + id + '/duplicar', { method: 'POST', json: {} }).then(() => { aviso('Copia creada en Guardados.'); return cargar(); }).catch(fallo);
   else if (acc === 'ma-historial') historial(a).catch(fallo);
+  else if (acc === 'ma-volver') {
+    const v = Number(b?.dataset.v);
+    if (confirm('¿Dejarlo como en la versión ' + v + '? No se pierde nada: lo de ahora sigue en el historial. Los mapas que ya lo usan no cambian.'))
+      api('/api/biblioteca/assets/' + id + '/guardados/' + v + '/volver', { method: 'POST' })
+        .then(() => { aviso('Listo: está como en la versión ' + v + '.'); (document.getElementById('dlgAsset') as HTMLDialogElement | null)?.close(); return cargar(); }).catch(fallo);
+  }
   else if (acc === 'ma-archivar') cambiarEstado(id, 'archivado', 'Archivado: no sale al construir hasta que lo saques del archivo.').catch(fallo);
   else if (acc === 'ma-guardar' || acc === 'ma-restaurar') cambiarEstado(id, 'guardado', acc === 'ma-restaurar' ? 'Restaurado.' : 'Listo: ya sale al construir.').catch(fallo);
   else if (acc === 'ma-papelera') api('/api/biblioteca/assets/' + id, { method: 'DELETE' }).then(() => { aviso('Movido a la papelera. Los mapas que ya lo usan no cambian.'); return cargar(); }).catch(fallo);

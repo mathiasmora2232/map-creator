@@ -59,7 +59,7 @@ const NOMBRE_HERR = {}; HERR.forEach((h?) => { if (Array.isArray(h)) NOMBRE_HERR
    elementos con OOEditor.agregarMenu(menu) y OOEditor.agregarHerramienta(idMenu, elemento). */
 const MENUS = [
   { id: 'seleccionar', n: 'Seleccionar', ic: 'sel', items: [['sel', 'Seleccionar', 'Espacio'], { a: 'gz', v: 'translate', n: 'Mover con el gizmo', k: 'M' }, { a: 'gz', v: 'rotate', n: 'Girar con el gizmo', k: 'G' }, { a: 'gz', v: 'scale', n: 'Escalar con el gizmo', k: 'K' }, { a: 'mostrar-ocultos', n: 'Mostrar lo ocultado' }] },
-  { id: 'construir', n: 'Construir', ic: 'construir', items: [{ h: 'pared', preset: 'exterior', n: 'Muro exterior (como el del juego)' }, ['pared', 'Pared', 'L'], { h: 'pared', preset: 'tabique', n: 'Tabique de oficina' }, { h: 'pared', preset: 'bloque', n: 'Pared de bloque' }, { h: 'pared', preset: 'malla', n: 'Valla de malla' }, { h: 'pared', preset: 'reja', n: 'Reja' }, ['habitacion', 'Habitación', 'H'], { h: 'habitacion', modo: 'poligono', n: 'Habitación (polígono)' }, { h: 'habitacion', modo: 'edificio', n: 'Edificio' }, ['puerta', 'Puerta', 'U'], { h: 'puerta', estilo: 'madera', n: 'Puerta de madera' }, { h: 'puerta', estilo: 'paneles', n: 'Puerta con paneles' }, { h: 'puerta', estilo: 'doble', sx: 1.6, n: 'Puerta doble' }, { h: 'puerta', estilo: 'vidrio_aluminio', n: 'Puerta de vidrio' }, { h: 'puerta', estilo: 'corrediza', sx: 1.8, n: 'Puerta corrediza' }, { h: 'puerta', estilo: 'persiana', sx: 3, sy: 3, n: 'Portón enrollable' },
+  { id: 'construir', n: 'Construir', ic: 'construir', items: [{ h: 'pared', preset: 'exterior', n: 'Muro exterior (como el del juego)' }, ['pared', 'Pared', 'L'], { h: 'pared', preset: 'tabique', n: 'Tabique de oficina' }, { h: 'pared', preset: 'bloque', n: 'Pared de bloque' }, { h: 'pared', preset: 'bajo', n: 'Muro bajo', nota: 'Medio muro de 1 m con albardilla; el alto se cambia en el panel.' }, { h: 'pared', preset: 'malla', n: 'Valla de malla' }, { h: 'pared', preset: 'reja', n: 'Reja' }, ['habitacion', 'Habitación', 'H'], { h: 'habitacion', modo: 'poligono', n: 'Habitación (polígono)' }, { h: 'habitacion', modo: 'edificio', n: 'Edificio' }, ['puerta', 'Puerta', 'U'], { h: 'puerta', estilo: 'madera', n: 'Puerta de madera' }, { h: 'puerta', estilo: 'paneles', n: 'Puerta con paneles' }, { h: 'puerta', estilo: 'doble', sx: 1.6, n: 'Puerta doble' }, { h: 'puerta', estilo: 'vidrio_aluminio', n: 'Puerta de vidrio' }, { h: 'puerta', estilo: 'corrediza', sx: 1.8, n: 'Puerta corrediza' }, { h: 'puerta', estilo: 'persiana', sx: 3, sy: 3, n: 'Portón enrollable' }, { h: 'puerta', estilo: 'seccional', sx: 2.6, sy: 2.2, n: 'Puerta de garaje seccional' }, { h: 'puerta', estilo: 'basculante', sx: 2.5, sy: 2.1, n: 'Puerta de garaje basculante' }, { h: 'puerta', estilo: 'granero', sx: 1.1, sy: 2.1, n: 'Puerta de granero' }, { h: 'puerta', estilo: 'bolsillo', sx: 0.8, sy: 2.1, n: 'Puerta de bolsillo' }, { h: 'puerta', estilo: 'vidrio', sx: 0.9, sy: 2.2, n: 'Puerta de vidrio templado' }, { h: 'puerta', estilo: 'madera', sx: 0.65, sy: 1.5, n: 'Puerta pequeña', nota: 'Puerta baja de 0,65 × 1,5 m (trastero, bajo escalera, casita).' },
     ['ventana', 'Ventana', 'I'], { h: 'ventana', modeloVentana: 'fija', sx: 2, sy: 1.4, alfeizar: 0.6, n: 'Ventanal fijo' }, { h: 'ventana', modeloVentana: 'dos_hojas', n: 'Ventana de dos hojas' }, { h: 'ventana', modeloVentana: 'corredera', sx: 1.6, n: 'Ventana corredera' }, { h: 'ventana', modeloVentana: 'guillotina', sx: 0.9, sy: 1.4, alfeizar: 0.8, n: 'Ventana guillotina' }, { h: 'ventana', modeloVentana: 'cuadricula', n: 'Ventana con cuadrícula' }, { h: 'ventana', modeloVentana: 'contraventanas', n: 'Ventana con contraventanas' },
     ['hueco', 'Hueco en pared', 'O'], ['techo', 'Techo', 'X'],
     { fn: () => iniciarColocar('proc_columna_cuadrada'), item: 'proc_columna_cuadrada', grupo: 'exterior', ic: 'construir', n: 'Columna cuadrada' }, { fn: () => iniciarColocar('proc_columna_redonda'), item: 'proc_columna_redonda', grupo: 'exterior', ic: 'construir', n: 'Columna redonda' }, { fn: () => iniciarColocar('proc_viga'), item: 'proc_viga', grupo: 'exterior', ic: 'construir', n: 'Viga' }, { fn: () => iniciarColocar('proc_balcon'), item: 'proc_balcon', grupo: 'exterior', ic: 'construir', n: 'Balcón' }, { fn: () => iniciarColocar('proc_cerca_perimetral'), item: 'proc_cerca_perimetral', grupo: 'exterior', ic: 'construir', n: 'Cerca' }] },
@@ -99,7 +99,8 @@ const PISTAS = {
 };
 const CAMPOS = {
   muro: [['sx', 'Largo (m)'], ['sy', 'Alto (m)'], ['sz', 'Grosor (m)'], ['material', 'Material', 'matmuro'], ['color', 'Color', 'color']],
-  puerta: [['estilo', 'Tipo de puerta', 'opc'], ['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['apertura', 'Apertura (°, 0 = cerrada)'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de la hoja', 'color']],
+  puerta: [['estilo', 'Tipo de puerta', 'opc'], ['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['apertura', 'Apertura (°, 0 = cerrada, 90 = abierta)'], ['auto', 'Se abre sola en Caminar', 'opc'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de la hoja', 'color']],
+  trampilla: [['modeloTrampilla', 'Tipo', 'opc'], ['sx', 'Ancho (m)'], ['sz', 'Largo (m)'], ['apertura', 'Apertura (°, 0 = cerrada)'], ['fondo', 'Profundidad de la escalerilla (m)'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de la hoja', 'color']],
   cartel: (window.OOCartel ? OOCartel.CAMPOS : [['texto', 'Texto', 'text']]),
   ventana: [['modeloVentana', 'Modelo', 'opc'], ['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['alfeizar', 'Alféizar (m)'], ['color', 'Color del marco', 'color'], ['hoja', 'Color de las contraventanas', 'color']],
   hueco: [['sx', 'Ancho (m)'], ['sy', 'Alto (m)'], ['alfeizar', 'Altura desde el suelo (m)']],
@@ -117,7 +118,7 @@ const CAMPOS = {
   modelo: [['sx', 'Largo X (m)'], ['sy', 'Alto (m)'], ['sz', 'Ancho Z (m)'], ['color', 'Tinte', 'color']],
   nota: []
 };
-const NOMBRES_TIPO = { modelo: 'Modelo importado', cartel: 'Cartel', muro: 'Pared', puerta: 'Puerta', ventana: 'Ventana', hueco: 'Hueco', edificio: 'Edificio', calle: 'Suelo / calle', poste: 'Farola', luz: 'Luz', arbol: 'Árbol', coche: 'Coche', contenedor: 'Contenedor', trailer: 'Tráiler', objeto: 'Objeto', nota: 'Nota', copia: 'Copia', pieza: 'Pieza', grupo: 'Grupo', seleccion: 'Selección', habitacion: 'Habitación', techo: 'Techo', pintura: 'Pintura', fundacion: 'Fundación', escalera: 'Escalera', rampa: 'Rampa', baranda: 'Baranda' };
+const NOMBRES_TIPO = { modelo: 'Modelo importado', cartel: 'Cartel', muro: 'Pared', puerta: 'Puerta', trampilla: 'Trampilla', ventana: 'Ventana', hueco: 'Hueco', edificio: 'Edificio', calle: 'Suelo / calle', poste: 'Farola', luz: 'Luz', arbol: 'Árbol', coche: 'Coche', contenedor: 'Contenedor', trailer: 'Tráiler', objeto: 'Objeto', nota: 'Nota', copia: 'Copia', pieza: 'Pieza', grupo: 'Grupo', seleccion: 'Selección', habitacion: 'Habitación', techo: 'Techo', pintura: 'Pintura', fundacion: 'Fundación', escalera: 'Escalera', rampa: 'Rampa', baranda: 'Baranda' };
 const TIPO_N = ['Caja', 'Malla', 'Cilindro', 'Tubo de colisión', 'Bloque de colisión', 'Luz', 'Letrero', 'Puerta del entorno'];
 const ACC = { agregar: 'Agregado', modificar: 'Modificado', borrar: 'Borrado', nota: 'Nota' };
 function tipoBase(t?) { t = String(t || ''); const i = t.indexOf(':'); return i < 0 ? t : t.slice(0, i); }
@@ -261,7 +262,7 @@ const ARRIBA = new V3(0, 1, 0);
 const yawDe = (q?) => _e.setFromQuaternion(q, 'YXZ').y;
 const qY = (g?) => new Q4().setFromAxisAngle(ARRIBA, g);
 /* inclinación (giro sobre X y Z): solo objetos sueltos; muros, recintos, techos de recinto, huecos, luces y notas giran solo en Y */
-const SIN_INCL = ['muro', 'habitacion', 'techo', 'puerta', 'ventana', 'hueco', 'luz', 'nota', 'edificio', 'fundacion', 'escalera', 'rampa', 'baranda'];
+const SIN_INCL = ['muro', 'habitacion', 'techo', 'puerta', 'trampilla', 'ventana', 'hueco', 'luz', 'nota', 'edificio', 'fundacion', 'escalera', 'rampa', 'baranda'];
 const inclinable = (k?) => k[0] === 'p' || (nuevos.get(k.slice(1)) && !SIN_INCL.includes(tipoBase(nuevos.get(k.slice(1)).tipo)));
 const qDatos = (d?) => new Q4().setFromEuler(new THREE.Euler((+d.incX || 0) * DEG, (+d.giroY || 0) * DEG, (+d.incZ || 0) * DEG, 'YXZ'));
 const eulerDe = (q?) => new THREE.Euler().setFromQuaternion(q, 'YXZ');
@@ -569,6 +570,15 @@ function renderTodo() {
   }
   for (const k in M) { const m = M[k]; m.mesh.count = m.used; }
   marcarActualizado(); actualizarContorno(); programarMinimapa(); avisar('render');
+}
+/* vuelve a escribir solo las piezas de un objeto si siguen siendo las mismas mallas (animar puertas de garaje, corredizas y trampillas:
+   puertas_auto.ts). Devuelve false si cambió la forma: entonces no toca nada. */
+function animarNuevo(o?) {
+  const partes = partesMundo(o), inst = partes.filter((p?) => p.f !== 't' && p.f !== 'poly');
+  if (!o.slots || inst.length !== o.slots.length || inst.some((p?, j?) => mallaDe(p) !== o.slots[j][0])) return false;
+  o.partes = partes; let j = 0;
+  for (const pt of inst) { const [k, s] = o.slots[j++]; escribirInst(k, s, pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true); }
+  marcarActualizado(); return true;
 }
 function renderNuevo(o?) {
   const partes = partesMundo(o); const sinT = partes.filter((p?) => p.f !== 't' && p.f !== 'poly');
@@ -2973,6 +2983,7 @@ function aplicarItem(it?) {
   if (it.h === 'habitacion') params.habitacion.modo = it.modo || 'rect';
   if (it.h === 'pared' && window.OOPresetsMuro) { if (paredEst) terminarPared(); OOPresetsMuro.aplicar(params.pared, it.preset || ''); } /* (2.1) presets de muro (presets_muro.js) */
   if ((it.h === 'puerta' || it.h === 'ventana') && !it.fn) { const pp = params[it.h]; for (const k of ['estilo', 'modeloVentana', 'sx', 'sy', 'alfeizar', 'hoja', 'color']) if (it[k] != null) pp[k] = it[k]; pp.modelo = it.modelo || ''; if (it.h === 'ventana' && it.modeloVentana == null && it.n) pp.modeloVentana = ''; }
+  if (it.h === 'trampilla' && (params as any).trampilla) (params as any).trampilla.modeloTrampilla = it.modeloTrampilla || ''; /* «Trampilla» o «Puerta de sótano» (puertas_auto.js) */
   if (it.h === 'suelo' && it.material && MATERIALES[it.material]) { params.suelo.material = it.material; params.suelo.color = MATERIALES[it.material].c; }
   ponerHerramienta(it.h, { forzar: true });
 }
@@ -2981,9 +2992,9 @@ const GRUPOS_MENU = {
   construir: [
     ['Paredes', (it?) => it.h === 'pared' || it.h === 'dividir' || it.h === 'tramo'],
     ['Habitaciones, pisos y plataformas', (it?) => ['habitacion', 'piso', 'fundacion', 'plataforma'].includes(it.h)],
-    ['Puertas, ventanas y huecos', (it?) => ['puerta', 'ventana', 'hueco', 'hueco_libre', 'hueco_losa', 'agujero'].includes(it.h)],
+    ['Puertas, ventanas y huecos', (it?) => ['puerta', 'ventana', 'hueco', 'hueco_libre', 'hueco_losa', 'agujero', 'trampilla'].includes(it.h)],
     ['Techos y cubiertas', (it?) => ['techo', 'cubierta'].includes(it.h)],
-    ['Escaleras, rampas y barandas', (it?) => /^(escalera|rampa|baranda)/.test(it.h || '')],
+    ['Escaleras, rampas y barandas', (it?) => /^(escalera|rampa|baranda|sotano)/.test(it.h || '')],
     ['Agua', (it?) => it.h === 'agua'],
     ['Exterior y estructura', (it?) => it.h === 'camino' || it.grupo === 'exterior'],
     ['Mis assets', (it?) => it.grupo === 'mios']
@@ -3208,7 +3219,7 @@ Object.assign(window.OOEditor, {
     ponerSolDir: (v?) => { solDir.copy(v).normalize(); sucio = true; }, get solDir() { return solDir; }, ponerDistancia: (d?) => { distDibujo = d; aplicarFondo(); }, get distDibujo() { return distDibujo; },
     grupoGuias, grupoCalcos, grupoTextos, grupoFormas, seleccionarCalco: (id?) => { calcoSel = id; renderListaCalcos(); mostrarTab('calcos', true); }, get calcoSel() { return calcoSel; }, notasMarcas: () => notasMarcas,
     /* (2.1 pro) para entidades.js, anclajes.js, fundaciones.js, paredes.js, habitaciones.js e iman.js */
-    hacerDeshacer, hacerRehacer, historial: () => ({ deshacer: deshacer.map((e?) => ({ etiqueta: e.etiqueta || '', t: e.t || 0, docs: e.length })), rehacer: rehacer.length }), colocarPivote, renderNuevo, actualizarContorno, rayDe, pickRayo, metrosPorPixel, vistaEl,
+    hacerDeshacer, hacerRehacer, historial: () => ({ deshacer: deshacer.map((e?) => ({ etiqueta: e.etiqueta || '', t: e.t || 0, docs: e.length })), rehacer: rehacer.length }), colocarPivote, renderNuevo, animarNuevo, actualizarContorno, rayDe, pickRayo, metrosPorPixel, vistaEl,
     poligonosCerrados, detectarHabitaciones, puntosMundoHab, areaPol, centroide, datosHabitacion, dentroPoligono, datosMuro, matPrevia, matPreviaMal, matPreviaAviso, previa, avisar, get etqVivas() { return etqVivas; }, set etqVivas(v) { etqVivas = v; }, punto3D,
     get planoTrabajo() { return planoTrabajo; }, set planoTrabajo(v) { planoTrabajo = +v || 0; }, ponerCorte, get corte() { return clip.constant >= 999 ? null : clip.constant; }, crearCuartoRect, get parcialStats() { return parcialStats; }, huecosInstancias, compactarSiHace, /* (2.1 pro f6) */ /* (2.1 pro f3) */
     /* (2.1 pro f5) transformar.js, geometria.js, jerarquia_pro.js y productividad.js */

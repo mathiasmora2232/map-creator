@@ -96,6 +96,9 @@ declare var OOMotor: { listo: Promise<boolean>; activo(): boolean; crc32(u8: Uin
 declare var OOProcedural: any;
 declare var OOGlbMotor: { exportar(raiz: any): ArrayBuffer | null; motivo(): string } | undefined;
 declare var OOAsistente: any;
+declare var OOAsistenteVivo: any;
+declare var OOPuertasAuto: any;
+declare var OOAdjuntos: any;
 declare var OOColor: { realista: boolean } | undefined;
 declare var OOMini: any;
 declare var OOSinGraficos: any;

@@ -4,6 +4,7 @@
    encargo y se mira su avance; sigue aunque cambies de página o cierres la pestaña, y al volver se retoma.
    Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
    #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
+import { htmlAdjuntosDe, montarAdjuntos, type Adjuntos } from '../../adjuntos';
 import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
 import { $ } from '../../dom';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, type Encargo, type ErrorEncargo } from '../../encargo';
@@ -17,7 +18,7 @@ const RUTA = '/api/asistente/sesiones', CONTEXTO = '<contexto>';
 let historial: any[] = [], sesion: SesionIA | null = null, lista: SesionIA[] = [], hayMas = false;
 let filtro: Filtro = {}, buscar = '', verArchivadas = false, turnoVista = 0, turnoLista = 0;
 let ocupado = false, configurado: boolean | null = null, enlazado = false;
-let encargo: Encargo | null = null, dejarDeMirar: (() => void) | null = null;
+let encargo: Encargo | null = null, dejarDeMirar: (() => void) | null = null, adj: Adjuntos | null = null;
 
 const USOS: [string, string, string[]][] = [
   ['Crear mapas', 'Mapas en blanco con relieve, desde una plantilla o desde la biblioteca, ya amueblados.', [
@@ -43,7 +44,7 @@ const ETIQUETAS: Record<string, string> = {
   renombrar_proyecto: 'Renombrando', duplicar_proyecto: 'Duplicando el proyecto', mover_a_papelera: 'Mandando a la papelera',
   buscar_catalogo: 'Buscando en el catálogo', listar_objetos: 'Mirando los objetos', colocar_objetos: 'Colocando objetos', crear_paredes: 'Levantando paredes',
   editar_objetos: 'Moviendo objetos', borrar_objetos: 'Borrando objetos', generar_terreno: 'Pidiendo el terreno', guardar_version: 'Guardando una versión',
-  listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca',
+  listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca', leer_modelo: 'Leyendo el modelo', cambiar_modelo: 'Guardando una versión nueva del modelo', historial_modelo: 'Mirando las versiones del modelo', volver_a_version: 'Volviendo a una versión del modelo',
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
   publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
   altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa',
@@ -85,7 +86,7 @@ function tarjetaModelo(resultado: string): void {
   const id = j && j.asset && j.asset.id; if (!id) return;
   const d = añadir('m-modelo', '<span class="cargando">…</span>'); if (!d) return;
   api<any>('/api/biblioteca/assets/' + encodeURIComponent(id)).then(a => {
-    d.innerHTML = `${a.mini ? `<img src="${esc(a.mini)}" alt="">` : ''}<div><b>${esc(a.nombre)}</b><small>${(a.tamano_m || []).map((v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ')} m · ${a.visibilidad === 'publica' ? 'público' : 'privado'}</small>
+    d.innerHTML = `${a.mini ? `<img src="${esc(a.mini)}" alt="">` : ''}<div><b>${esc(a.nombre)}</b><small>${(a.tamano_m || []).map((v: number) => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ')} m · ${a.visibilidad === 'publica' ? 'público' : 'privado'}${j.asset.version > 1 ? ' · versión ' + j.asset.version : ''}</small>
       <span class="fila-btn"><a class="btn fantasma peq" href="${esc(a.url)}" download>Descargar .glb</a><a class="btn fantasma peq" href="${esc(urlMisAssets(a.id).slice(4))}">Ver en Mis assets</a></span></div>`;
   }).catch(() => d.remove());
 }
@@ -102,13 +103,14 @@ function pintar(): void {
   const rev = (i: number): void => { const t = sesion?.revisiones?.[String(i)]; if (t) pintarRevision(t); };
   for (const [i, m] of historial.entries()) {
     rev(i);
+    if (m.role === 'user') { const h = htmlAdjuntosDe(m.content); if (h) añadir('m-yo m-adj', h); }
     if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith(CONTEXTO))) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
       else if (b.type === 'tool_use') {
         const r = resultados.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
-        if (b.name === 'crear_modelo' && r && !r.is_error) tarjetaModelo(String(r.content || ''));
+        if ((b.name === 'crear_modelo' || b.name === 'cambiar_modelo' || b.name === 'volver_a_version') && r && !r.is_error) tarjetaModelo(String(r.content || ''));
       }
     }
   }
@@ -163,17 +165,19 @@ function seguir(): void {
 
 /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
 async function enviar(texto?: string): Promise<void> {
-  const t = String(texto || '').trim();
-  if (ocupado || activo(encargo) || (texto !== undefined && !t)) return;
+  const t = String(texto || '').trim(), ids = adj && texto !== undefined ? adj.ids() : [];
+  if (ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+  if (adj && adj.ocupado()) { añadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
   ocupado = true; estadoForm();
-  if (t) { if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; } añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
+  if (t || ids.length) { if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; } if (ids.length) añadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
   try {
     if (!sesion) {
       sesion = await api<SesionIA>(RUTA, { method: 'POST', json: { origen: 'panel', ...filtro } });
       if (caja()) history.replaceState(null, '', '#asistente?s=' + sesion.id);
       pintarCabecera();
     }
-    const r = await pedir<{ encargo: Encargo }>('/api/asistente', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, clave: nuevaClave() });
+    const r = await pedir<{ encargo: Encargo }>('/api/asistente', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: nuevaClave() });
+    if (ids.length && adj) adj.vaciar();
     encargo = masNuevo(encargo, r.encargo);
     if (!dejarDeMirar) seguir();
     refrescarLista();
@@ -344,11 +348,13 @@ export async function vistaAsistente(): Promise<void> {
     : (s ? '<div class="chat-msjs" id="chatMsjs"></div>' : '') + AVISO_APAGADO}</div></div>`;
   pintarCabecera(); refrescarLista(); pintar(); estadoForm(); seguir();
   const f = $('#chatForm') as HTMLFormElement | null, ta = $('#chatTexto') as HTMLTextAreaElement | null;
+  adj = null;
   if (f && ta) {
+    adj = montarAdjuntos({ form: f, ta, zona: f.closest('.chat') as HTMLElement || f });
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (activo(encargo)) { detener(); return; }
-      const v = ta.value; if (ocupado || !v.trim()) return; ta.value = ''; enviar(v);
+      const v = ta.value; if (ocupado || (!v.trim() && !adj?.hay())) return; ta.value = ''; enviar(v);
     });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
     if (!soloLeer()) ta.focus();

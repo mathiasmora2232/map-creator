@@ -36,6 +36,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   (`/api/asistente/sesiones/<id>/vivo`), Detener y topes de pasos y gasto. Las herramientas del editor y del creador las ejecuta una sola
   pestaña (`/tomar` y `/resultados`); sin pestaña abierta, el encargo espera. El navegador no lleva el bucle: no lo vuelvas a poner ahí.
   Panel y creador usan `sitio/src/encargo.ts`; el editor tiene su copia en `asistente.ts`.
+- Adjuntos del chat (imágenes, PDF, modelos): `api/app/adjuntos.py` (tipo por el contenido, nunca por la extensión; motivo claro si no
+  sirve), rutas en `api/app/rutas/adjuntos.py` (tabla `asistente_adjuntos`), UI en `sitio/src/adjuntos.ts` (panel y creador; el editor la
+  recibe empaquetada en `editor/js/lib/adjuntos.js`). En la conversación solo va la referencia `{"type": "adjunto", "id"}`; `para_api` la
+  cambia por la imagen o el documento al llamar a Claude. Los archivos están en `OO_DIR_ARCHIVOS`: todos los procesos tienen que verla.
+  Prueba: `api/pruebas/prueba_adjuntos.py`.
 - Sesiones guardadas en la base: `api/app/rutas/sesiones_asistente.py`. El historial solo crece; no reescribas mensajes ya guardados.
 - Cada bloque `thinking` guardado va firmado y atado a lo que había antes (prompt, herramientas y mensajes). Cambiar herramientas en un
   despliegue invalida los de conversaciones viejas: por eso `_llamar_claude` pide `block_binding.prefix_mismatch_behavior: "drop_block"`
@@ -56,6 +61,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Las coordenadas son gemelas: `uv_textura` (`mallas.py`) y `uvTextura` (`mallas.ts`). Prueba: `api/pruebas/prueba_texturas.py`.
 - Panel: Mis assets (`sitio/src/panel/vistas/assets.ts`) y Biblioteca (`biblioteca.ts`). Editor: Construir → Mis assets
   (`editor/src/construccion/mis_assets.ts`); una puerta o ventana con `modelo` se dibuja con el GLB del asset dentro del hueco.
+- Versiones en vez de duplicados: cada guardado de un asset con piezas (creador, asistente o «volver») queda en `asset_historial`
+  (`_apuntar`, `historial_trabajo`, `volver_a` en `biblioteca.py`). El asistente cambia lo que ya existe con `leer_modelo` + `cambiar_modelo`
+  (no `crear_modelo`). No confundir con `asset_versiones`: esas son las fijas que se publican.
 - Biblioteca de assets: `api/app/rutas/biblioteca.py`; los `.glb` de `api/biblioteca/` se publican al arrancar. Modelos con piezas
   (`crear_modelo`): `api/app/modelos.py` (GLB y miniatura SVG sin dependencias).
 - Creador de assets: página `/creador` (`sitio/src/creador/`, con `three` de npm empaquetado). Sus formas (`mallas.ts`) tienen que coincidir
@@ -63,6 +71,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El chat del panel (`sitio/src/panel/vistas/asistente.ts` → `POST /api/asistente`) usa las herramientas del MCP: una herramienta nueva
   del MCP aparece sola en el chat. Lanza `ToolError` (no `ValueError`) para que el mensaje llegue al cliente.
 
+- Revisor de modelos (`revisar` en `api/app/modelos.py`): mira las mallas de verdad, no solo las cajas (`_revisar_mallas`): piezas
+  flotando aunque estén dentro de una carrocería, hundidas en un piso, vidrios que cortan algo; arregla bajando o arrimando a lo más
+  cercano. Sin numpy: si lo cambias, mide el tiempo (hoy ~0,5 s un coche de 112 piezas). Casos malos y buenos en `prueba_espacio.py`.
 - Medidas y revisor del mapa: `api/app/espacio.py` (sin Claude). Mallas de piezas: `api/app/mallas.py` y su gemela
   `sitio/src/creador/mallas.ts`. Pruebas sin servidor: `prueba_espacio.py` y `prueba_mallas.py`. Cada regla nueva del revisor lleva un caso malo
   y uno bueno (que no avise de más).
@@ -74,6 +85,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
   repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
+- Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
+  No giran como las normales: `catalogo.ts` dibuja cada estado con `o.aperturaViva` y se reescriben solo sus piezas (`A.animarNuevo`); el
+  modo Caminar las abre al acercarse (`datos.auto`). Las trampillas abren hueco en la losa como las escaleras (`abreHueco` en `escaleras.ts`).
+  La IA las pone con `construir` (`puertas`, `trampillas`; `paredes[].tipo`): `datos_puerta` de `plataforma.py` y `asistente.ts` hacen
+  las mismas cuentas; si cambias una, cambia la otra.
+- Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 
 ## Producción
 

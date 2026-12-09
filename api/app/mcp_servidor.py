@@ -52,9 +52,16 @@ Realismo (salvo que pidan caricatura, entonces estilo="caricatura"): medidas y p
 curvas donde el objeto las tiene (loft y torno antes que cajas para coches, muebles torneados o plantas), detalle por capas (volumen
 principal, luego juntas, marcos y molduras, luego tornillos, manijas y rejillas), colores naturales y apagados, vidrio y metal de verdad,
 copias con variacion. Las piezas que se tocan se solapan un poco; nada suelto en el aire.
+Interiores (coches, casas, cabinas): arma primero lo que sostiene y apoya cada pieza en algo de verdad. Un coche: piso de la cabina
+(caja plana a ~0,25 m), asientos encima del piso (base del cojín sobre el piso, cojín a ~0,5 m, respaldo pegado detrás), tablero delante
+justo debajo del parabrisas (de puerta a puerta, a ~0,85-1 m), volante delante del asiento del conductor (centro a ~0,95 m, ~0,4 m por
+delante del respaldo, inclinado ~20 grados hacia la persona) unido al tablero con una columna, palanca entre los asientos, franjas del
+techo apoyadas en el techo (no encima del vidrio). Una casa: piso, paredes sobre el piso, muebles sobre el piso o contra la pared.
+Ventanas y parabrisas: vidrio fino (0,5-1 cm, material vidrio) dentro del hueco de su marco; nada de dentro lo atraviesa.
 detalle: basico (fondo, muchos iguales; hasta 6 000 triángulos), medio (normal, 25 000) o alto (si piden mucho detalle o es el objeto
 principal, 70 000). Si se pasa del tope, el servidor baja el detalle de lo pequeño. Entre 3 y 150 entradas de piezas (400 ya repetidas).
-El resultado trae revision: si hay algo pendiente (piezas sueltas, medidas raras), corrígelo antes de dar el modelo por terminado."""
+El resultado trae revision: si hay algo pendiente (piezas sueltas o flotando, hundidas, un vidrio que corta algo, medidas raras),
+corrígelo antes de dar el modelo por terminado."""
 
 INSTRUCCIONES = """Map Creator es un editor de mapas 3D para juegos (exporta a Unity y Godot) y planos. Un proyecto tiene un mapa
 principal (`mapa_inicial`). Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; el giro es en grados alrededor de Y.
@@ -272,22 +279,30 @@ async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
 
 
 @mcp.tool(description="Crea paredes rectas de (x1, z1) a (x2, z2). Opcional por pared: alto (m, 2.6), grosor (m, 0.15), y (base), color (#rrggbb). "
-                      "Para una habitación cerrada, encadena las esquinas.", annotations=CREAR)
+                      "tipo: bajo (medio muro de 1 m con albardilla; su alto se cambia con alto), tabique, bloque, exterior, malla, reja. "
+                      "Para una habitación cerrada, encadena las esquinas. Las puertas van después con construir (puertas, con el id de la pared).", annotations=CREAR)
 async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     r = await _llamar(plataforma.paredes, pid, p["mapa_inicial"], paredes, u)
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Crea pisos, techos y escaleras de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
+@mcp.tool(description="Crea pisos, techos, escaleras, puertas y trampillas de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
                       "no lo imites con piezas. piso/techo: x, z (centro), ancho, fondo, o puntos [[x, z], …]; y (techo: altura de los aleros), grosor, color, nombre; "
                       "techo.forma: plano, una_pendiente, dos_aguas, cuatro_aguas, galpon, industrial; inclinacion. escalera: x, z (pie), giro (grados, 0 = sube hacia +X, "
-                      "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), ancho, forma (recta, L, U, caracol), lado (izq, der), barandas (ninguna, izq, der, ambas), y.",
+                      "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), ancho, forma (recta, L, U, caracol), lado (izq, der), barandas (ninguna, izq, der, ambas), y. "
+                      "Un sótano: escalera con y = −profundidad y alto = profundidad, y un piso a esa y (el piso de arriba se abre solo). "
+                      "puerta: pared (id n… de una pared nueva, de crear_paredes), u (metros desde el centro de la pared, a lo largo), ancho, alto, estilo ("
+                      + ", ".join(plataforma.ESTILOS_PUERTA) + "; garaje: persiana = enrollable, seccional, basculante), auto (si/no: se abre sola al acercarse en Caminar; "
+                      "por defecto sí en garaje y corredizas), abre_al_otro_lado, color, hoja, nombre: la pared le abre el hueco sola. "
+                      "trampilla: x, z, y (la cara de arriba del piso), ancho, largo, giro, tipo (trampilla con escalerilla, lisa, sotano = puerta de sótano de dos hojas), "
+                      "fondo (largo de la escalerilla): abre su hueco en el piso.",
           annotations=CREAR)
 async def construir(proyecto: str, pisos: list[dict[str, Any]] | None = None, techos: list[dict[str, Any]] | None = None,
-                    escaleras: list[dict[str, Any]] | None = None) -> dict:
+                    escaleras: list[dict[str, Any]] | None = None, puertas: list[dict[str, Any]] | None = None,
+                    trampillas: list[dict[str, Any]] | None = None) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
-    r = await _llamar(plataforma.construir, pid, p["mapa_inicial"], pisos or [], techos or [], escaleras or [], u)
+    r = await _llamar(plataforma.construir, pid, p["mapa_inicial"], pisos or [], techos or [], escaleras or [], u, puertas or [], trampillas or [])
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
@@ -489,17 +504,60 @@ async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: s
     if publicar:
         raise ToolError(NO_PUBLICAR)
     ficha = {"subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo_ficha, "materiales": materiales}
-    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha)
+    r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", proyecto, estilo, detalle, ficha, "guardado", "asistente")
     a = r["asset"]
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), "url": base_enlaces() + a["url"],
-                     # enlaces para la persona: verlo en Mis assets (marcado) y abrirlo en el creador; nunca la Biblioteca
-                     "ver": "%s/app#assets?a=%s" % (base_enlaces(), a["id"]),
-                     "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), a["id"], a["id"]),
+                     **_enlaces_asset(a["id"]),
                      "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")}},
            "resumen": r["resumen"]}
     if r.get("proyecto"):
         out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
     return out
+
+
+def _enlaces_asset(aid: str) -> dict:
+    """Para la persona: verlo en Mis assets (marcado) y abrirlo en el creador; nunca la Biblioteca."""
+    return {"ver": "%s/app#assets?a=%s" % (base_enlaces(), aid),
+            "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), aid, aid)}
+
+
+@mcp.tool(description="Lee las piezas de un modelo tuyo hecho con piezas (crear_modelo o el creador), para cambiarlo con cambiar_modelo. "
+                      "Búscalo antes con buscar_biblioteca(solo_mios=true).", annotations=LEER)
+async def leer_modelo(asset: str) -> dict:
+    u = await _usuario()
+    m = await _llamar(BIB.piezas_de, asset, u)
+    h = await _llamar(BIB.historial_trabajo, asset, u) if m.get("mio") else []
+    return {"id": m["id"], "nombre": m["nombre"], "mio": m["mio"], "version": h[0]["version"] if h else None, "piezas": m["piezas"]}
+
+
+@mcp.tool(description="Cambia un modelo tuyo que ya existe («mejora el Mustang», «ponle ruedas más grandes»): guarda las piezas nuevas como una "
+                      "VERSIÓN NUEVA del mismo asset (con historial, se puede volver atrás) y los mapas que ya lo usan conservan su copia. Usa esto, "
+                      "no crear_modelo, cuando el pedido es sobre algo que ya existe; crea uno nuevo solo si la persona lo pide. Pasa TODAS las "
+                      "piezas (las que no cambian también: lee las de ahora con leer_modelo) y una nota corta de qué cambió. " + INSTRUCCIONES_MODELO,
+          annotations=CAMBIAR)
+async def cambiar_modelo(asset: str, piezas: list[dict[str, Any]], nota: str, nombre: str | None = None, proyecto: str | None = None) -> dict:
+    u = await _usuario()
+    r = await _llamar(BIB.actualizar_modelo, asset, u, piezas, nombre, None, None, proyecto, "asistente", nota)
+    a = r["asset"]
+    out = {"asset": {"id": a["id"], "nombre": a["nombre"], "tamano_m": a.get("tamano_m"), "version": r["version"], **_enlaces_asset(a["id"])},
+           "resumen": r["resumen"]}
+    if r.get("proyecto"):
+        out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
+    return out
+
+
+@mcp.tool(description="Historial de versiones de un modelo tuyo (cada guardado del creador o del asistente), del más nuevo al más viejo.", annotations=LEER)
+async def historial_modelo(asset: str) -> dict:
+    u = await _usuario()
+    h = await _llamar(BIB.historial_trabajo, asset, u)
+    return {"versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h]}
+
+
+@mcp.tool(description="Deja un modelo tuyo como estaba en una versión de su historial. No borra nada: queda como una versión nueva.", annotations=CAMBIAR)
+async def volver_a_version(asset: str, version: int) -> dict:
+    u = await _usuario()
+    r = await _llamar(BIB.volver_a, asset, version, u, "asistente")
+    return {"asset": {"id": r["asset"]["id"], "nombre": r["asset"]["nombre"], "version": r["version"], **_enlaces_asset(r["asset"]["id"])}}
 
 
 @mcp.tool(description="Añade un asset de la biblioteca a un proyecto. Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos.", annotations=CREAR)

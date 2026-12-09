@@ -10,3 +10,5 @@ sitio/js/
 editor/js/
 editor/wasm/
 motor/target/
+# lo que compila Rust en cualquier carpeta (servidor/, motor/...): nunca va a git
+**/target/
