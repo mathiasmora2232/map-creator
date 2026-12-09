@@ -90,6 +90,14 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   modo Caminar las abre al acercarse (`datos.auto`). Las trampillas abren hueco en la losa como las escaleras (`abreHueco` en `escaleras.ts`).
   La IA las pone con `construir` (`puertas`, `trampillas`; `paredes[].tipo`): `datos_puerta` de `plataforma.py` y `asistente.ts` hacen
   las mismas cuentas; si cambias una, cambia la otra.
+- Paredes de la IA: los extremos que casi se tocan (< 30 cm) se juntan al crearlas, con las que ya hay y entre sí, también en T
+  (`unir_extremos` en `plataforma.py` y su gemela `OOUnionParedes.unirExtremos` en `nucleo/menu.ts`: si cambias una, cambia la otra).
+  Al construir paredes en el editor se detectan las habitaciones como a mano. El área de una habitación sale siempre de sus puntos
+  (`areaHab` en `editor.ts`); el revisor avisa `area_cero` y `recinto_abierto` (`espacio.py`). Pruebas: `prueba_espacio.py`,
+  `prueba_construir.mjs` y `node editor/pruebas/prueba_recintos.mjs <url>`.
+- Caminar (primera persona): los techos se ven siempre (se quita el corte de planta y lo que oculta la barra de capas; vuelve al salir).
+  «Ocultar techos» (T) es opcional y se recuerda (`cortaTechos` en `localStorage['oo-caminar']`). Prueba con captura:
+  `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar`/`editar` de `plataforma.py` y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay

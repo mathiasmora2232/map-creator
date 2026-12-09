@@ -112,6 +112,12 @@ async def main():
         lo = await m.llamar("listar_objetos", proyecto=pid)
         muro = next(o for o in lo["objetos"] if o["tipo"].startswith("muro") and abs(o["z"] + 5) < 0.01)
         comprobar(lo["total"] == 6 and abs(muro["tamano_m"][0] - 10) < 0.01 and abs(muro["giro"]) < 0.01, "MCP: listar_objetos (6, muro de 10 m)")
+        # prevenir: un tabique que empieza a 12 cm de la pared se pega a ella (unión en T) y el recinto se cierra
+        r = await m.llamar("crear_paredes", proyecto=pid, paredes=[{"x1": 0, "z1": -4.88, "x2": 0, "z2": 5}])
+        lo3 = await m.llamar("listar_objetos", proyecto=pid)
+        tab = next(o for o in lo3["objetos"] if o["id"] == r["ids"][0])
+        comprobar(abs(tab["tamano_m"][2] - 10) < 0.02 or abs(tab["tamano_m"][0] - 10) < 0.02, "MCP: el tabique que no llegaba por 12 cm se une a las paredes (%s)" % tab["tamano_m"])
+        await m.llamar("borrar_objetos", proyecto=pid, ids=r["ids"])
         r = await m.llamar("editar_objetos", proyecto=pid, cambios=[{"id": bancas[0], "x": 2, "giro": 90, "nombre": "Banca movida"}])
         lo2 = await m.llamar("listar_objetos", proyecto=pid, tipo="objeto:banca")
         movida = next(o for o in lo2["objetos"] if o["id"] == bancas[0])
