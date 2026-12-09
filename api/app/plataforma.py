@@ -416,7 +416,9 @@ def datos_escalera(t: dict) -> dict:
 
 
 ESTILOS_PUERTA = ("metal_oficina", "madera", "paneles", "doble", "simple", "vidrio_aluminio", "vidrio", "bano_gris", "corrediza", "granero", "bolsillo",
-                  "persiana", "seccional", "basculante", "reja")
+                  "persiana", "seccional", "basculante", "reja", "medieval", "porton_castillo", "moderna")
+# modelos de ventana del editor (catalogo.ts y aberturas_pro.ts); "" es la clásica con parteluz. Los mismos en asistente.ts
+MODELOS_VENTANA = ("", "fija", "dos_hojas", "corredera", "guillotina", "cuadricula", "contraventanas", "arco", "medieval", "aspillera")
 class _SinPared(Exception):
     """La puerta apunta a algo que no es una pared nueva del mapa."""
 
@@ -438,8 +440,87 @@ def datos_puerta(t: dict, muro: dict, muro_id: str) -> dict:
          "color": str(t.get("color") or "#5d666b")[:9], "hoja": str(t.get("hoja") or "#4a555a")[:9], "muro": muro_id, "muro_alto": alto_muro, "estilo": estilo}
     if t.get("auto") in ("si", "no"):
         d["auto"] = t["auto"]
+    if t.get("hojas") in (1, 2):
+        d["hojas"] = t["hojas"]
     if d["sy"] < 0.5:
         raise ValueError
+    return d
+
+
+class _Interior(Exception):
+    """La ventana cae en un muro interior (hay techo o piso encima a los dos lados)."""
+
+
+def _poligono(d: dict) -> list:
+    """Contorno en el mundo de un piso o un techo: `puntos` locales girados con giroY, o el rectángulo sx × sz."""
+    g = math.radians(float(d.get("giroY") or 0))
+    c, s_ = math.cos(g), math.sin(g)
+    pts = d.get("puntos")
+    if not pts:
+        w, f = float(d.get("sx") or 0) / 2, float(d.get("sz") or 0) / 2
+        pts = [[-w, -f], [w, -f], [w, f], [-w, f]]
+    x0, z0 = float(d.get("x") or 0), float(d.get("z") or 0)
+    return [(x0 + float(a) * c + float(b) * s_, z0 - float(a) * s_ + float(b) * c) for a, b in pts]
+
+
+def _dentro(x: float, z: float, pts: list) -> bool:
+    d, j = False, len(pts) - 1
+    for i in range(len(pts)):
+        (ax, az), (bx, bz) = pts[i], pts[j]
+        if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+            d = not d
+        j = i
+    return d
+
+
+def lado_exterior(muro: dict, u: float, losas: list) -> int | None:
+    """Qué cara de la pared da afuera en el punto `u` (metros desde su centro, a lo largo): +1 la +Z local (normal (sin g, cos g)),
+    −1 la −Z, 0 si es un muro interior y None si no se sabe. Un lado está «dentro» si tiene un techo o un piso encima (entre 1,2 y 15 m
+    sobre la base de la pared): así un patio abierto cuenta como fuera aunque tenga piso. Sin techos a ningún lado, decide el piso
+    (habitación) a su altura, si solo hay uno. `losas`: [(tipo, datos)] de pisos («habitacion») y techos. Gemela de ladoExterior en
+    editor/src/nucleo/asistente.ts: si cambias una, cambia la otra."""
+    g = math.radians(float(muro.get("giroY") or 0))
+    y = float(muro.get("y") or 0)
+    px, pz = float(muro["x"]) + u * math.cos(g), float(muro["z"]) - u * math.sin(g)
+    nx, nz, dd = math.sin(g), math.cos(g), float(muro.get("sz") or 0.15) / 2 + 0.5
+    polis = [(tipo, d, _poligono(d)) for tipo, d in losas]
+
+    def cubierto(qx, qz):
+        return any(y + 1.2 < float(d.get("y") or 0) <= y + 15 and _dentro(qx, qz, pts) for _, d, pts in polis)
+
+    def en_piso(qx, qz):
+        return any(tipo == "habitacion" and abs(float(d.get("y") or 0) - y) <= 0.6 and _dentro(qx, qz, pts) for tipo, d, pts in polis)
+    for f in (cubierto, en_piso):
+        a, b = f(px + nx * dd, pz + nz * dd), f(px - nx * dd, pz - nz * dd)
+        if a and b:
+            return 0 if f is cubierto else None
+        if a or b:
+            return -1 if a else 1
+    return None
+
+
+def datos_ventana(t: dict, muro: dict, muro_id: str, losas: list) -> dict:
+    """Ventana encajada en una pared que ya existe, con la cara de fuera (+Z local) hacia fuera. Solo en muros exteriores: si los dos
+    lados están bajo techo lanza _Interior. Mismas cuentas en editor/src/nucleo/asistente.ts (construir → ventanas)."""
+    g = float(muro.get("giroY") or 0)
+    largo, alto_muro = float(muro["sx"]), float(muro["sy"])
+    w = min(max(0.2, float(t.get("ancho") or 1.2)), max(0.2, largo - 0.3))
+    u = max(-(largo - w) / 2 + 0.1, min((largo - w) / 2 - 0.1, float(t.get("u") or 0)))
+    modelo = t.get("modelo") if t.get("modelo") in MODELOS_VENTANA else ""
+    al = max(0.0, float(t.get("alfeizar") if t.get("alfeizar") is not None else 0.9))
+    h = min(float(t.get("alto") or 1.2), alto_muro - al - 0.15)
+    if h < 0.2 or w <= 0:
+        raise ValueError
+    lado = lado_exterior(muro, u, losas)
+    if lado == 0:
+        raise _Interior
+    a = math.radians(g)
+    d = {"x": float(muro["x"]) + u * math.cos(a), "y": float(muro.get("y") or 0), "z": float(muro["z"]) - u * math.sin(a),
+         "giroY": g + (180 if lado == -1 else 0), "sx": w, "sy": h, "sz": float(muro.get("sz") or 0.15), "alfeizar": al,
+         "color": str(t.get("color") or ("#4a3220" if modelo in ("arco", "medieval") else "#f2efe8"))[:9],
+         "hoja": str(t.get("hoja") or "#3f6b4a")[:9], "muro": muro_id, "muro_alto": alto_muro, "modeloVentana": modelo}
+    if muro.get("color"):
+        d["colorMuro"] = str(muro["color"])[:9]
     return d
 
 
@@ -530,15 +611,32 @@ def datos_balcon(t: dict, muro: dict | None, muro_id: str | None, piso: dict | N
 
 
 async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario, puertas: list | None = None, trampillas: list | None = None,
-                    balcones: list | None = None) -> dict:
-    """Pisos, techos, escaleras, puertas y trampillas de verdad (los mismos objetos que hace una persona en el editor): cada uno por separado,
-    y el editor abre solo los huecos donde una escalera o una trampilla llega a un piso o techo, y donde una puerta está en su pared."""
-    docs, ids = [], []
-    puertas, trampillas, balcones = puertas or [], trampillas or [], balcones or []
-    if not 1 <= len(pisos) + len(techos) + len(escaleras) + len(puertas) + len(trampillas) + len(balcones) <= 300:
+                    balcones: list | None = None, ventanas: list | None = None) -> dict:
+    """Pisos, techos, escaleras, puertas, trampillas, balcones y ventanas de verdad (los mismos objetos que hace una persona en el editor):
+    cada uno por separado, y el editor abre solo los huecos donde una escalera o una trampilla llega a un piso o techo, y donde una puerta o
+    una ventana está en su pared. Las ventanas solo van en muros exteriores (lado_exterior): las de un muro interior no se ponen y vuelven
+    en `errores`."""
+    docs, ids, errores = [], [], []
+    puertas, trampillas, balcones, ventanas = puertas or [], trampillas or [], balcones or [], ventanas or []
+    if not 1 <= len(pisos) + len(techos) + len(escaleras) + len(puertas) + len(trampillas) + len(balcones) + len(ventanas) <= 300:
         raise error("Entre 1 y 300 piezas por llamada.")
-    muros, losas = {}, {}
-    if puertas or balcones:
+    muros: dict = {}
+    losas: dict = {}         # id → datos (terrazas)
+    losas_v: list = []       # [(tipo, datos)] de pisos y techos (qué cara de cada pared da afuera)
+    if ventanas:   # todas las paredes, pisos y techos del mapa
+        async with db.pool.acquire() as con:
+            todos = await leer_col(con, pid, "cambios")
+        for d in todos.values():
+            if not isinstance(d, dict) or d.get("accion") != "agregar" or d.get("mapa") not in (None, mapa):
+                continue
+            tb_ = (d.get("tipo") or "").split(":")[0]
+            if tb_ == "muro":
+                muros[d.get("id_objeto")] = d.get("datos") or {}
+            elif tb_ in ("habitacion", "techo", "fundacion"):
+                losas[d.get("id_objeto")] = d.get("datos") or {}
+                if tb_ != "fundacion":
+                    losas_v.append((tb_, d.get("datos") or {}))
+    elif puertas or balcones:
         pedidos = [str(t.get(k) or "") for t in puertas + balcones if isinstance(t, dict) for k in ("pared", "piso") if t.get(k)]
         for d in (await _docs_por_ids(pid, pedidos + [x[1:] for x in pedidos if x.startswith("n")])).values():
             tb_ = (d.get("tipo") or "").split(":")[0]
@@ -547,21 +645,37 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             elif tb_ in ("habitacion", "techo", "fundacion"):
                 losas[d.get("id_objeto")] = d.get("datos") or {}
 
-    def puerta(t: dict) -> dict:
+    def pared(t: dict) -> str:
         mid = str(t.get("pared") or "")
         if mid not in muros and mid.startswith("n"):   # el id tal cual o con la «n» del editor delante
             mid = mid[1:]
         if mid not in muros:
             raise _SinPared(mid)
+        return mid
+
+    def puerta(t: dict) -> dict:
+        mid = pared(t)
         return datos_puerta(t, muros[mid], mid)
-    for tipo, lista, nombre, hacer in (("habitacion", pisos, "Piso", lambda t: datos_losa(t, False)), ("techo", techos, "Techo", lambda t: datos_losa(t, True)),
+
+    def ventana(t: dict) -> dict:
+        mid = pared(t)
+        return datos_ventana(t, muros[mid], mid, losas_v)
+
+    def losa(t: dict, techo: bool) -> dict:
+        d = datos_losa(t, techo)
+        losas_v.append(("techo" if techo else "habitacion", d))   # las de esta misma llamada también cuentan para las ventanas
+        return d
+    for tipo, lista, nombre, hacer in (("habitacion", pisos, "Piso", lambda t: losa(t, False)), ("techo", techos, "Techo", lambda t: losa(t, True)),
                                        ("escalera", escaleras, "Escalera", datos_escalera), ("puerta", puertas, "Puerta", puerta),
-                                       ("trampilla", trampillas, "Trampilla", datos_trampilla)):
+                                       ("trampilla", trampillas, "Trampilla", datos_trampilla), ("ventana", ventanas, "Ventana", ventana)):
         for j, t in enumerate(lista):
             try:
                 datos = hacer(t)
                 if any(isinstance(v, float) and not math.isfinite(v) for v in datos.values()):
                     raise ValueError
+            except _Interior:
+                errores.append("Ventana #%d: la pared es interior (hay techo a los dos lados); las ventanas van en muros exteriores." % j)
+                continue
             except _SinPared as e:
                 raise error("%s #%d: «pared» tiene que ser el id de una pared nueva del mapa (n…), no «%s»." % (nombre, j, e.args[0] if e.args else ""))
             except (KeyError, TypeError, ValueError, AttributeError):
@@ -569,6 +683,7 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             id_ = nuevo_id(mapa) + tipo[0] + str(j)
             docs.append((id_, doc_nuevo(mapa, id_, tipo, datos, usuario["nombre"], {"ia": True, "nombre": str(t.get("nombre") or nombre)[:80]})))
             ids.append(id_)
+
     def sin_n(k: str, en: dict) -> str:
         return k[1:] if k not in en and k.startswith("n") else k
     for j, t in enumerate(balcones):
@@ -588,8 +703,9 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             id_s = nuevo_id(mapa) + "s" + str(j) + str(k)
             docs.append((id_s, doc_nuevo(mapa, id_s, tipo_s, ds, usuario["nombre"], {"ia": True, "nombre": "Salida al balcón"})))
             ids.append(id_s)
-    await escribir(pid, {"cambios": docs}, usuario["id"])
-    return {"creados": len(ids), "ids": ids}
+    if docs:
+        await escribir(pid, {"cambios": docs}, usuario["id"])
+    return {"creados": len(ids), "ids": ids, **({"errores": errores} if errores else {})}
 
 
 async def _docs_por_ids(pid, ids: list[str]) -> dict:

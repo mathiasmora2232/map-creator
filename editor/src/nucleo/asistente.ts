@@ -87,7 +87,29 @@
   }
 
   /* los mismos que ESTILOS_PUERTA de api/app/plataforma.py */
-  const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja'];
+  const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja', 'medieval', 'porton_castillo', 'moderna'];
+  /* los mismos que MODELOS_VENTANA de api/app/plataforma.py */
+  const MODELOS_VENTANA = ['', 'fija', 'dos_hojas', 'corredera', 'guillotina', 'cuadricula', 'contraventanas', 'arco', 'medieval', 'aspillera'];
+  /* Qué cara de una pared da afuera en `u` (metros desde su centro): +1 la +Z local, −1 la −Z, 0 muro interior, null no se sabe. Un lado
+     está «dentro» si tiene techo o piso encima (1,2 a 15 m sobre la base de la pared): un patio con piso pero sin techo es fuera. Sin
+     techos, decide el piso a su altura si solo hay uno. Gemela de lado_exterior de api/app/plataforma.py: si cambias una, cambia la otra. */
+  function poligono(d: any): number[][] {
+    const g = (+d.giroY || 0) * A.DEG, c = Math.cos(g), s = Math.sin(g), x0 = +d.x || 0, z0 = +d.z || 0;
+    const pts = Array.isArray(d.puntos) && d.puntos.length >= 3 ? d.puntos : [[-(+d.sx || 0) / 2, -(+d.sz || 0) / 2], [(+d.sx || 0) / 2, -(+d.sz || 0) / 2], [(+d.sx || 0) / 2, (+d.sz || 0) / 2], [-(+d.sx || 0) / 2, (+d.sz || 0) / 2]];
+    return pts.map((p: any) => [x0 + (+p[0]) * c + (+p[1]) * s, z0 - (+p[0]) * s + (+p[1]) * c]);
+  }
+  function ladoExterior(m: any, u: number, losas: { tipo: string; d: any }[]): number | null {
+    const g = (+m.giroY || 0) * A.DEG, y = +m.y || 0, px = +m.x + u * Math.cos(g), pz = +m.z - u * Math.sin(g), nx = Math.sin(g), nz = Math.cos(g), dd = (+m.sz || 0.15) / 2 + 0.5;
+    const polis = losas.map((l) => ({ ...l, pts: poligono(l.d) }));
+    const cubierto = (x: number, z: number) => polis.some((l) => { const ly = +l.d.y || 0; return ly > y + 1.2 && ly <= y + 15 && A.dentroPoligono(x, z, l.pts); });
+    const enPiso = (x: number, z: number) => polis.some((l) => l.tipo === 'habitacion' && Math.abs((+l.d.y || 0) - y) <= 0.6 && A.dentroPoligono(x, z, l.pts));
+    for (const f of [cubierto, enPiso]) {
+      const a = f(px + nx * dd, pz + nz * dd), b = f(px - nx * dd, pz - nz * dd);
+      if (a && b) return f === cubierto ? 0 : null;
+      if (a || b) return a ? -1 : 1;
+    }
+    return null;
+  }
   const herramientas: Record<string, (e: any) => Promise<any> | any> = {
     estado_mapa() {
       const L = A.limitesMapa, porTipo: Record<string, number> = {}, ult: any[] = [];
@@ -237,6 +259,7 @@
         const u = Math.max(-(largo - w) / 2, Math.min((largo - w) / 2, n(t.u, 0))), estilo = ESTILOS_PUERTA.includes(t.estilo) ? t.estilo : 'metal_oficina';
         const d: any = { x: A.r3(+m.d.x + u * Math.cos(g)), y: +m.d.y || 0, z: A.r3(+m.d.z - u * Math.sin(g)), giroY: A.r3((+m.d.giroY || 0) + (t.abre_al_otro_lado ? 180 : 0)), sx: A.r3(w), sy: A.r3(Math.min(n(t.alto, 2.1), altoM - 0.1)), sz: +m.d.sz || 0.15, alfeizar: 0, color: col(t, '#5d666b'), hoja: String(t.hoja || '#4a555a').slice(0, 9), muro: m.id, muro_alto: altoM, estilo };
         if (t.auto === 'si' || t.auto === 'no') d.auto = t.auto;
+        if (t.hojas === 1 || t.hojas === 2) d.hojas = t.hojas;
         if (d.sy < 0.5) throw new Error('alto');
         nuevo('puerta', d, t.nombre || 'Puerta');
       });
@@ -264,7 +287,32 @@
       /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
       const idsMuros = muros.filter(Boolean).map((m) => m.id);
       const habs: string[] = idsMuros.length && A.detectarHabitaciones ? (A.detectarHabitaciones(true, { muros: idsMuros }) || []).map((h: string) => 'n' + h) : [];
-      ids.push(...habs); creados.push(...ids);
+      ids.push(...habs);
+      /* ventanas: después de crear lo demás (pisos y techos de esta llamada cuentan para saber qué cara da afuera); mismas cuentas que
+         datos_ventana de plataforma.py. Solo en muros exteriores. */
+      if (Array.isArray(e.ventanas) && e.ventanas.length) {
+        const lv: any[] = [], idsV: string[] = []; let kv = 0;
+        const losas = [...E.nuevos().values()].filter((o: any) => ['habitacion', 'techo'].includes(A.tipoBase(o.tipo))).map((o: any) => ({ tipo: A.tipoBase(o.tipo), d: o.datos }));
+        cada(e.ventanas, 'ventana', (t) => {
+          let id = '';
+          if (typeof t.pared === 'number') id = (muros[t.pared] || { id: '' }).id; else id = String(t.pared || '').replace(/^n/, '');
+          const o = id ? E.nuevos().get(id) : null, md = o && A.tipoBase(o.tipo) === 'muro' ? o.datos : null;
+          if (!md) { errores.push(`ventana: «pared» tiene que ser el número de una pared de esta llamada o el id n… de una pared nueva (${JSON.stringify(t.pared)})`); return; }
+          const largo = +md.sx, altoM = +md.sy, w = Math.min(Math.max(0.2, n(t.ancho, 1.2)), Math.max(0.2, largo - 0.3));
+          const u = Math.max(-(largo - w) / 2 + 0.1, Math.min((largo - w) / 2 - 0.1, n(t.u, 0))), modelo = MODELOS_VENTANA.includes(t.modelo) ? t.modelo : '';
+          const al = Math.max(0, n(t.alfeizar, 0.9)), h = Math.min(n(t.alto, 1.2), altoM - al - 0.15); if (h < 0.2) throw new Error('alto');
+          const lado = ladoExterior(md, u, losas);
+          if (lado === 0) { errores.push(`ventana #${kv++}: la pared es interior (hay techo a los dos lados); las ventanas van en muros exteriores`); return; }
+          kv++;
+          const g = (+md.giroY || 0) * A.DEG;
+          const d: any = { x: A.r3(+md.x + u * Math.cos(g)), y: +md.y || 0, z: A.r3(+md.z - u * Math.sin(g)), giroY: A.r3((+md.giroY || 0) + (lado === -1 ? 180 : 0)), sx: A.r3(w), sy: A.r3(h), sz: +md.sz || 0.15, alfeizar: A.r3(al),
+            color: col(t, ['arco', 'medieval'].includes(modelo) ? '#4a3220' : '#f2efe8'), hoja: String(t.hoja || '#3f6b4a').slice(0, 9), muro: id, muro_alto: altoM, modeloVentana: modelo };
+          if (md.color) d.colorMuro = String(md.color).slice(0, 9);
+          const vid = A.nuevoId() + 'v' + (kv - 1); idsV.push('n' + vid); lv.push({ id: vid, data: A.docNuevo(vid, 'ventana', d, { props: { ia: true, nombre: t.nombre || 'Ventana' } }) });
+        });
+        if (lv.length) { guardarPaso(lv, 'Asistente: ' + lv.length + ' ventana' + (lv.length === 1 ? '' : 's')); ids.push(...idsV); }
+      }
+      creados.push(...ids);
       return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
     },
     pintar_vegetacion(e) {

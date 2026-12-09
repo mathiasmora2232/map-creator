@@ -5,7 +5,7 @@
    convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 6;
+  const VERSION_INTERFAZ = 7;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -70,6 +70,20 @@
     } catch (err) { console.warn('motor.wasm textura:', err); return null; }
   }
 
+  /* Material de suelo (motor/src/textura.rs, `generar_material`): color con el tono `colorHex`, rugosidad en el alfa y normales.
+     Solo existe en el motor: sin él, null (materiales_pro y terreno usan entonces texturas_proc.ts, a menos resolución). */
+  const MATERIALES_MOTOR: Record<string, number> = { tierra: 2, cesped: 3, roca: 4, adoquin: 5, madera: 6, arena: 7, grava: 8, nieve: 9, losas: 10 };
+  function texturaMaterial(tam: number, semilla: number, material: string, colorHex: string): { lado: number; color: Uint8ClampedArray; normal: Uint8ClampedArray } | null {
+    const tipo = MATERIALES_MOTOR[material]; if (!ex || !ex.textura_material || !tipo) return null;
+    try {
+      const rgb = parseInt(String(colorHex || '#808080').replace('#', '').slice(0, 6), 16) || 0x808080;
+      const lado = ex.textura_material(tam, semilla >>> 0, tipo, rgb); if (!lado) return null;
+      const n = lado * lado * 4, b = ex.memory.buffer;
+      const out = { lado, color: new Uint8ClampedArray(b, ex.textura_color(), n).slice(), normal: new Uint8ClampedArray(b, ex.textura_normal(), n).slice() };
+      ex.textura_soltar(); return out;
+    } catch (err) { console.warn('motor.wasm textura_material:', err); return null; }
+  }
+
   /* GLB → FBX binario 7.4, OBJ + MTL en un ZIP o .unitypackage (nucleo/, en Rust). Solo existe en el motor: sin él, null. */
   const FORMATOS = { fbx: 1, obj: 2, unitypackage: 3 } as const;
   const ERRORES: Record<number, string> = { 1: 'formato desconocido', 2: 'no es un GLB', 3: 'el GLB está cortado', 4: 'el GLB tiene el JSON roto', 5: 'el GLB tiene un índice fuera de rango', 6: 'el mapa es demasiado grande' };
@@ -98,5 +112,5 @@
     finally { ex.liberar(pp, np * 8 || 8); ex.liberar(ps, ns * 8 || 8); }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, convertir, revisar, version: VERSION_INTERFAZ };
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, version: VERSION_INTERFAZ };
 })();

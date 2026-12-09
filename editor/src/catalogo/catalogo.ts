@@ -26,10 +26,11 @@
     tierra: { n: 'Tierra', c: '#9a7f60', patron: 'moteado' },
     madera: { n: 'Madera', c: '#9a7650', patron: 'madera' },
     metal: { n: 'Metal', c: '#8d949b', patron: 'liso' },
-    vidrio: { n: 'Vidrio', c: '#9cc7e0', patron: 'vidrio' }
+    vidrio: { n: 'Vidrio', c: '#9cc7e0', patron: 'vidrio' },
+    piedra: { n: 'Piedra (losas)', c: '#8f8a80', patron: 'baldosa' }
   };
   const MAT_MURO = ['bloque', 'pintura', 'ladrillo', 'chapa', 'concreto', 'madera', 'metal', 'vidrio'];
-  const MAT_SUELO = ['baldosa', 'concreto', 'asfalto', 'adoquin', 'cesped', 'tierra', 'madera', 'pintura'];
+  const MAT_SUELO = ['baldosa', 'concreto', 'asfalto', 'adoquin', 'piedra', 'cesped', 'tierra', 'madera', 'pintura'];
 
   /* muestra dibujada de un material (canvas 2D) */
   function muestra(mat?, color?, tam?) {
@@ -355,8 +356,12 @@
       case 'puerta': case 'ventana': {
         const w = +e.sx, h = +e.sy, g = (+e.sz || 0.2) + 0.03, fw = MARCO, al = base === 'ventana' ? (+e.alfeizar || 0) : 0, apertura = o.aperturaViva != null ? +o.aperturaViva : (+e.apertura || 0);
         if (e.modelo) return [B(0, al + h / 2, 0, w, h, Math.max(0.06, g - 0.02), col, { oculta: true, asset: String(e.modelo) })]; /* puerta o ventana hecha en el creador de assets: el GLB llena el hueco */
-        const a = [B(-w / 2 - fw / 2, al + h / 2, 0, fw, h, g, col), B(w / 2 + fw / 2, al + h / 2, 0, fw, h, g, col), B(0, al + h + fw / 2, 0, w + 2 * fw, fw, g, col)];
-        if (base === 'ventana') { a.push(B(0, al - fw / 2, 0, w + 2 * fw, fw, g + 0.06, col)); a.push(...modeloVentana(e.modeloVentana || '', w, h, al, g, col, e.hoja)); }
+        const AB = window.OOAberturasPro; /* puertas y ventanas con detalle: aberturas_pro.js */
+        if (base === 'ventana' && AB) { const v = AB.ventana(e.modeloVentana || '', w, h, al, g, col, e); if (v) return v.partes; }
+        const mp = base === 'puerta' && AB ? AB.marcoPuerta(e.estilo || 'metal_oficina', w, h, g, col, e) : null;
+        const a = mp || [B(-w / 2 - fw / 2, al + h / 2, 0, fw, h, g, col), B(w / 2 + fw / 2, al + h / 2, 0, fw, h, g, col), B(0, al + h + fw / 2, 0, w + 2 * fw, fw, g, col)];
+        if (base === 'ventana') { a.push(...(AB ? AB.alfeizar(w, al, g, e.colorAlfeizar || '#d6d0c4') : [B(0, al - fw / 2, 0, w + 2 * fw, fw, g + 0.06, col)])); a.push(...modeloVentana(e.modeloVentana || '', w, h, al, g, col, e.hoja)); }
+        else if (AB && AB.ESTILOS.includes(e.estilo)) a.push(...AB.hojasPuerta(e.estilo, w, h, g, e, apertura * Math.PI / 180));
         else if (e.estilo === 'simple') { const ang = -apertura * Math.PI / 180; const dx = Math.cos(-ang), dz = Math.sin(-ang); a.push(B(-w / 2 + dx * w / 2, h / 2, dz * w / 2 + (ang ? g / 2 : 0), w, h - 0.02, 0.04, e.hoja || '#8b6a4a', { r: [0, ang, 0] })); }
         else { if (['vidrio_aluminio', 'corrediza', 'vidrio'].includes(e.estilo)) for (const p of a) p.c = '#c9ced3'; a.push(...hojasPuerta(e.estilo || 'metal_oficina', w, h, g, e.hoja, apertura * Math.PI / 180)); } /* cerradas por defecto; «Apertura» las muestra abiertas (las automáticas se animan con o.aperturaViva: puertas_auto.js) */
         return a;

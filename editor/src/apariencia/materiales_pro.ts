@@ -61,10 +61,29 @@
 
   /* ---------- texturas (lienzos con caché) ---------- */
   const cacheTex = new Map<any, any>();
+  /* patrones que el motor de Rust dibuja con más detalle (1024 px, relieve y rugosidad en el alfa): motor/src/textura.rs.
+     Se generan una vez por patrón en gris neutro y el material los tiñe con su color (`k` compensa lo que oscurece la textura, en
+     lineal); así cien suelos de colores distintos comparten la misma textura. Con suciedad o desgaste, o sin motor, texturas_proc.ts. */
+  const PATRON_MOTOR = { tierra: 'tierra', cesped: 'cesped', piedra: 'losas', adoquin: 'adoquin', madera: 'madera', arena: 'arena', grava: 'grava', roca: 'roca', nieve: 'nieve' };
+  const texSuelos = new Map<string, any>();
+  function texturaSuelo(patron?: string, tam?: number, semilla?: number) {
+    const mat = PATRON_MOTOR[patron]; if (!mat || !window.OOMotor || !OOMotor.activo() || !OOMotor.texturaMaterial) return null;
+    tam = Math.max(256, Math.min(2048, tam || 1024)); semilla = (semilla | 0) || 1;
+    const k = patron + '|' + tam + '|' + semilla; if (texSuelos.has(k)) return texSuelos.get(k);
+    const r = OOMotor.texturaMaterial(tam, semilla, mat, '#b4b4b4'); if (!r) return null;
+    const dt = (datos?, srgb?) => { const t = new T.DataTexture(datos, r.lado, r.lado, T.RGBAFormat); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.encoding = srgb ? T.sRGBEncoding : T.LinearEncoding; t.needsUpdate = true; return t; };
+    let suma = 0, n = 0; const lin = (v?) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    for (let i = 0; i < r.color.length; i += 4 * 61) { suma += lin(r.color[i]) * 0.2126 + lin(r.color[i + 1]) * 0.7152 + lin(r.color[i + 2]) * 0.0722; n++; }
+    const map = dt(r.color, true); map.name = 'oo_' + patron;
+    const t = { map, normal: dt(r.normal, false), alfa: false, motor: true, k: n && suma > 0 ? Math.min(4, n / suma) : 1 };
+    texSuelos.set(k, t); return t;
+  }
+  function texMotor(patron?, m?) { return +m.suciedad > 0 || +m.desgaste > 0 ? null : texturaSuelo(patron, +m.tamTextura || 1024, m.semilla); }
   function texturasDe(patron?, m?) {
     const tam = Math.max(64, Math.min(1024, +m.tamTextura || 512));
-    const k = [patron, m.color, (+m.suciedad || 0).toFixed(2), (+m.desgaste || 0).toFixed(2), m.semilla | 0, tam].join('|');
+    const k = [patron, m.color, (+m.suciedad || 0).toFixed(2), (+m.desgaste || 0).toFixed(2), m.semilla | 0, tam, window.OOMotor && OOMotor.activo() ? 'm' : ''].join('|');
     let t = cacheTex.get(k); if (t) { cacheTex.delete(k); cacheTex.set(k, t); return t; }
+    t = texMotor(patron, m); if (t) return t;
     const lz = TX.lienzos(patron, { color: m.color, tam, suciedad: m.suciedad, desgaste: m.desgaste, semilla: m.semilla || 1, relieve: 1 });
     const map = new T.CanvasTexture(lz.color); map.wrapS = map.wrapT = T.RepeatWrapping; map.encoding = T.sRGBEncoding; map.anisotropy = 8; map.name = 'oo_' + patron;
     const normal = lz.normal ? new T.CanvasTexture(lz.normal) : null; if (normal) { normal.wrapS = normal.wrapT = T.RepeatWrapping; normal.anisotropy = 8; normal.encoding = T.LinearEncoding; }
@@ -106,7 +125,15 @@
   ooW = modelMatrix * ooW; vOOPos = ooW.xyz; vOONor = normalize(mat3(modelMatrix) * ooN);`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + FUNC).replace('#include <map_fragment>', `#ifdef USE_MAP
   vec3 ooB = ooPesos(); vec2 ooX = ooUV(vec2(vOOPos.z, vOOPos.y)), ooY = ooUV(vec2(vOOPos.x, -vOOPos.z)), ooZ = ooUV(vec2(vOOPos.x, vOOPos.y));
-  diffuseColor *= texture2D(map, ooX) * ooB.x + texture2D(map, ooY) * ooB.y + texture2D(map, ooZ) * ooB.z;
+  vec4 ooTex = texture2D(map, ooX) * ooB.x + texture2D(map, ooY) * ooB.y + texture2D(map, ooZ) * ooB.z;
+  #ifdef OO_RUG_ALFA
+    diffuseColor.rgb *= ooTex.rgb; float ooRug = ooTex.a;
+  #else
+    diffuseColor *= ooTex;
+  #endif
+#endif`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+#if defined(USE_MAP) && defined(OO_RUG_ALFA)
+  roughnessFactor *= ooRug;
 #endif`).replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP
   vec3 ooB2 = ooPesos(); vec3 ooNw = normalize(vOONor);
   vec2 ooX2 = ooUV(vec2(vOOPos.z, vOOPos.y)), ooY2 = ooUV(vec2(vOOPos.x, -vOOPos.z)), ooZ2 = ooUV(vec2(vOOPos.x, vOOPos.y));
@@ -117,14 +144,14 @@
   normal = normalize((viewMatrix * vec4(ooNm, 0.0)).xyz) * faceDirection;
 #endif`);
     };
-    mt.customProgramCacheKey = () => 'oo-triplanar-1';
+    mt.customProgramCacheKey = () => 'oo-triplanar-2' + (mt.defines && mt.defines.OO_RUG_ALFA !== undefined ? 'r' : '');
     mt.needsUpdate = true;
   }
   /* materiales.js llama a esto al construir cada material propio */
   function extender(mt?, m?) {
     if (!esPro(m)) return mt;
     const patron = patronDe(m);
-    if (patron) { const t = texturasDe(patron, m); mt.map = t.map; mt.color.set('#ffffff'); if (t.normal && (m.relieve == null || +m.relieve > 0)) { mt.normalMap = t.normal; const r = m.relieve == null ? 1 : +m.relieve; mt.normalScale.set(r, r); } if (t.alfa) { mt.alphaTest = 0.5; mt.transparent = (+m.opacidad || 1) < 1; mt.side = T.DoubleSide; } }
+    if (patron) { const t = texturasDe(patron, m); mt.map = t.map; mt.color.set('#ffffff'); if (t.motor) { mt.defines = Object.assign(mt.defines || {}, { OO_RUG_ALFA: '' }); mt.roughness = 1; mt.color.set(m.color || '#888888').multiplyScalar(t.k); }   /* la rugosidad viene en el alfa */ if (t.normal && (m.relieve == null || +m.relieve > 0)) { mt.normalMap = t.normal; const r = m.relieve == null ? 1 : +m.relieve; mt.normalScale.set(r, r); } if (t.alfa) { mt.alphaTest = 0.5; mt.transparent = (+m.opacidad || 1) < 1; mt.side = T.DoubleSide; } }
     else if (m.textura) { const t = texAsset(m.textura, true); if (t) mt.map = t; }
     if (m.normal) { const n = texAsset(m.normal, false); if (n) { mt.normalMap = n; const r = m.relieve == null ? 1 : +m.relieve; mt.normalScale.set(r, r); } }
     if (m.mapeo !== 'cara') triplanar(mt, m.escala || (PRESETS[m.preset] || {}).escala || 1, m.rotacionUV);
@@ -352,5 +379,5 @@
     else if (b.dataset.mpro === 'reemplazar') dialogoReemplazo();
   });
   document.addEventListener('toggle', (e?) => { const d = e.target; if (!d || !d.dataset || !d.dataset.mproGrupo) return; if (d.open) cerrados.delete(d.dataset.mproGrupo); else cerrados.add(d.dataset.mproGrupo); try { localStorage.setItem('oo-editor-matcerrados', JSON.stringify([...cerrados])); } catch (er) { } }, true);
-  window.OOMatPro = { PRESETS, GRUPOS, PATRON_CAT, extender, construirMaterial, texturasDe, mini, triplanar, docPreset, idPreset, claveDe, usos, enUso, nombreDe, seleccionarIguales, asignar, reemplazar, guardarMaterial, editor, dialogoReemplazo, seccionTab, paletas, agregarAPaleta, nuevaPaleta, quitarDePaleta, reciente, recientes: leerRec, vistaPrevia };
+  window.OOMatPro = { PRESETS, GRUPOS, PATRON_CAT, extender, construirMaterial, texturasDe, texturaSuelo, mini, triplanar, docPreset, idPreset, claveDe, usos, enUso, nombreDe, seleccionarIguales, asignar, reemplazar, guardarMaterial, editor, dialogoReemplazo, seccionTab, paletas, agregarAPaleta, nuevaPaleta, quitarDePaleta, reciente, recientes: leerRec, vistaPrevia };
 })();
