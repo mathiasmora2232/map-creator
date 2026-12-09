@@ -113,13 +113,17 @@
 
   /* ---------- movimiento ---------- */
   function choque(d?, L?) {
-    const p = camP.position; let mejor = null;
-    for (const y of [j.pies + PASO - 0.05, j.pies + 1.0, p.y - 0.05]) { if (y > p.y + 0.001) continue; const h = rayo(new V3(p.x, y, p.z), d, L, { todo: true, excluir: excluidos() }); if (h && (!mejor || h.t < mejor.t)) mejor = h; }
+    const p = camP.position; let mejor = null, soloBajo = true;
+    const ys = [j.pies + PASO - 0.05, j.pies + 1.0, p.y - 0.05];
+    for (let i = 0; i < ys.length; i++) { const y = ys[i]; if (y > p.y + 0.001) continue; const h = rayo(new V3(p.x, y, p.z), d, L, { todo: true, excluir: excluidos() }); if (h) { if (i > 0) soloBajo = false; if (!mejor || h.t < mejor.t) mejor = h; } }
+    /* solo choca el rayo bajo: si justo detrás hay suelo a menos de un paso, es un escalón (de 45 a 50 cm) y se sube, no es una pared */
+    if (mejor && soloBajo) { const q = new V3(p.x + d.x * (mejor.t + 0.06), j.pies + 1.0 - 0.06, p.z + d.z * (mejor.t + 0.06)); const h = rayo(q, ABAJO, 1.0, { todo: true, excluir: excluidos() }); if (h && q.y - h.t <= j.pies + PASO + 1e-3) return null; } /* desde la altura del rayo medio (libre): no arranca dentro del escalón */
     return mejor;
   }
   function intentar(dx?, dz?) {
     const L = Math.hypot(dx, dz); if (L < 1e-7) return true;
-    const h = choque(new V3(dx / L, 0, dz / L), L + RADIO); if (!h) { camP.position.x += dx; camP.position.z += dz; return true; }
+    const h = choque(new V3(dx / L, 0, dz / L), L + RADIO);
+    if (!h) { const p = camP.position, k = (L + RADIO) / L; if (ladera(p.x + dx * k, p.z + dz * k)) return { key: null, t: L, ladera: true }; p.x += dx; p.z += dz; return true; }
     return h;
   }
   function empujar(h?, dt?) {
@@ -127,7 +131,17 @@
     if (j.empuje !== p.id) { j.empuje = p.id; j.tEmp = 0; } j.tEmp += dt;
     if (j.tEmp > 0.25) { alternarPuerta(h.key, true); j.empuje = null; j.tEmp = 0; }
   }
-  function suelo() { const p = camP.position, o = new V3(p.x, j.pies + PASO, p.z); const h = rayo(o, ABAJO, 400, { todo: true, excluir: excluidos() }); return h ? o.y - h.t : null; }
+  /* el terreno con relieve (mapa/terreno.ts) no es una pieza: sin esto se caminaba a cota 0 por debajo de él y las escaleras y rampas
+     apoyadas en un terreno alto quedaban fuera de alcance (más de un paso) al subir y al bajar */
+  const terreno = (x?, z?) => (window.OOTerreno && OOTerreno.datos && OOTerreno.datos() ? OOTerreno.alturaEn(x, z) + 0.025 : null);
+  function suelo() {
+    const p = camP.position, o = new V3(p.x, j.pies + PASO, p.z); const h = rayo(o, ABAJO, 400, { todo: true, excluir: excluidos() });
+    let fy = h ? o.y - h.t : null; const yt = terreno(p.x, p.z);
+    if (yt != null && yt <= j.pies + PASO + 1e-3 && (fy == null || yt > fy)) fy = yt; /* se pisa el terreno si se alcanza con un paso */
+    return fy;
+  }
+  /* una ladera más alta que un paso frena como una pared (salvo que pase por encima de la cabeza: un túnel o un sótano) */
+  const ladera = (x?, z?) => { const yt = terreno(x, z); return yt != null && yt > j.pies + PASO + 1e-3 && yt < j.pies + j.alto; };
   function mover(dt?) {
     const K = andar.teclas; dt = Math.min(dt, 0.1);
     const ag = (j.ctrl || K.has('KeyC')) && !st.atravesar, corre = K.has('ShiftLeft') || K.has('ShiftRight');
@@ -231,7 +245,7 @@
     j.activo = true; j.vy = 0; j.alto = OJOS; j.corte = null; j.cajaTecho = null; j.corteAntes = null; j.corteVista = undefined;
     if (!st.techos && A.clip.constant < 999) { j.corteVista = A.corte; A.ponerCorte(null); }
     const p = camP.position; const o = new V3(p.x, p.y + 0.3, p.z); const h = rayo(o, ABAJO, 60, { todo: true, excluir: excluidos() });
-    j.pies = h ? o.y - h.t : Math.max(0, p.y - 1.7); p.y = j.pies + OJOS;
+    j.pies = h ? o.y - h.t : Math.max(0, p.y - 1.7); const yt = terreno(p.x, p.z); if (yt != null && (!h || yt > j.pies) && yt < p.y + 0.3) j.pies = yt; p.y = j.pies + OJOS;
     j.fovAntes = camP.fov; camP.fov = st.fov; camP.updateProjectionMatrix();
     if (A.AJ && !A.AJ.minimapa) { j.mmAntes = false; A.AJ.minimapa = true; A.aplicarAjustes(); } else j.mmAntes = null;
     mostrarHud(true); andar.cambio = true; A.marcar();

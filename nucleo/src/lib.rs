@@ -4,6 +4,8 @@
 //! - [`fbx`]: FBX binario 7.4 (jerarquía, mallas, normales, UV, colores, materiales y texturas incrustadas).
 //! - [`obj`]: OBJ + MTL + texturas, en un ZIP.
 //! - [`unitypackage`]: paquete de Unity (tar.gz con GUID y .meta estables).
+//!
+//! Revisor determinista de la construcción ([`revisor`]): huecos, bordes con caída sin baranda, cosas flotando o atravesadas.
 
 pub mod crc;
 pub mod deflate;
@@ -12,6 +14,7 @@ pub mod gltf;
 pub mod json;
 pub mod mat;
 pub mod obj;
+pub mod revisor;
 pub mod unitypackage;
 pub mod zip;
 

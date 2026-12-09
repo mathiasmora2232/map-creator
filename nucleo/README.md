@@ -16,6 +16,13 @@ y el servidor (`servidor/`). Fase 1 de `docs/PLAN_RUST.md`.
 Módulos: `gltf` (lector GLB), `fbx` (escritor y lector para las pruebas), `obj`, `zip`, `unitypackage` (tar, gzip, metas, manifiesto),
 `deflate` (DEFLATE/zlib propio, con descompresor para las pruebas), `mat` (matrices y sRGB), `json`, `crc`.
 
+## Revisor de la construcción (`revisor.rs`)
+
+Avisos deterministas sobre prismas verticales (planta + alturas) que arma el editor (`editor/src/construccion/revisor_obra.ts`):
+huecos de 3–60 cm con caída entre un piso y lo que tiene al lado, bordes con más de 1 m de caída sin pared ni baranda, objetos que
+flotan y objetos que se meten uno en otro más de 5 cm. En el motor: `revisar` / `revision_ptr` / `revision_soltar` (interfaz 6).
+Los pasos bloqueados los mira el editor con la colisión de Caminar. Cada regla tiene un caso malo y uno bueno en `cargo test`.
+
 ## Pruebas
 
 - `cargo test`: vuelve a leer cada salida (FBX nodo a nodo, ZIP por el directorio central, tar.gz, manifiesto) con `pruebas/mueble.glb`
