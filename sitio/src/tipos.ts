@@ -19,6 +19,10 @@ export interface Usuario {
   email: string;
   nombre: string;
   es_admin: boolean;
+  rol: RolCuenta;
+  /** Nivel efectivo por sección (rol + lo propio): ninguno, ver, editar o publicar. */
+  permisos: Record<string, Nivel>;
+  mantener_sesion: boolean;
   preferencias: Preferencias;
   email_verificado: boolean;
   dos_pasos: boolean;
@@ -94,13 +98,24 @@ export interface Invitacion {
   enviado?: boolean;
 }
 
+export type RolCuenta = 'admin' | 'editor' | 'lector';
+export type Nivel = 'ninguno' | 'ver' | 'editar' | 'publicar';
+
 export interface Sesion {
   id: string;
   dispositivo: string;
   ip: string | null;
   creado: string;
-  expira: string;
-  actual: boolean;
+  ultimo_uso: string;
+  actual?: boolean;
+}
+
+export interface EventoSesion {
+  fecha: string;
+  evento: string;
+  texto: string;
+  ip: string | null;
+  dispositivo: string;
 }
 
 export interface Perfil {
@@ -120,6 +135,10 @@ export interface ResumenAdmin {
   bytes_base: number;
   registro_abierto: boolean;
   correo: boolean;
+  suspendidos: number;
+  gasto_ia_mes: number;
+  llamadas_ia_mes: number;
+  ia: boolean;
 }
 
 export interface UsuarioAdmin {
@@ -127,9 +146,61 @@ export interface UsuarioAdmin {
   nombre: string;
   email: string;
   es_admin: boolean;
+  rol: RolCuenta;
+  permisos: Record<string, Nivel>;
+  permisos_propios: Record<string, Nivel>;
+  suspendido: string | null;
   creado: string;
   ultimo_acceso: string | null;
+  ultimo_login: string | null;
+  sesiones_activas: number;
+  mantener_sesion: boolean;
   proyectos: number;
+  ia_llamadas_hora: number | null;
+  ia_llamadas_dia: number | null;
+  ia_tope_mes: number | null;
+  ia_tokens_mes: number | null;
+  llamadas_mes: number;
+  tokens_mes: number;
+  gasto_mes: number;
+  fijo_admin: boolean;
+}
+
+export interface OpcionesAdmin {
+  roles: RolCuenta[];
+  secciones: { id: string; nombre: string; niveles: Nivel[] }[];
+  por_rol: Record<RolCuenta, Record<string, Nivel>>;
+  limites_servidor: { llamadas_hora: number; llamadas_dia: number; tope_mes: number; tokens_mes: number };
+  eventos: Record<string, string>;
+  sesion: { acceso_horas: number; inactividad_horas: number; mantener_dias: number };
+}
+
+export interface EventoAuditoria {
+  id: number;
+  creado: string;
+  tipo: 'sesion' | 'admin' | 'plataforma';
+  evento: string;
+  usuario_id: string | null;
+  usuario_nombre: string | null;
+  usuario_email: string | null;
+  actor_id: string | null;
+  actor_nombre: string | null;
+  ip: string | null;
+  dispositivo: string;
+  detalle: Record<string, any> | null;
+}
+
+export interface PaginaAuditoria {
+  eventos: EventoAuditoria[];
+  mas: boolean;
+  siguiente: number | null;
+}
+
+export interface ActividadUsuario {
+  usuario: UsuarioAdmin;
+  sesiones: Sesion[];
+  eventos: EventoAuditoria[];
+  uso: { mes: string; llamadas: number; tokens_entrada: number; tokens_salida: number; gasto: number }[];
 }
 
 export interface InfoInvitacion {

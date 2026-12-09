@@ -13,7 +13,7 @@ import {
 } from './estado';
 import { importarChats } from './importar-chat';
 import { recorridoPanel } from './recorrido-panel';
-import { vistaAdmin } from './vistas/admin';
+import { clicAdmin, vistaAdmin } from './vistas/admin';
 import { vistaAtajos } from './vistas/atajos';
 import { pintarSesiones, ponerPestanaCuenta, vistaCuenta } from './vistas/cuenta';
 import { vistaInicio } from './vistas/inicio';
@@ -88,6 +88,8 @@ document.addEventListener('click', e => {
     case 'quitar-foto': if (confirm('¿Quitar tu foto de perfil?')) api('/api/cuenta/avatar', { method: 'DELETE' }).then(() => { yo.avatar_v = 0; pintarAvatarMenu(); vistaCuenta(); aviso('Foto quitada.'); }).catch(fallo); break;
     case 'color-avatar': guardarPref({ color_avatar: b.dataset.color }).then(() => { pintarAvatarMenu(); vistaCuenta(); }); break;
     case 'cerrar-sesion': api('/api/cuenta/sesiones/' + id, { method: 'DELETE' }).then(() => { aviso('Sesión cerrada.'); return recargarSesiones(); }).catch(fallo); break;
+    case 'cerrar-todas': if (confirm('¿Cerrar todas tus sesiones, también esta? Tendrás que volver a entrar.')) api('/api/cuenta/sesiones/todas', { method: 'DELETE' }).finally(() => { location.href = '/entrar'; }); break;
+    case 'mantener-sesion': api<{ mantener_sesion: boolean }>('/api/cuenta/mantener-sesion', { method: 'PUT', json: { activo: (b as HTMLInputElement).checked } }).then(r => { yo.mantener_sesion = r.mantener_sesion; aviso(r.mantener_sesion ? 'Tu sesión se mantiene 7 días sin uso.' : 'Tu sesión se cierra tras 2 h sin uso.'); }).catch(fallo); break;
     case 'cerrar-otras': api<{ cerradas: number }>('/api/cuenta/sesiones/otras', { method: 'DELETE' }).then(r => { aviso(r.cerradas ? 'Cerradas ' + r.cerradas + ' sesiones.' : 'No había otras sesiones.'); return recargarSesiones(); }).catch(fallo); break;
     case 'cambiar-correo': $('#formCorreo').hidden = false; $('#formCorreo2').hidden = true; $('#formCorreo').email_nuevo.focus(); break;
     case 'cancelar-correo': $('#formCorreo').hidden = true; $('#formCorreo2').hidden = true; break;
@@ -96,7 +98,7 @@ document.addEventListener('click', e => {
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
     case 'copiar-registro': copiar(($('#registroUrl') as HTMLInputElement).value); break;
     case 'nuevo-registro': abrirRegistro(); break;
-    default: if (!clicConexiones(a, id) && !clicAssets(a, id, b)) clicBiblioteca(a, id, b);
+    default: if (!clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b)) clicBiblioteca(a, id, b);
   }
 });
 

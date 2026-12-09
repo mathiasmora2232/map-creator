@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import config, correo, db
+from .. import config, correo, db, permisos
 from ..seguridad import ROLES_ESCRITURA, exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api", tags=["proyectos"])
@@ -111,12 +111,20 @@ async def plantillas(usuario=Depends(usuario_actual)):
     return await PL.lista(usuario)
 
 
+def _con_rol(fila, usuario) -> dict:
+    """Como _fila, pero quien solo tiene «Mapas: ver» en la plataforma figura como lector en todos (el editor se abre en solo lectura)."""
+    d = _fila(fila)
+    if d.get("rol") in ("dueno", "editor") and not permisos.puede(usuario, "mapas", "editar"):
+        d["rol_mapa"], d["rol"] = d["rol"], "lector"
+    return d
+
+
 @router.get("/proyectos")
 async def listar(papelera: bool = Query(False), usuario=Depends(usuario_actual)):
     filtro = "WHERE p.archivado IS NOT NULL AND m.rol = 'dueno'" if papelera else "WHERE p.archivado IS NULL"
     async with db.pool.acquire() as con:
         filas = await con.fetch(SQL_LISTA + filtro + " ORDER BY p.actualizado DESC", usuario["id"])
-    return [_fila(r) for r in filas]
+    return [_con_rol(r, usuario) for r in filas]
 
 
 @router.post("/proyectos", status_code=201)
@@ -154,7 +162,7 @@ async def ver(pid: str, usuario=Depends(usuario_actual)):
     async with db.pool.acquire() as con:
         await con.execute("UPDATE miembros SET abierto = now() WHERE proyecto_id = $1 AND usuario_id = $2", parsear_uuid(pid), usuario["id"])
         fila = await con.fetchrow(SQL_LISTA + "WHERE p.id = $2", usuario["id"], parsear_uuid(pid))
-    return _fila(fila)
+    return _con_rol(fila, usuario)
 
 
 @router.put("/proyectos/{pid}/favorito")
