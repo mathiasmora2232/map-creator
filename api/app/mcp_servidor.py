@@ -367,6 +367,13 @@ async def alinear_objetos(proyecto: str, ids: list[str], eje: Literal["x", "z"],
     return dict(r, revision=await _revision(pid, p, ids[:300]))
 
 
+@mcp.tool(description="Datos para proponer mejoras de un mapa: qué hay por tipo, problemas de colocación, luces, vegetación, puertas y "
+                      "ventanas, zonas vacías y tamaño. No cambia nada.", annotations=LEER)
+async def analizar_mapa(proyecto: str) -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    return espacio.analizar(await espacio.cargar(pid, p["mapa_inicial"]))
+
+
 @mcp.tool(description="Revisa el mapa: objetos que flotan o están hundidos, que se meten unos en otros, fuera del mapa o con un tamaño irreal. Con "
                       "aplicar=true apoya lo que tiene que estar apoyado, pero solo si lo creó el asistente; del resto avisa. ids: solo esos (por "
                       "defecto, todo). Úsala al terminar un encargo.", annotations=CAMBIAR)

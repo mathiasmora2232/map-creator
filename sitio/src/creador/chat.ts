@@ -4,6 +4,7 @@
 import { api, aviso, esc, fechaRel } from '../comun';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, PESTANA, type Encargo, type ErrorEncargo } from '../encargo';
 import { htmlAdjuntosDe, montarAdjuntos, type Adjuntos } from '../adjuntos';
+import { enlazarPropuestas, htmlPropuesta, type Propuesta } from '../mejoras';
 import { flotante } from '../flotante';
 import type { Pieza, SesionIA } from '../tipos';
 
@@ -11,6 +12,7 @@ export interface Puente {
   modelo: () => { nombre: string; piezas: Pieza[]; seleccionadas: number[] };
   definir: (piezas: Pieza[], nombre?: string) => void;
   asset: () => string | null;
+  seleccionar?: (indices: number[]) => void;
 }
 
 const RUTA = '/api/asistente/sesiones';
@@ -53,6 +55,7 @@ function pintarMensajes(): void {
     if (typeof m.content === 'string') { anadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith('<contexto>'))) anadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
+      else if (b.type === 'tool_use' && b.name === 'proponer_mejoras') { const r = res.get(b.id); anadir('m-mj', htmlPropuesta(b.id, (b.input || {}) as Propuesta, m === historial[historial.length - 1] && !r && !activo(encargo) && !ocupado, r ? String(r.content || '') : null)); }
       else if (b.type === 'tool_use') { const r = res.get(b.id), el = anadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b))); if (r && r.is_error) el.title = String(r.content || ''); }
       else if (b.type === 'tool_result' && !b.is_error) { let t = ''; try { t = JSON.parse(b.content).resumen; } catch { /* sin revisión */ } if (t) anadir('m-her ' + (t.includes('Queda por mirar') ? 'av' : 'ok'), esc(t)); }
     }
@@ -118,15 +121,16 @@ async function ejecutarPendientes(): Promise<void> {
 }
 
 /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
-async function enviar(texto?: string): Promise<void> {
+async function enviar(texto?: string, eleccion?: { elegidas: number[] }): Promise<void> {
   const t = String(texto || '').trim(), ids = adj && texto !== undefined ? adj.ids() : [];
   if (ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+  if (eleccion) anadir('m-yo', eleccion.elegidas.length ? 'Aplicar ' + eleccion.elegidas.length + (eleccion.elegidas.length === 1 ? ' mejora' : ' mejoras') : 'Ninguna mejora');
   if (adj && adj.ocupado()) { anadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
   ocupado = true; btn.disabled = true;
   if (t || ids.length) { if (historial.length) pintar(); else msjs.innerHTML = ''; if (ids.length) anadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) anadir('m-yo', esc(t)); anadir('m-her va', 'Enviando'); }
   try {
     if (!sesion) sesion = await api<SesionIA>(RUTA, { method: 'POST', json: { origen: 'creador', asset: puente.asset() } });
-    const r = await pedir<{ encargo: Encargo }>('/api/asistente/creador', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: nuevaClave() });
+    const r = await pedir<{ encargo: Encargo }>('/api/asistente/creador', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, eleccion, clave: nuevaClave() });
     if (ids.length && adj) adj.vaciar();
     encargo = masNuevo(encargo, r.encargo);
     if (!dejarDeMirar) seguir();
@@ -213,6 +217,14 @@ export function iniciarChat(p: Puente): void {
   flotante(burbuja, ventana, ventana.querySelector('.vb-cab') as HTMLElement, 'mc-burbuja-creador');
   burbuja.addEventListener('click', () => mostrar(ventana.hidden));
   adj = montarAdjuntos({ form, ta, zona: ventana });
+  enlazarPropuestas(msjs, (id) => {
+    for (const m of historial) if (m.role === 'assistant' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.id === id) return (b.input || null) as Propuesta | null;
+    return null;
+  }, {
+    aplicar: (elegidas) => { void enviar(undefined, { elegidas }); },
+    escribir: (texto) => { void enviar(texto); },
+    ver: (m) => { if (m.piezas && m.piezas.length && puente.seleccionar) puente.seleccionar(m.piezas.filter((i) => Number.isInteger(i) && i >= 0)); }
+  });
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (activo(encargo)) { detener(); return; }

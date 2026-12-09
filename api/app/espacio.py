@@ -597,3 +597,52 @@ def ids_de(texto: str) -> list[str]:
         return []
     ids = d.get("ids") if isinstance(d, dict) else None
     return [str(i) for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+
+
+# ───────────── análisis para «Proponer mejoras» ─────────────
+_LUZ = re.compile(r"\b(?:luz|farola|lampara|foco|reflector|poste luz|aplique|luminaria|antorcha|vela)\b")
+_VEG = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|seto|flor|cesped|hierba|matorral)\b")
+_PUERTA = re.compile(r"\b(?:puerta|porton|garaje|trampilla)\b")
+_VENTANA = re.compile(r"\b(?:ventana|vidrio|ventanal|mampara)\b")
+_ASIENTO = re.compile(r"\b(?:banca|banco|silla|asiento|sofa|taburete)\b")
+
+
+def analizar(m: Mapa, celda: float = 10.0) -> dict:
+    """Datos para que el asistente proponga mejoras (no cambia nada): qué hay, qué está mal puesto, luces, zonas vacías y tamaño."""
+    objs = list(m.objetos.values())
+    etqs = [(o, _etq(o)) for o in objs]
+    tipos: dict = {}
+    for o, e in etqs:
+        k = nombre(o) if not o["nombre"] else o["tipo"].split(":")[-1]
+        tipos[k] = tipos.get(k, 0) + 1
+    r = revisar(m, None, set(), 1)
+    clases: dict = {}
+    for p in r["pendiente"]:
+        clases[p["clase"]] = clases.get(p["clase"], 0) + 1
+    if m.suelo:
+        x0, x1, z0, z1 = -m.suelo[0] / 2, m.suelo[0] / 2, -m.suelo[1] / 2, m.suelo[1] / 2
+    elif objs:
+        xs, zs = [o["x"] for o in objs], [o["z"] for o in objs]
+        x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    else:
+        x0 = x1 = z0 = z1 = 0.0
+    area = max(1.0, (x1 - x0) * (z1 - z0))
+    ocupadas = {(math.floor((o["x"] - x0) / celda), math.floor((o["z"] - z0) / celda)) for o in objs}
+    nx, nz = max(1, math.ceil((x1 - x0) / celda)), max(1, math.ceil((z1 - z0) / celda))
+    vacias = [(i, j) for i in range(nx) for j in range(nz) if (i, j) not in ocupadas]
+    muestra = vacias[:: max(1, len(vacias) // 6)][:6]
+    luces = sum(1 for o, e in etqs if o["base"] == "luz" or _LUZ.search(e))
+    muros = sum(1 for o in objs if o["base"] == "muro")
+    return {
+        "objetos": len(objs), "area_m2": round(area), "por_tipo": dict(sorted(tipos.items(), key=lambda kv: -kv[1])[:15]),
+        "problemas": {"total": len(r["pendiente"]) + r["mas_pendientes"], "por_clase": clases, "ejemplos": [p["texto"] for p in r["pendiente"][:10]]},
+        "luces": {"cantidad": luces, "por_1000_m2": round(luces * 1000 / area, 2)},
+        "vegetacion": sum(1 for _o, e in etqs if _VEG.search(e)),
+        "construccion": {"muros": muros, "puertas": sum(1 for _o, e in etqs if _PUERTA.search(e)), "ventanas": sum(1 for _o, e in etqs if _VENTANA.search(e)),
+                         "asientos": sum(1 for _o, e in etqs if _ASIENTO.search(e))},
+        "zonas_vacias": {"celda_m": celda, "vacias": len(vacias), "de": nx * nz,
+                         "ejemplos": [{"x": round(x0 + (i + .5) * celda, 1), "z": round(z0 + (j + .5) * celda, 1)} for i, j in muestra]},
+        "terreno": {"relieve": bool(m.t), "agua": bool(m.t and m.t.get("agua") not in (None, -1))},
+        "rendimiento": {"objetos": len(objs), "modelos_importados": sum(1 for o in objs if o["tipo"].startswith("modelo:")),
+                        "aviso": "muchos objetos: agrupa o simplifica" if len(objs) > 3000 else ""},
+    }

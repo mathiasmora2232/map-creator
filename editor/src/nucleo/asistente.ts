@@ -152,6 +152,7 @@
     },
     medir: (e) => espacio('medir', { ...e, objetos: sinN(e.objetos), pares: (e.pares || []).map(sinN), cerca_de: e.cerca_de ? sinN([e.cerca_de])[0] : undefined }),
     buscar_espacio_libre: (e) => espacio('libre', e),
+    analizar_mapa: () => espacio('analizar', {}, { docs: frescos() }),
     async alinear_objetos(e) {
       const r = await espacio('alinear', { ...e, ids: sinN(e.ids), referencia: e.referencia ? sinN([e.referencia])[0] : undefined });
       const lista = r.cambios.map((c: any) => { const o = E.nuevos().get(c.id); const { id, ...d } = c; return o && cambioDe(o, d); }).filter(Boolean);
@@ -247,7 +248,7 @@
     }
   };
   const ETIQUETAS: Record<string, (e: any) => string> = {
-    estado_mapa: () => 'Mirando el mapa', buscar_catalogo: (e) => 'Buscando «' + (e.texto || '') + '» en el catálogo',
+    estado_mapa: () => 'Mirando el mapa', analizar_mapa: () => 'Analizando el mapa', buscar_catalogo: (e) => 'Buscando «' + (e.texto || '') + '» en el catálogo',
     generar_terreno: (e) => 'Generando terreno (' + ((window.OOProcedural && OOProcedural.ESTILOS[e.estilo]) || { n: e.estilo }).n + ')',
     colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', pintar_vegetacion: () => 'Pintando vegetación',
     borrar_objetos: (e) => 'Borrando ' + ((e.ids || []).length) + ' objetos', guardar_version: (e) => 'Guardando la versión «' + (e.nombre || '') + '»',
@@ -269,6 +270,7 @@
   #asis .asis-cab button:hover{background:var(--hover);color:var(--fg)}
   #asis .asis-msjs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.5}
   #asis .m-yo.m-adj{background:none;padding:0}
+  #asis .m-mj{background:none;padding:0;align-self:stretch;max-width:100%}
   #asis .m-yo{align-self:flex-end;background:var(--acc);color:var(--acc-fg,#fff);padding:8px 11px;border-radius:12px 12px 2px 12px;max-width:85%;white-space:pre-wrap}
   #asis .m-ia{align-self:flex-start;background:var(--panel2);padding:8px 11px;border-radius:12px 12px 12px 2px;max-width:92%}
   #asis .m-ia p{margin:0 0 6px}#asis .m-ia p:last-child{margin:0}#asis .m-ia ul{margin:0 0 6px;padding-left:18px}#asis .m-ia li{margin:2px 0}
@@ -339,7 +341,10 @@
         if (b.type === 'text' && b.text && m.role === 'user' && b.text.startsWith('<contexto>')) continue;
         if (b.type === 'text' && b.text && m.role === 'assistant') añadir('m-ia', formato(b.text));
         else if (b.type === 'text' && b.text && m.role === 'user') añadir('m-yo', esc(b.text));
-        else if (b.type === 'tool_use') {
+        else if (b.type === 'tool_use' && b.name === 'proponer_mejoras' && window.OOMejoras) {
+          const r = res.get(b.id);
+          añadir('m-mj', OOMejoras.html(b.id, b.input || {}, i === historial.length - 1 && !r && !activo(encargo) && !enviando, r ? String(r.content || '') : null));
+        } else if (b.type === 'tool_use') {
           const r = res.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc((ETIQUETAS[b.name] || (() => b.name))(b.input || {})));
           if (r && r.is_error) el.title = String(r.content || '');
           pintarPasos(pasosPor.get(b.id));
@@ -558,16 +563,17 @@
   }
 
   /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
-  async function enviar(texto?: string): Promise<void> {
+  async function enviar(texto?: string, eleccion?: { elegidas: number[] }): Promise<void> {
     const t = String(texto || '').trim(), ids: string[] = adj && texto !== undefined ? adj.ids() : [];
     if (enviando || ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+    if (eleccion) { creados = []; añadir('m-yo', eleccion.elegidas.length ? 'Aplicar ' + eleccion.elegidas.length + (eleccion.elegidas.length === 1 ? ' mejora' : ' mejoras') : 'Ninguna mejora'); }
     if (adj && adj.ocupado()) { añadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
     enviando = true; estadoForm();
     if (t || ids.length) { creados = []; if (historial.length) pintarTodo(); else msjs.innerHTML = ''; if (ids.length) añadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
     try {
       if (!sesion) sesion = await pedir(RUTA, 'POST', { origen: 'editor', proyecto: PROYECTO, mapa: A.mapa || undefined });
       const r = await pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/asistente', 'POST',
-        { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: PESTANA + '-' + Date.now() });
+        { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, eleccion, clave: PESTANA + '-' + Date.now() });
       if (ids.length) adj.vaciar();
       encargo = masNuevo(encargo, r.encargo);
       if (!fuente) mirar();
@@ -590,6 +596,22 @@
 
   /* adjuntos: imágenes, PDF y modelos (sitio/src/adjuntos.ts, empaquetado en js/lib/adjuntos.js); se pueden soltar en toda la ventana del chat */
   const adj = window.OOAdjuntos ? OOAdjuntos.montar({ form, ta, zona: caja }) : null;
+  /* «Proponer mejoras»: tarjetas de proponer_mejoras (elegir, Ver con la vista en vivo, ideas para seguir) */
+  if (window.OOMejoras) OOMejoras.enlazar(msjs, (id: string) => {
+    for (const m of historial) if (m.role === 'assistant' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.id === id) return b.input || null;
+    return null;
+  }, {
+    aplicar: (elegidas: number[]) => { enviar(undefined, { elegidas }); },
+    escribir: (texto: string) => { enviar(texto); },
+    ver: (m: any) => {
+      const keys = (m.ids || []).map((i: any) => String(i)).filter((k: string) => A.cajaEntidad && !A.cajaEntidad(k).isEmpty?.());
+      const cajas: any[] = keys.map((k: string) => A.cajaEntidad(k));
+      if (m.zona && isFinite(+m.zona.x) && isFinite(+m.zona.z)) { const r = Math.max(1, +m.zona.radio || 3), y = window.OOTerreno ? OOTerreno.alturaEn(+m.zona.x, +m.zona.z) : 0; cajas.push(new THREE.Box3(new THREE.Vector3(+m.zona.x - r, y, +m.zona.z - r), new THREE.Vector3(+m.zona.x + r, y + 2, +m.zona.z + r))); }
+      if (!cajas.length) return;
+      if (window.OOAsistenteVivo) OOAsistenteVivo.resaltar(cajas, 0x2f80ed);
+      const b = new THREE.Box3(); cajas.forEach((c) => b.union(c)); if (A.vista === 'caminar') A.ponerVista('3d'); A.encuadrarCaja(b.expandByScalar(4));
+    }
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (activo(encargo)) { detener(); return; }

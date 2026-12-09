@@ -5,6 +5,7 @@
    Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
    #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
 import { htmlAdjuntosDe, montarAdjuntos, type Adjuntos } from '../../adjuntos';
+import { enlazarPropuestas, htmlPropuesta, type Propuesta } from '../../mejoras';
 import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
 import { $ } from '../../dom';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, type Encargo, type ErrorEncargo } from '../../encargo';
@@ -47,7 +48,7 @@ const ETIQUETAS: Record<string, string> = {
   listar_versiones: 'Mirando las versiones', restaurar_version: 'Restaurando una versión', buscar_biblioteca: 'Buscando en la biblioteca', leer_modelo: 'Leyendo el modelo', cambiar_modelo: 'Guardando una versión nueva del modelo', historial_modelo: 'Mirando las versiones del modelo', volver_a_version: 'Volviendo a una versión del modelo',
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
   publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
-  altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa',
+  altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa', analizar_mapa: 'Analizando el mapa',
   // las del editor y el creador (sus conversaciones también se leen aquí)
   estado_mapa: 'Mirando el mapa', construir: 'Construyendo', pintar_vegetacion: 'Pintando vegetación', medir: 'Midiendo', deshacer: 'Deshaciendo',
   ver_modelo: 'Mirando el modelo', definir_modelo: 'Cambiando el modelo',
@@ -107,7 +108,10 @@ function pintar(): void {
     if (typeof m.content === 'string') { añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(m.content) : formato(m.content)); continue; }
     for (const b of m.content || []) {
       if (b.type === 'text' && b.text && !(m.role === 'user' && b.text.startsWith(CONTEXTO))) añadir(m.role === 'user' ? 'm-yo' : 'm-ia', m.role === 'user' ? esc(b.text) : formato(b.text));
-      else if (b.type === 'tool_use') {
+      else if (b.type === 'tool_use' && b.name === 'proponer_mejoras') {
+        const r = resultados.get(b.id);
+        añadir('m-mj', htmlPropuesta(b.id, (b.input || {}) as Propuesta, i === historial.length - 1 && !r && !activo(encargo) && !ocupado && !soloLeer(), r ? String(r.content || '') : null));
+      } else if (b.type === 'tool_use') {
         const r = resultados.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
         if ((b.name === 'crear_modelo' || b.name === 'cambiar_modelo' || b.name === 'volver_a_version') && r && !r.is_error) tarjetaModelo(String(r.content || ''));
@@ -164,9 +168,10 @@ function seguir(): void {
 }
 
 /** Manda un mensaje (o, sin texto, sigue lo que quedó a medias): crea el encargo y el servidor hace el resto. */
-async function enviar(texto?: string): Promise<void> {
+async function enviar(texto?: string, eleccion?: { elegidas: number[] }): Promise<void> {
   const t = String(texto || '').trim(), ids = adj && texto !== undefined ? adj.ids() : [];
   if (ocupado || activo(encargo) || (texto !== undefined && !t && !ids.length)) return;
+  if (eleccion) añadir('m-yo', eleccion.elegidas.length ? 'Aplicar ' + eleccion.elegidas.length + (eleccion.elegidas.length === 1 ? ' mejora' : ' mejoras') : 'Ninguna mejora');
   if (adj && adj.ocupado()) { añadir('m-her av', 'Espera a que terminen de subir los adjuntos.'); return; }
   ocupado = true; estadoForm();
   if (t || ids.length) { if (!historial.length) { const c = caja(); if (c) c.innerHTML = ''; } if (ids.length) añadir('m-yo', '📎 ' + ids.length + (ids.length === 1 ? ' adjunto' : ' adjuntos')); if (t) añadir('m-yo', esc(t)); añadir('m-her va', 'Enviando'); }
@@ -176,7 +181,7 @@ async function enviar(texto?: string): Promise<void> {
       if (caja()) history.replaceState(null, '', '#asistente?s=' + sesion.id);
       pintarCabecera();
     }
-    const r = await pedir<{ encargo: Encargo }>('/api/asistente', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, clave: nuevaClave() });
+    const r = await pedir<{ encargo: Encargo }>('/api/asistente', { version: 2, sesion: sesion.id, desde: historial.length, mensaje: t || undefined, adjuntos: ids.length ? ids : undefined, eleccion, clave: nuevaClave() });
     if (ids.length && adj) adj.vaciar();
     encargo = masNuevo(encargo, r.encargo);
     if (!dejarDeMirar) seguir();
@@ -349,6 +354,15 @@ export async function vistaAsistente(): Promise<void> {
   pintarCabecera(); refrescarLista(); pintar(); estadoForm(); seguir();
   const f = $('#chatForm') as HTMLFormElement | null, ta = $('#chatTexto') as HTMLTextAreaElement | null;
   adj = null;
+  const cajaM = caja();
+  if (cajaM) enlazarPropuestas(cajaM, (id) => {
+    for (const m of historial) if (m.role === 'assistant' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.id === id) return (b.input || null) as Propuesta | null;
+    return null;
+  }, {
+    aplicar: (elegidas) => { void enviar(undefined, { elegidas }); },
+    escribir: (texto) => { void enviar(texto); },
+    ver: (m) => { const s = sesion; if (s && s.proyecto) location.href = `/editor/?p=${encodeURIComponent(s.proyecto.id)}&m=${encodeURIComponent(s.proyecto.mapa)}`; else if (m.piezas && s && s.asset) location.href = urlCreador({ id: s.asset.id }); }
+  });
   if (f && ta) {
     adj = montarAdjuntos({ form: f, ta, zona: f.closest('.chat') as HTMLElement || f });
     f.addEventListener('submit', e => {
