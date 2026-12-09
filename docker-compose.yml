@@ -53,6 +53,23 @@ services:
     ports:
       - "${PUERTO_APP:-8000}:8000"
 
+  # Puerta de entrada en Rust (docs/PLAN_RUST.md, fase 0): reenvía a la app lo que Rust todavía no contesta. No arranca si no se
+  # pide el perfil «rust»; para que reciba el tráfico hay que apuntar el túnel a su puerto (ver servidor/README.md).
+  puerta:
+    build:
+      context: servidor
+      dockerfile: Dockerfile
+    profiles: ["rust"]
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      OO_PYTHON_URL: http://app:8000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mapcreator}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mapcreator}
+      OO_RUTAS_RUST: ${OO_RUTAS_RUST:-}
+      OO_SOMBRA: ${OO_SOMBRA:-GET /api/salud}
+    ports:
+      - "${PUERTO_PUERTA:-8080}:8080"
+
   caddy:
     image: caddy:2-alpine
     profiles: ["produccion"]

@@ -1,10 +1,11 @@
 /* Puente con el motor de Rust (motor/ → editor/wasm/motor.wasm). Carga el .wasm en segundo plano; mientras no esté (o si falla,
    o en un navegador sin WebAssembly) cada función devuelve null y quien la llama usa su versión en TypeScript.
    window.OOMotor = { listo: Promise<boolean>, activo(), crc32(Uint8Array) → number | null, glb(paquete) → Uint8Array | null,
-   terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null, version } */
+   terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null,
+   convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 4;
+  const VERSION_INTERFAZ = 5;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -69,5 +70,20 @@
     } catch (err) { console.warn('motor.wasm textura:', err); return null; }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, version: VERSION_INTERFAZ };
+  /* GLB → FBX binario 7.4, OBJ + MTL en un ZIP o .unitypackage (nucleo/, en Rust). Solo existe en el motor: sin él, null. */
+  const FORMATOS = { fbx: 1, obj: 2, unitypackage: 3 } as const;
+  const ERRORES: Record<number, string> = { 1: 'formato desconocido', 2: 'no es un GLB', 3: 'el GLB está cortado', 4: 'el GLB tiene el JSON roto', 5: 'el GLB tiene un índice fuera de rango', 6: 'el mapa es demasiado grande' };
+  function convertir(formato: keyof typeof FORMATOS, glbBytes: Uint8Array, nombre: string, colisiones: boolean): { datos: Uint8Array } | { error: string } | null {
+    if (!ex || !ex.convertir) return null;
+    const nom = new TextEncoder().encode(nombre || 'Mapa'), nn = nom.length, pn = ex.reservar(nn);
+    try {
+      new Uint8Array(ex.memory.buffer, pn, nn).set(nom);
+      const r = conBytes(glbBytes, (p, n) => ex.convertir(FORMATOS[formato], p, n, pn, nn, colisiones ? 1 : 0));
+      if (r !== 0) return { error: ERRORES[r] || 'código ' + r };
+      const datos = new Uint8Array(ex.memory.buffer, ex.convertido_ptr(), ex.convertido_len()).slice(); ex.convertido_soltar(); return { datos };
+    } catch (err) { console.warn('motor.wasm convertir:', err); return { error: (err && (err as Error).message) || 'el motor falló' }; }
+    finally { ex.liberar(pn, nn); }
+  }
+
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, convertir, version: VERSION_INTERFAZ };
 })();

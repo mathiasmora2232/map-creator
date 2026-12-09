@@ -149,7 +149,11 @@ impl Ruido {
         let (ba, bb) = (p[p[xi + 1] as usize + yi], p[p[xi + 1] as usize + yi + 1]);
         let l = |a: f64, b: f64, t: f64| a + (b - a) * t;
         let x1 = l(Self::grad(aa, dx, dy), Self::grad(ba, dx - 1.0, dy), u);
-        let x2 = l(Self::grad(ab, dx, dy - 1.0), Self::grad(bb, dx - 1.0, dy - 1.0), u);
+        let x2 = l(
+            Self::grad(ab, dx, dy - 1.0),
+            Self::grad(bb, dx - 1.0, dy - 1.0),
+            u,
+        );
         l(x1, x2, v) * 0.97
     }
     /// fBm normalizado a [-1, 1]
@@ -167,7 +171,10 @@ impl Ruido {
     fn crestas(&self, x: f64, y: f64, octavas: u32, persistencia: f64) -> f64 {
         let (mut a, mut f, mut s, mut n, mut peso) = (1.0, 1.0, 0.0, 0.0, 1.0f64);
         for o in 0..octavas {
-            let mut v = 1.0 - self.en(x * f + o as f64 * 31.7, y * f + o as f64 * 3.3).abs();
+            let mut v = 1.0
+                - self
+                    .en(x * f + o as f64 * 31.7, y * f + o as f64 * 3.3)
+                    .abs();
             v *= v;
             v *= peso;
             peso = (v * 2.0).clamp(0.0, 1.0);
@@ -273,10 +280,19 @@ fn erosionar(h: &mut [f64], fijo: &[bool], nx: usize, nz: usize, gotas: usize, r
             let (alt2, _, _) = altura_grad(h, x, y);
             let dh = alt2 - alt;
             let cap = (-dh * vel * agua * capacidad).max(min_cap);
-            let pesos = [(k, (1.0 - u) * (1.0 - v)), (k + 1, u * (1.0 - v)), (k + nx, (1.0 - u) * v), (k + nx + 1, u * v)];
+            let pesos = [
+                (k, (1.0 - u) * (1.0 - v)),
+                (k + 1, u * (1.0 - v)),
+                (k + nx, (1.0 - u) * v),
+                (k + nx + 1, u * v),
+            ];
             if sed > cap || dh > 0.0 {
                 // dejar: si sube, rellena el hueco; si no, la parte que sobra
-                let dejar = if dh > 0.0 { dh.min(sed) } else { (sed - cap) * deposito };
+                let dejar = if dh > 0.0 {
+                    dh.min(sed)
+                } else {
+                    (sed - cap) * deposito
+                };
                 sed -= dejar;
                 for (c, w) in pesos {
                     if !fijo[c] {
@@ -303,7 +319,9 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
     let (nx, nz) = (p.nx.max(2), p.nz.max(2));
     let n = nx * nz;
     let paso = if p.paso > 0.0 { p.paso } else { 1.0 };
-    let prot: Vec<bool> = (0..n).map(|k| protegido.get(k).copied().unwrap_or(false)).collect();
+    let prot: Vec<bool> = (0..n)
+        .map(|k| protegido.get(k).copied().unwrap_or(false))
+        .collect();
     let ruido = Ruido::nuevo(p.semilla);
     let ruido_h = Ruido::nuevo(p.semilla.wrapping_mul(31).wrapping_add(7)); // humedad
     let ruido_w = Ruido::nuevo(p.semilla.wrapping_add(1234)); // deformación del dominio
@@ -323,7 +341,11 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             }
         }
     }
-    let (cx, cz) = if np > 0 { (cx / np as f64 * paso, cz / np as f64 * paso) } else { (ancho_m / 2.0, largo_m / 2.0) };
+    let (cx, cz) = if np > 0 {
+        (cx / np as f64 * paso, cz / np as f64 * paso)
+    } else {
+        (ancho_m / 2.0, largo_m / 2.0)
+    };
     let radio = (ancho_m.min(largo_m) / 2.0).max(paso);
     // río: una curva que cruza de oeste a este y pasa al norte o al sur del mapa
     let lado = if azar.f() < 0.5 { -1.0 } else { 1.0 };
@@ -336,13 +358,17 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             let (x, z) = (i as f64 * paso, j as f64 * paso);
             let (wx, wz) = (
                 x + ruido_w.fbm(x / escala * 0.5, z / escala * 0.5, 3, 0.5) * escala * 0.35,
-                z + ruido_w.fbm(x / escala * 0.5 + 40.0, z / escala * 0.5 - 40.0, 3, 0.5) * escala * 0.35,
+                z + ruido_w.fbm(x / escala * 0.5 + 40.0, z / escala * 0.5 - 40.0, 3, 0.5)
+                    * escala
+                    * 0.35,
             );
             let (sx, sz) = (wx / escala, wz / escala);
             let f = ruido.fbm(sx, sz, octavas, pers);
             let v = match p.estilo {
                 Estilo::Llanura => 0.25 * f,
-                Estilo::Colinas => 0.15 + 0.6 * ruido.fbm(sx * 0.7, sz * 0.7, octavas.min(5), pers * 0.8),
+                Estilo::Colinas => {
+                    0.15 + 0.6 * ruido.fbm(sx * 0.7, sz * 0.7, octavas.min(5), pers * 0.8)
+                }
                 Estilo::Montanas => {
                     let c = ruido.crestas(sx * 0.6, sz * 0.6, octavas + 1, pers + 0.1);
                     1.2 * c.powf(1.6) + 0.15 * f
@@ -385,7 +411,8 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             let mut m = h[k] * p.altura;
             if p.rio {
                 let (x, z) = (i as f64 * paso, j as f64 * paso);
-                let linea = cz + desv * (0.6 + 0.4 * (x / ancho_m * core::f64::consts::PI * 1.3).sin())
+                let linea = cz
+                    + desv * (0.6 + 0.4 * (x / ancho_m * core::f64::consts::PI * 1.3).sin())
                     + ruido_w.fbm(x / (escala * 1.5), 11.0, 3, 0.5) * escala * 0.6;
                 let d = (z - linea).abs();
                 let medio = p.ancho_rio.max(paso) / 2.0;
@@ -393,19 +420,39 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
                 let w = 1.0 - suave(medio, medio * 2.5 + paso, d);
                 m = m * (1.0 - w) + fondo * w;
             }
-            let w = if np == 0 { 1.0 } else { suave(0.0, trans as f64, dist_prot[k] as f64) };
+            let w = if np == 0 {
+                1.0
+            } else {
+                suave(0.0, trans as f64, dist_prot[k] as f64)
+            };
             alt[k] = if prot[k] { 0.0 } else { (m * w) as f32 };
         }
     }
 
     // ── 4. zonas ──
-    let agua_m: Vec<bool> = alt.iter().enumerate().map(|(k, &a)| !prot[k] && (a as f64) < agua).collect();
+    let agua_m: Vec<bool> = alt
+        .iter()
+        .enumerate()
+        .map(|(k, &a)| !prot[k] && (a as f64) < agua)
+        .collect();
     let dist_agua = distancia(&agua_m, nx, nz);
     let mut zonas = vec![SIN_PINTAR; n];
     let pend = |alt: &[f32], i: usize, j: usize| -> f64 {
         let k = j * nx + i;
-        let gx = if i == 0 { alt[k + 1] - alt[k] } else if i + 1 == nx { alt[k] - alt[k - 1] } else { (alt[k + 1] - alt[k - 1]) * 0.5 };
-        let gz = if j == 0 { alt[k + nx] - alt[k] } else if j + 1 == nz { alt[k] - alt[k - nx] } else { (alt[k + nx] - alt[k - nx]) * 0.5 };
+        let gx = if i == 0 {
+            alt[k + 1] - alt[k]
+        } else if i + 1 == nx {
+            alt[k] - alt[k - 1]
+        } else {
+            (alt[k + 1] - alt[k - 1]) * 0.5
+        };
+        let gz = if j == 0 {
+            alt[k + nx] - alt[k]
+        } else if j + 1 == nz {
+            alt[k] - alt[k - nx]
+        } else {
+            (alt[k + nx] - alt[k - nx]) * 0.5
+        };
         ((gx * gx + gz * gz) as f64).sqrt() / paso
     };
     let desierto = matches!(p.estilo, Estilo::Dunas) || p.humedad < -0.5;
@@ -423,9 +470,14 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             let s = pend(&alt, i, j);
             let (x, z) = (i as f64 * paso, j as f64 * paso);
             let cerca_agua = (dist_agua[k] as f64 * paso).min(1e6);
-            let hum = ruido_h.fbm(x / (escala * 1.3), z / (escala * 1.3), 4, 0.5) * 0.8 + p.humedad * 0.6
+            let hum = ruido_h.fbm(x / (escala * 1.3), z / (escala * 1.3), 4, 0.5) * 0.8
+                + p.humedad * 0.6
                 + 0.5 * (-cerca_agua / 25.0).exp()
-                - if p.nieve > 0.0 { (a / p.nieve).clamp(0.0, 1.0) * 0.4 } else { 0.0 };
+                - if p.nieve > 0.0 {
+                    (a / p.nieve).clamp(0.0, 1.0) * 0.4
+                } else {
+                    0.0
+                };
             zonas[k] = if p.nieve > 0.0 && a > p.nieve && s < 1.4 {
                 NIEVE
             } else if s > 0.8 {
@@ -433,7 +485,11 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             } else if a < agua + 0.9 && cerca_agua < 10.0 {
                 ARENA
             } else if desierto {
-                if hum > 0.35 { TIERRA } else { ARENA }
+                if hum > 0.35 {
+                    TIERRA
+                } else {
+                    ARENA
+                }
             } else if hum > 0.25 {
                 BOSQUE
             } else if hum < -0.3 || s > 0.5 {
@@ -457,7 +513,10 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
                 if x > ancho_m || z > largo_m {
                     continue;
                 }
-                let (i, j) = (((x / paso).round() as usize).min(nx - 1), ((z / paso).round() as usize).min(nz - 1));
+                let (i, j) = (
+                    ((x / paso).round() as usize).min(nx - 1),
+                    ((z / paso).round() as usize).min(nz - 1),
+                );
                 let k = j * nx + i;
                 if prot[k] || (dist_prot[k] as f64) * paso < 3.0 || pend(&alt, i, j) > 0.7 {
                     continue;
@@ -480,7 +539,11 @@ pub fn generar(p: &Parametros, protegido: &[bool]) -> Resultado {
             }
         }
     }
-    Resultado { alturas: alt, zonas, plantas }
+    Resultado {
+        alturas: alt,
+        zonas,
+        plantas,
+    }
 }
 
 /// Lee los parámetros del arreglo plano que manda el editor (ver `editor/src/mapa/terreno_procedural.ts`).
@@ -489,7 +552,12 @@ pub fn parametros_de(v: &[f64]) -> Option<Parametros> {
         return None;
     }
     let (nx, nz) = (v[0] as usize, v[1] as usize);
-    if nx < 2 || nz < 2 || nx > 4096 || nz > 4096 || !(v[2] > 0.0) {
+    if nx < 2
+        || nz < 2
+        || nx > 4096
+        || nz > 4096
+        || v[2].partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater)
+    {
         return None;
     }
     Some(Parametros {
@@ -520,18 +588,46 @@ mod pruebas {
 
     fn base(estilo: Estilo) -> Parametros {
         Parametros {
-            nx: 120, nz: 100, paso: 2.0, x0: -100.0, z0: -80.0, semilla: 7, estilo, altura: 25.0, escala: 60.0, rugosidad: 0.5,
-            erosion: 0.4, nivel_agua: -0.5, humedad: 0.0, densidad: 3.0, transicion: 20.0, nieve: 0.0, rio: false, ancho_rio: 8.0,
+            nx: 120,
+            nz: 100,
+            paso: 2.0,
+            x0: -100.0,
+            z0: -80.0,
+            semilla: 7,
+            estilo,
+            altura: 25.0,
+            escala: 60.0,
+            rugosidad: 0.5,
+            erosion: 0.4,
+            nivel_agua: -0.5,
+            humedad: 0.0,
+            densidad: 3.0,
+            transicion: 20.0,
+            nieve: 0.0,
+            rio: false,
+            ancho_rio: 8.0,
         }
     }
     fn mascara(p: &Parametros) -> Vec<bool> {
         // un rectángulo en el centro, como un mapa construido
-        (0..p.nx * p.nz).map(|k| { let (i, j) = (k % p.nx, k / p.nx); (50..70).contains(&i) && (40..60).contains(&j) }).collect()
+        (0..p.nx * p.nz)
+            .map(|k| {
+                let (i, j) = (k % p.nx, k / p.nx);
+                (50..70).contains(&i) && (40..60).contains(&j)
+            })
+            .collect()
     }
 
     #[test]
     fn determinista_y_sin_nan() {
-        for e in [Estilo::Llanura, Estilo::Colinas, Estilo::Montanas, Estilo::Valle, Estilo::Isla, Estilo::Dunas] {
+        for e in [
+            Estilo::Llanura,
+            Estilo::Colinas,
+            Estilo::Montanas,
+            Estilo::Valle,
+            Estilo::Isla,
+            Estilo::Dunas,
+        ] {
             let p = base(e);
             let m = mascara(&p);
             let a = generar(&p, &m);
@@ -541,8 +637,17 @@ mod pruebas {
             assert_eq!(a.plantas, b.plantas, "{e:?}");
             assert!(a.alturas.iter().all(|v| v.is_finite()), "{e:?}");
             assert!(a.alturas.iter().all(|v| v.abs() < 200.0), "{e:?}");
-            let otra = generar(&Parametros { semilla: 8, ..p.clone() }, &m);
-            assert_ne!(a.alturas, otra.alturas, "otra semilla, otro terreno ({e:?})");
+            let otra = generar(
+                &Parametros {
+                    semilla: 8,
+                    ..p.clone()
+                },
+                &m,
+            );
+            assert_ne!(
+                a.alturas, otra.alturas,
+                "otra semilla, otro terreno ({e:?})"
+            );
         }
     }
 
@@ -562,7 +667,10 @@ mod pruebas {
         assert!(r.alturas[borde].abs() < 1.0, "borde {}", r.alturas[borde]);
         // ninguna planta encima del mapa construido
         for t in r.plantas.chunks(3) {
-            let (i, j) = (((t[0] as f64 - p.x0) / p.paso).round() as usize, ((t[1] as f64 - p.z0) / p.paso).round() as usize);
+            let (i, j) = (
+                ((t[0] as f64 - p.x0) / p.paso).round() as usize,
+                ((t[1] as f64 - p.z0) / p.paso).round() as usize,
+            );
             assert!(!m[j * p.nx + i]);
         }
     }
@@ -580,17 +688,24 @@ mod pruebas {
                 assert!((r.alturas[k] as f64) < p.nivel_agua);
             }
         }
-        let rio = Parametros { rio: true, ..base(Estilo::Colinas) };
+        let rio = Parametros {
+            rio: true,
+            ..base(Estilo::Colinas)
+        };
         let rr = generar(&rio, &mascara(&rio));
         assert!(rr.zonas.iter().filter(|&&v| v == AGUA).count() > 100);
     }
 
     #[test]
     fn montanas_con_nieve_y_roca_dunas_de_arena() {
-        let p = Parametros { nieve: 18.0, altura: 40.0, ..base(Estilo::Montanas) };
+        let p = Parametros {
+            nieve: 18.0,
+            altura: 40.0,
+            ..base(Estilo::Montanas)
+        };
         let r = generar(&p, &mascara(&p));
-        assert!(r.zonas.iter().any(|&z| z == NIEVE));
-        assert!(r.zonas.iter().any(|&z| z == ROCA));
+        assert!(r.zonas.contains(&NIEVE));
+        assert!(r.zonas.contains(&ROCA));
         let d = base(Estilo::Dunas);
         let rd = generar(&d, &mascara(&d));
         let arena = rd.zonas.iter().filter(|&&z| z == ARENA).count();
@@ -600,12 +715,18 @@ mod pruebas {
 
     #[test]
     fn bosque_con_arboles_y_parametros_validos() {
-        let p = Parametros { humedad: 0.8, ..base(Estilo::Colinas) };
+        let p = Parametros {
+            humedad: 0.8,
+            ..base(Estilo::Colinas)
+        };
         let r = generar(&p, &mascara(&p));
         assert!(r.plantas.chunks(3).filter(|t| t[2] as u8 == ARBOL).count() > 50);
         assert!(parametros_de(&[0.0; 5]).is_none());
         let mut v = [0.0; 18];
-        v[0] = 10.0; v[1] = 10.0; v[2] = 2.0; v[9] = 5.0; // agua positiva → se baja a -0.05
+        v[0] = 10.0;
+        v[1] = 10.0;
+        v[2] = 2.0;
+        v[9] = 5.0; // agua positiva → se baja a -0.05
         assert!(parametros_de(&v).unwrap().nivel_agua < 0.0);
     }
 }

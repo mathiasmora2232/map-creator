@@ -511,7 +511,10 @@ details.zona input[type=color]{width:30px;height:26px}
 .menu-exportar{max-height:calc(100vh - 70px);overflow:auto}
 .menu-exportar .menu-tit{display:flex;align-items:center;gap:7px}
 .motor{font:600 9.5px/1 var(--mono);letter-spacing:.04em;padding:3px 5px;border-radius:4px;color:#fff;text-transform:uppercase}
-.motor-unity{background:#222c37}.motor-godot{background:#478cbf}.motor-gltf{background:#6b8e23}
+.motor-unity{background:#222c37}.motor-godot{background:#478cbf}.motor-gltf{background:#6b8e23}.motor-fbx{background:#7a4fb5}.motor-obj{background:#8a6d3b}
+.menu-exportar .guia-formatos{font-size:12px;line-height:1.45;color:var(--fg2);padding:6px 10px 8px;max-width:360px}
+.menu-exportar .guia-formatos b{color:var(--fg)}
+.menu-exportar .menu-tit small{text-transform:none;letter-spacing:0;font-size:11.5px;margin-left:auto;opacity:.85}
 :root[data-theme="dark"] .motor-unity,.modo-oscuro .motor-unity{background:#4a5563}
 .menu-exportar .ayuda-exp{color:var(--acc);font-size:12.5px}
 .modo-nube [data-solo-local]{display:none}

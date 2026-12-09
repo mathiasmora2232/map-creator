@@ -1,6 +1,6 @@
 # Carpetas del asistente (sesiones estilo «Proyectos») — diseño
 
-Estado: **propuesta para revisar**; todavía no está programada.
+Estado: **propuesta para revisar**; todavía no está programada. Se une con Juegos: ver `DISENO_JUEGOS.md` → «Carpetas: cómo se unen».
 
 ![Carpeta abierta](img/carpetas_boceto.png)
 ![Conversación dentro de una carpeta](img/carpetas_chat_boceto.png)

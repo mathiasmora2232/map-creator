@@ -108,13 +108,13 @@ fn num32(s: &mut String, v: f32) {
         s.push('0');
     }
 }
-fn texto<'a>(t: &'a [u8], (o, n): (usize, usize)) -> Result<&'a str, Fallo> {
+fn texto(t: &[u8], (o, n): (usize, usize)) -> Result<&str, Fallo> {
     let fin = o.checked_add(n).ok_or(Fallo::Rango)?;
     let b = t.get(o..fin).ok_or(Fallo::Rango)?;
     core::str::from_utf8(b).map_err(|_| Fallo::Utf8)
 }
 fn rellenar(v: &mut Vec<u8>, a: usize, con: u8) {
-    while v.len() % a != 0 {
+    while !v.len().is_multiple_of(a) {
         v.push(con);
     }
 }
@@ -131,15 +131,33 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
     if l.u32()? != VERSION_PAQUETE {
         return Err(Fallo::Version);
     }
-    let (n_nodos, n_mallas, n_geos, n_attrs) = (l.u32()? as usize, l.u32()? as usize, l.u32()? as usize, l.u32()? as usize);
+    let (n_nodos, n_mallas, n_geos, n_attrs) = (
+        l.u32()? as usize,
+        l.u32()? as usize,
+        l.u32()? as usize,
+        l.u32()? as usize,
+    );
     let len_cab = l.u32()? as usize;
     let cabecera = core::str::from_utf8(l.bytes(len_cab)?).map_err(|_| Fallo::Utf8)?;
     l.alinear(4)?;
 
     let mut nodos = Vec::with_capacity(n_nodos);
     for _ in 0..n_nodos {
-        let (padre, malla, luz, con_m, o, n) = (l.i32()?, l.i32()?, l.i32()?, l.u32()?, l.u32()? as usize, l.u32()? as usize);
-        nodos.push(Nodo { padre, malla, luz, matriz: if con_m != 0 { Some([0.0; 16]) } else { None }, txt: (o, n) });
+        let (padre, malla, luz, con_m, o, n) = (
+            l.i32()?,
+            l.i32()?,
+            l.i32()?,
+            l.u32()?,
+            l.u32()? as usize,
+            l.u32()? as usize,
+        );
+        nodos.push(Nodo {
+            padre,
+            malla,
+            luz,
+            matriz: if con_m != 0 { Some([0.0; 16]) } else { None },
+            txt: (o, n),
+        });
     }
     l.alinear(8)?;
     for nd in nodos.iter_mut() {
@@ -161,23 +179,48 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
         if g < 0 || g as usize >= n_geos {
             return Err(Fallo::Indice);
         }
-        mallas.push(Malla { geo: g as usize, mat: m, txt: (o, n) });
+        mallas.push(Malla {
+            geo: g as usize,
+            mat: m,
+            txt: (o, n),
+        });
     }
     let mut geos = Vec::with_capacity(n_geos);
     for _ in 0..n_geos {
-        let (a0, na, ti, ni, oi) = (l.u32()? as usize, l.u32()? as usize, l.u32()?, l.u32()? as usize, l.u32()? as usize);
-        if a0.checked_add(na).map_or(true, |f| f > n_attrs) || ti > 2 {
+        let (a0, na, ti, ni, oi) = (
+            l.u32()? as usize,
+            l.u32()? as usize,
+            l.u32()?,
+            l.u32()? as usize,
+            l.u32()? as usize,
+        );
+        if a0.checked_add(na).is_none_or(|f| f > n_attrs) || ti > 2 {
             return Err(Fallo::Indice);
         }
-        geos.push(Geo { attrs: a0..a0 + na, tipo_ind: ti, n_ind: ni, off_ind: oi });
+        geos.push(Geo {
+            attrs: a0..a0 + na,
+            tipo_ind: ti,
+            n_ind: ni,
+            off_ind: oi,
+        });
     }
     let mut attrs = Vec::with_capacity(n_attrs);
     for _ in 0..n_attrs {
-        let (clase, comp, cuenta, off) = (l.u32()?, l.u32()? as usize, l.u32()? as usize, l.u32()? as usize);
+        let (clase, comp, cuenta, off) = (
+            l.u32()?,
+            l.u32()? as usize,
+            l.u32()? as usize,
+            l.u32()? as usize,
+        );
         if clase > 3 || !(1..=4).contains(&comp) {
             return Err(Fallo::Indice);
         }
-        attrs.push(Attr { clase, comp, cuenta, off });
+        attrs.push(Attr {
+            clase,
+            comp,
+            cuenta,
+            off,
+        });
     }
     let len_datos = l.u32()? as usize;
     let datos = l.bytes(len_datos)?;
@@ -200,7 +243,9 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
             let a = &attrs[ai];
             let n_f = a.cuenta.checked_mul(a.comp).ok_or(Fallo::Rango)?;
             let len = n_f.checked_mul(4).ok_or(Fallo::Rango)?;
-            let src = datos.get(a.off..a.off.checked_add(len).ok_or(Fallo::Rango)?).ok_or(Fallo::Rango)?;
+            let src = datos
+                .get(a.off..a.off.checked_add(len).ok_or(Fallo::Rango)?)
+                .ok_or(Fallo::Rango)?;
             rellenar(&mut bin, 4, 0);
             let ini = bin.len();
             let mut mn = [f32::INFINITY; 4];
@@ -212,7 +257,11 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
                     let (x, y, z) = (f32_en(src, i), f32_en(src, i + 4), f32_en(src, i + 8));
                     let len = (x * x + y * y + z * z).sqrt();
                     let k = if len > 1e-12 { 1.0 / len } else { 0.0 };
-                    let c = if len > 1e-12 { [x * k, y * k, z * k] } else { [0.0, 1.0, 0.0] };
+                    let c = if len > 1e-12 {
+                        [x * k, y * k, z * k]
+                    } else {
+                        [0.0, 1.0, 0.0]
+                    };
                     for (j, val) in c.iter().enumerate() {
                         mn[j] = mn[j].min(*val);
                         mx[j] = mx[j].max(*val);
@@ -221,8 +270,8 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
                 }
             } else {
                 bin.extend_from_slice(src);
-                for (k, c) in src.chunks_exact(4).enumerate() {
-                    let val = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                for (k, c) in src.as_chunks::<4>().0.iter().enumerate() {
+                    let val = f32::from_le_bytes(*c);
                     let j = k % a.comp;
                     mn[j] = mn[j].min(val);
                     mx[j] = mx[j].max(val);
@@ -232,22 +281,26 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
                 vistas.push(',');
                 accs.push(',');
             }
-            let _ = write!(vistas, "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}}", ini, len);
+            let _ = write!(
+                vistas,
+                "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}}",
+                ini, len
+            );
             let _ = write!(accs, "{{\"bufferView\":{},\"byteOffset\":0,\"componentType\":5126,\"count\":{},\"type\":\"{}\"", n_acc, a.cuenta, TIPOS[a.comp]);
             if a.cuenta > 0 {
                 accs.push_str(",\"max\":[");
-                for j in 0..a.comp {
+                for (j, &v) in mx.iter().take(a.comp).enumerate() {
                     if j > 0 {
                         accs.push(',');
                     }
-                    num32(&mut accs, mx[j]);
+                    num32(&mut accs, v);
                 }
                 accs.push_str("],\"min\":[");
-                for j in 0..a.comp {
+                for (j, &v) in mn.iter().take(a.comp).enumerate() {
                     if j > 0 {
                         accs.push(',');
                     }
-                    num32(&mut accs, mn[j]);
+                    num32(&mut accs, v);
                 }
                 accs.push(']');
             }
@@ -258,7 +311,9 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
         if g.tipo_ind != 0 {
             let tam = if g.tipo_ind == 1 { 2 } else { 4 };
             let len = g.n_ind.checked_mul(tam).ok_or(Fallo::Rango)?;
-            let src = datos.get(g.off_ind..g.off_ind.checked_add(len).ok_or(Fallo::Rango)?).ok_or(Fallo::Rango)?;
+            let src = datos
+                .get(g.off_ind..g.off_ind.checked_add(len).ok_or(Fallo::Rango)?)
+                .ok_or(Fallo::Rango)?;
             rellenar(&mut bin, 4, 0);
             let ini = bin.len();
             bin.extend_from_slice(src);
@@ -266,7 +321,11 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
                 vistas.push(',');
                 accs.push(',');
             }
-            let _ = write!(vistas, "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}", ini, len);
+            let _ = write!(
+                vistas,
+                "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}",
+                ini, len
+            );
             let _ = write!(accs, "{{\"bufferView\":{},\"byteOffset\":0,\"componentType\":{},\"count\":{},\"type\":\"SCALAR\"}}",
                 n_acc, if tam == 2 { 5123 } else { 5125 }, g.n_ind);
             acc_ind[gi] = n_acc;
@@ -276,7 +335,9 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
     rellenar(&mut bin, 4, 0);
 
     // ── JSON ──
-    let mut j = String::with_capacity(textos.len() + n_nodos * 200 + accs.len() + vistas.len() + cabecera.len() + 256);
+    let mut j = String::with_capacity(
+        textos.len() + n_nodos * 200 + accs.len() + vistas.len() + cabecera.len() + 256,
+    );
     j.push('{');
     j.push_str(cabecera);
     if !cabecera.is_empty() {
@@ -331,7 +392,11 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
         }
         if nd.luz >= 0 {
             sep(&mut j);
-            let _ = write!(j, "\"extensions\":{{\"KHR_lights_punctual\":{{\"light\":{}}}}}", nd.luz);
+            let _ = write!(
+                j,
+                "\"extensions\":{{\"KHR_lights_punctual\":{{\"light\":{}}}}}",
+                nd.luz
+            );
         }
         if !hijos[i].is_empty() {
             sep(&mut j);
@@ -359,7 +424,11 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
                 if k > 0 {
                     j.push(',');
                 }
-                let _ = write!(j, "\"{}\":{}", NOMBRES_ATTR[attrs[ai].clase as usize], acc_attr[ai]);
+                let _ = write!(
+                    j,
+                    "\"{}\":{}",
+                    NOMBRES_ATTR[attrs[ai].clase as usize], acc_attr[ai]
+                );
             }
             j.push('}');
             if acc_ind[m.geo] != usize::MAX {
@@ -406,8 +475,13 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub(crate) mod pruebas {
     use super::*;
+
+    /// El GLB del paquete de prueba (para las pruebas de `convertir`).
+    pub fn glb_de_prueba() -> Vec<u8> {
+        crear(&paquete()).unwrap_or_default()
+    }
 
     /// Un paquete con un triángulo indexado, un grupo raíz con un hijo malla y una luz.
     fn paquete() -> Vec<u8> {
@@ -438,7 +512,13 @@ mod pruebas {
         }
         for n in 0..3 {
             for k in 0..16 {
-                let v: f64 = if k % 5 == 0 { 1.0 } else if k == 12 && n == 1 { 2.5 } else { 0.0 };
+                let v: f64 = if k % 5 == 0 {
+                    1.0
+                } else if k == 12 && n == 1 {
+                    2.5
+                } else {
+                    0.0
+                };
                 p.extend_from_slice(&v.to_le_bytes());
             }
         }
@@ -476,18 +556,36 @@ mod pruebas {
     fn glb_valido() {
         let g = crear(&paquete()).expect("glb");
         assert_eq!(&g[0..4], b"glTF");
-        assert_eq!(u32::from_le_bytes([g[8], g[9], g[10], g[11]]) as usize, g.len());
+        assert_eq!(
+            u32::from_le_bytes([g[8], g[9], g[10], g[11]]) as usize,
+            g.len()
+        );
         let lj = u32::from_le_bytes([g[12], g[13], g[14], g[15]]) as usize;
         assert_eq!(lj % 4, 0);
         let json = core::str::from_utf8(&g[20..20 + lj]).unwrap();
         assert!(json.contains(r#""scenes":[{"nodes":[0]}]"#), "{json}");
-        assert!(json.contains(r#"{"name":"raiz","children":[1,2]}"#), "{json}");
-        assert!(json.contains(r#""matrix":[1,0,0,0,0,1,0,0,0,0,1,0,2.5,0,0,1],"mesh":0"#), "{json}");
-        assert!(json.contains(r#""extensions":{"KHR_lights_punctual":{"light":0}}"#), "{json}");
+        assert!(
+            json.contains(r#"{"name":"raiz","children":[1,2]}"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""matrix":[1,0,0,0,0,1,0,0,0,0,1,0,2.5,0,0,1],"mesh":0"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""extensions":{"KHR_lights_punctual":{"light":0}}"#),
+            "{json}"
+        );
         assert!(json.contains(r#""max":[1,0,2],"min":[0,0,0]"#), "{json}");
         assert!(json.contains(r#""componentType":5123,"count":3"#), "{json}");
-        assert!(json.contains(r#""indices":2,"material":0}],"name":"malla""#), "{json}");
-        assert!(json.contains(r#""NORMAL":1"#) && json.contains(r#""max":[1,1,1],"min":[0,0,0]"#), "normales normalizadas: {json}");
+        assert!(
+            json.contains(r#""indices":2,"material":0}],"name":"malla""#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""NORMAL":1"#) && json.contains(r#""max":[1,1,1],"min":[0,0,0]"#),
+            "normales normalizadas: {json}"
+        );
         let bin_len = u32::from_le_bytes([g[20 + lj], g[21 + lj], g[22 + lj], g[23 + lj]]) as usize;
         assert_eq!(bin_len, 36 + 36 + 8); // posiciones, normales y 6 bytes de índices rellenados a 8
         assert_eq!(&g[24 + lj..28 + lj], b"BIN\0");

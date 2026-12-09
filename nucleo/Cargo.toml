@@ -1,0 +1,13 @@
+[package]
+name = "nucleo"
+version = "0.1.0"
+edition = "2021"
+description = "Map Creator: cálculo puro compartido por el motor WASM del editor y el servidor (fase 1 de docs/PLAN_RUST.md)"
+publish = false
+
+# Sin dependencias: compila sin internet, a WebAssembly y para el servidor.
+[dependencies]
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

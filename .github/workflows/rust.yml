@@ -1,0 +1,59 @@
+name: Rust
+
+# Formato, clippy sin avisos (sin unwrap ni expect fuera de las pruebas) y pruebas de los crates de Rust. No despliega nada.
+on:
+  pull_request:
+    paths: ["servidor/**", "motor/**", "nucleo/**", ".github/workflows/rust.yml"]
+  push:
+    branches: [main]
+    paths: ["servidor/**", "motor/**", "nucleo/**", ".github/workflows/rust.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [servidor, motor, nucleo]
+    defaults:
+      run:
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ¿Existe el crate?
+        id: hay
+        working-directory: .
+        run: test -f "${{ matrix.crate }}/Cargo.toml" && echo "si=1" >> "$GITHUB_OUTPUT" || echo "si=0" >> "$GITHUB_OUTPUT"
+      - name: Rust estable con clippy y rustfmt
+        if: steps.hay.outputs.si == '1'
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        if: steps.hay.outputs.si == '1'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ matrix.crate }}/target
+          key: ${{ matrix.crate }}-${{ hashFiles(format('{0}/Cargo.lock', matrix.crate), format('{0}/Cargo.toml', matrix.crate)) }}
+      - name: Formato
+        if: steps.hay.outputs.si == '1'
+        run: cargo fmt --check
+      - name: Clippy sin avisos
+        if: steps.hay.outputs.si == '1'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Clippy para WebAssembly (motor)
+        if: steps.hay.outputs.si == '1' && matrix.crate == 'motor'
+        run: cargo clippy --target wasm32-unknown-unknown --locked -- -D warnings
+      - name: Pruebas
+        if: steps.hay.outputs.si == '1'
+        run: cargo test --locked
