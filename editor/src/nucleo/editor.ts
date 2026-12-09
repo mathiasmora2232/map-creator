@@ -1472,7 +1472,7 @@ function poligonosCerrados(opts?) {
   for (const o of muros) { const d = o.datos, g = (+d.giroY || 0) * DEG, L = (+d.sx || 0) / 2, ux = Math.cos(g), uz = -Math.sin(g); if (L < 0.02) continue; segs.push({ a: [d.x - ux * L, d.z - uz * L], b: [d.x + ux * L, d.z + uz * L], y: +d.y || 0, h: +d.sy || 2.6, g: Math.max(0.05, +d.sz || 0.2), id: o.id }); }
   if (!segs.length) return [];
   /* 1) nodos: extremos juntados por cercanía (unión por celdas) */
-  const pts = [], tolDe = (s?) => Math.max(0.15, s.g * 0.75);
+  const pts = [], tolDe = (s?) => Math.max(0.25, s.g); /* huecos de hasta 25 cm (o el grosor de la pared) cuentan como unidos: las paredes de la IA no siempre se tocan */
   for (const s of segs) { s.ia = pts.length; pts.push({ x: s.a[0], z: s.a[1], tol: tolDe(s), y: s.y }); s.ib = pts.length; pts.push({ x: s.b[0], z: s.b[1], tol: tolDe(s), y: s.y }); }
   const padre = pts.map((_?, i?) => i), raiz = (i?) => { while (padre[i] !== i) { padre[i] = padre[padre[i]]; i = padre[i]; } return i; };
   const C = 0.5, celdas = new Map<any, any>();
@@ -1528,6 +1528,8 @@ function poligonosCerrados(opts?) {
 }
 function dentroPoligono(x?, z?, pts?) { let d = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if (((a[1] > z) !== (b[1] > z)) && (x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0])) d = !d; } return d; }
 function puntosMundoHab(o?) { const d = o.datos, g = (+d.giroY || 0) * DEG, cg = Math.cos(g), sg = Math.sin(g); return (d.puntos || []).map(([x, z]) => [d.x + x * cg + z * sg, d.z - x * sg + z * cg]); }
+/* Área de una habitación: siempre de sus puntos (el `area` guardado puede faltar, venir a 0 de la IA o quedar viejo tras mover un vértice). */
+function areaHab(d?) { const a = Array.isArray(d && d.puntos) && d.puntos.length >= 3 ? areaPol(d.puntos.map((p?) => Array.isArray(p) ? [+p[0] || 0, +p[1] || 0] : [+p.x || 0, +p.z || 0])) : 0; return a > 0 ? a : (+(d && d.area) || 0); }
 function areaPol(pts?) { let a = 0; for (let j = 0; j < pts.length; j++) { const p = pts[j], q = pts[(j + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); }
 function centroide(pts?) { let x = 0, z = 0; for (const p of pts) { x += p[0]; z += p[1]; } return [x / pts.length, z / pts.length]; }
 function datosHabitacion(ptsMundo?, y?, alto?, extra?) {
@@ -1540,7 +1542,7 @@ function datosHabitacion(ptsMundo?, y?, alto?, extra?) {
 function detectarHabitaciones(unir?, opts?) {
   opts = opts || {};
   const caras = poligonosCerrados();
-  const habs = [...nuevos.values()].filter((o?) => tipoBase(o.tipo) === 'habitacion').map((o?) => { const pts = puntosMundoHab(o); return { pts, area: +o.datos.area || areaPol(pts), y: +o.datos.y || 0, cen: centroide(pts) }; });
+  const habs = [...nuevos.values()].filter((o?) => tipoBase(o.tipo) === 'habitacion').map((o?) => { const pts = puntosMundoHab(o); return { pts, area: areaHab(o.datos), y: +o.datos.y || 0, cen: centroide(pts) }; });
   const segsNuevos = (opts.muros || []).map((id?) => nuevos.get(id)).filter(Boolean).map((o?) => { const d = o.datos, g = (+d.giroY || 0) * DEG, L = (+d.sx || 0) / 2, ux = Math.cos(g), uz = -Math.sin(g); return [[d.x - ux * L, d.z - uz * L], [d.x + ux * L, d.z + uz * L], Math.max(0.15, (+d.sz || 0.2) * 0.75)]; });
   const sobre = (p?, s?) => { const dx = s[1][0] - s[0][0], dz = s[1][1] - s[0][1], L2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (L2 || 1))); return Math.hypot(s[0][0] + dx * t - p[0], s[0][1] + dz * t - p[1]) < s[2]; };
   const lista = [];
@@ -1782,7 +1784,7 @@ function dibujarEtiquetas() {
     /* (2.1) los nombres de zona (secciones del código del mapa, p. ej. «Sistemas») son una ayuda de vista general: en 3D solo de lejos,
        y no flotan sobre el techo cuando la cámara está a la altura de la fachada */
     for (const z of zonas) { if (vista === '3d' && cam.position.distanceTo(z.p) < 90) continue; lst.push({ p: z.p, t: z.nombre, c: 'zona' }); }
-    for (const o of nuevos.values()) { if (tipoBase(o.tipo) !== 'habitacion' || !o.partes || !o.partes.length) continue; const d = o.datos; lst.push({ p: new V3(d.x, (+d.y || 0) + 0.3, d.z), t: (d.nombre ? d.nombre + ' · ' : '') + fmt(+d.area || 0, 1) + ' m²', c: 'hab' }); }
+    for (const o of nuevos.values()) { if (tipoBase(o.tipo) !== 'habitacion' || !o.partes || !o.partes.length) continue; const d = o.datos; lst.push({ p: new V3(d.x, (+d.y || 0) + 0.3, d.z), t: (d.nombre ? d.nombre + ' · ' : '') + fmt(areaHab(d), 1) + ' m²', c: 'hab' }); }
   }
   let n = 0;
   for (const it of lst) {
@@ -2488,7 +2490,7 @@ function htmlSeleccion() {
     const o = nuevos.get(u.slice(1)); const d = o.datos, b = tipoBase(o.tipo), sub = o.tipo.slice(b.length + 1);
     const capa = capaInfo(capaDeNuevo(o));
     s += htmlCabecera(b === 'muro' ? 'pared' : ICON[b] ? b : 'objeto', esc(nombreTipo(o.tipo)) + ' (Nuevo)' + (solapeSel ? ' <span class="etq rojo">choca</span>' : ''), `<select data-k="capa" aria-label="Capa">${capasLista().map((c?) => `<option value="${esc(c.nombre)}"${c.nombre === capa.nombre ? ' selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>`) + enGrupo;
-    if (b === 'habitacion') s += `<p class="ayuda">Área: <b>${fmt(+d.area || 0, 2)} m²</b>${d.automatica ? ' · detectada sola' : ''}</p>`;
+    if (b === 'habitacion') s += `<p class="ayuda">Área: <b>${fmt(areaHab(d), 2)} m²</b>${d.automatica ? ' · detectada sola' : ''}</p>`;
     s += htmlTransform({ x: d.x, y: d.y, z: d.z }, { x: d.incX || 0, y: d.giroY || 0, z: d.incZ || 0 }, esc1, !SIN_INCL.includes(b), null);
     s += htmlProps(true);
     let lista = b === 'objeto' ? [['sx', 'Largo X (m)'], ['sy', 'Alto (m)'], ['sz', 'Ancho Z (m)']].concat(camposCatalogo(sub)) : (CAMPOS[b] || []);
@@ -3251,7 +3253,7 @@ Object.assign(window.OOEditor, {
     grupoGuias, grupoCalcos, grupoTextos, grupoFormas, seleccionarCalco: (id?) => { calcoSel = id; renderListaCalcos(); mostrarTab('calcos', true); }, get calcoSel() { return calcoSel; }, notasMarcas: () => notasMarcas,
     /* (2.1 pro) para entidades.js, anclajes.js, fundaciones.js, paredes.js, habitaciones.js e iman.js */
     hacerDeshacer, hacerRehacer, historial: () => ({ deshacer: deshacer.map((e?) => ({ etiqueta: e.etiqueta || '', t: e.t || 0, docs: e.length })), rehacer: rehacer.length }), colocarPivote, renderNuevo, animarNuevo, actualizarContorno, rayDe, pickRayo, metrosPorPixel, vistaEl,
-    poligonosCerrados, detectarHabitaciones, puntosMundoHab, areaPol, centroide, datosHabitacion, dentroPoligono, datosMuro, matPrevia, matPreviaMal, matPreviaAviso, previa, avisar, get etqVivas() { return etqVivas; }, set etqVivas(v) { etqVivas = v; }, punto3D,
+    poligonosCerrados, detectarHabitaciones, puntosMundoHab, areaPol, areaHab, centroide, datosHabitacion, dentroPoligono, datosMuro, matPrevia, matPreviaMal, matPreviaAviso, previa, avisar, get etqVivas() { return etqVivas; }, set etqVivas(v) { etqVivas = v; }, punto3D,
     get planoTrabajo() { return planoTrabajo; }, set planoTrabajo(v) { planoTrabajo = +v || 0; }, ponerCorte, get corte() { return clip.constant >= 999 ? null : clip.constant; }, crearCuartoRect, get parcialStats() { return parcialStats; }, huecosInstancias, compactarSiHace, /* (2.1 pro f6) */ /* (2.1 pro f3) */
     /* (2.1 pro f5) transformar.js, geometria.js, jerarquia_pro.js y productividad.js */
     docModOrig, escalarSel, girarSelY, duplicar, copiar, pegar, agrupar, desagrupar, ponerGizmo, actualizarMedidas, get medidas() { return medidas; }, set medidas(v) { medidas = v; }, get tc() { return tc; }, get pivote() { return pivote; }, get grupoDeMapa() { return grupoDe; },

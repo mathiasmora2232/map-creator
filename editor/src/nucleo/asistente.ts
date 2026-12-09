@@ -175,7 +175,20 @@
       };
       const col = (t: any, def: string) => String(t.color || def).slice(0, 9);
       const muros: { id: string; d: any }[] = [];   /* las paredes de esta llamada, por su número (las puertas pueden apuntar a ellas) */
+      /* prevenir antes que arreglar: los extremos que casi se tocan se juntan, con las paredes que ya hay y entre sí (OOUnionParedes en
+         nucleo/menu.ts, gemela de unir_extremos en plataforma.py); así el recinto se cierra y la habitación no sale con 0 m² */
+      const listaP = (Array.isArray(e.paredes) ? e.paredes : []).slice(0, 300);
+      const crudos = listaP.map((t: any) => { t = t || {}; const v = [+t.x1, +t.z1, +t.x2, +t.z2, +(t.y || 0)]; return v.every(Number.isFinite) ? v : null; });
+      const fijos = [...E.nuevos().values()].filter((o: any) => A.tipoBase(o.tipo) === 'muro' && !(+o.datos.curva)).map((o: any) => {
+        const d = o.datos, g = (+d.giroY || 0) * A.DEG, L = (+d.sx || 0) / 2, ux = Math.cos(g), uz = -Math.sin(g);
+        return [+d.x - ux * L, +d.z - uz * L, +d.x + ux * L, +d.z + uz * L, +d.y || 0];
+      });
+      const validos = crudos.filter(Boolean) as number[][];
+      const unidos = window.OOUnionParedes ? OOUnionParedes.unirExtremos(validos, fijos) : validos;
+      let iu = 0; const unidas = crudos.map((c: any) => (c ? unidos[iu++] : null));
+      let jp = -1;
       cada(e.paredes, 'pared', (t) => {
+        const u = unidas[++jp]; if (u) t = Object.assign({}, t, { x1: u[0], z1: u[1], x2: u[2], z2: u[3] });
         const x1 = n(t.x1), z1 = n(t.z1), x2 = n(t.x2), z2 = n(t.z2), L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.05) { muros.push(null as any); return; }
         const pre = window.OOPresetsMuro && t.tipo ? OOPresetsMuro.PRESETS[t.tipo] : null; /* tipos del editor: bajo, tabique, bloque… (presets_muro.ts) */
         const d: any = { x: A.r3((x1 + x2) / 2), y: n(t.y, 0), z: A.r3((z1 + z2) / 2), sx: A.r3(L), sy: n(t.alto, pre ? pre.sy : 2.6), sz: n(t.grosor, pre ? pre.sz : 0.15), giroY: A.r3(Math.atan2(-(z2 - z1), x2 - x1) / A.DEG), material: pre ? pre.material : 'pintura', color: col(t, pre ? pre.color : '#d8d4cc') };
@@ -211,8 +224,11 @@
         nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
-      creados.push(...ids);
-      return { creados: ids.length, ids, errores, revision: await revisarIds(ids) };
+      /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
+      const idsMuros = muros.filter(Boolean).map((m) => m.id);
+      const habs: string[] = idsMuros.length && A.detectarHabitaciones ? (A.detectarHabitaciones(true, { muros: idsMuros }) || []).map((h: string) => 'n' + h) : [];
+      ids.push(...habs); creados.push(...ids);
+      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, revision: await revisarIds(ids) };
     },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');
