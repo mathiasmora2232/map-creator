@@ -304,6 +304,13 @@ async def _pasos(eid, sid) -> None:
         pendientes = AS._sin_responder(mensajes)
         if pendientes:
             usos = [b for b in mensajes[-1]["content"] if b.get("type") == "tool_use"]
+            if any(b.get("name") == PROPONER for b in usos):
+                if len(usos) == 1:      # se muestra en el chat y el turno termina: la elección llega como su resultado (_crear)
+                    await _terminar(eid, sid, f, mensajes)
+                    return
+                await _anadir(eid, sid, n, [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": b["id"], "is_error": True, "content": SOLA}
+                                                                          for b in usos]}])
+                continue
             if origen == "panel":
                 if not await _herramientas_panel(eid, sid, str(f["usuario_id"]), usos, n):
                     return
@@ -406,6 +413,51 @@ async def _terminar(eid, sid, f, mensajes: list) -> None:
 
 
 # ───────────── crear un encargo ─────────────
+PROPONER = "proponer_mejoras"
+SOLA = ("proponer_mejoras va sola, al final de la respuesta, sin otras herramientas en el mismo mensaje. No se hizo nada de este mensaje: "
+        "vuelve a pedir las otras herramientas y después propón.")
+
+
+def texto_eleccion(entrada: dict, eleccion, escribio: bool, origen: str) -> str:
+    """Resultado de proponer_mejoras: lo que eligió la persona (o que escribió otra cosa). Termina en [elegidas: …] para que el chat lo pinte."""
+    ms = entrada.get("mejoras") if isinstance(entrada.get("mejoras"), list) else []
+    if entrada.get("tipo") == "siguientes":
+        return "La persona vio las ideas para seguir" + (" y escribió un mensaje nuevo." if escribio else ".")
+    el = []
+    if isinstance(eleccion, dict) and isinstance(eleccion.get("elegidas"), list):
+        el = sorted({i for i in eleccion["elegidas"] if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(ms)})
+    if not el:
+        return ("La persona no eligió ninguna mejora." if isinstance(eleccion, dict) else "La persona no eligió de la lista: respondió con un mensaje.") + " [elegidas: ]"
+    lista = "; ".join("%d) %s%s" % (i + 1, str(ms[i].get("titulo", ""))[:200], (" — " + str(ms[i].get("como"))[:400]) if ms[i].get("como") else "") for i in el)
+    t = "La persona eligió aplicar estas mejoras, en este orden: " + lista + ". Aplica solo esas, ni más ni menos. "
+    t += ("Antes de cambiar el mapa ya se guardó una versión «Antes de las mejoras»: se puede volver a ella. " if origen == "panel" and entrada.get("proyecto")
+          else "Todo lo que hagas en este encargo se puede deshacer de una vez. " if origen == "editor" else "El modelo guarda su historial: se puede volver atrás. ")
+    return t + "Al terminar, di en una línea qué hiciste en cada una. [elegidas: %s]" % ", ".join(str(i + 1) for i in el)
+
+
+async def _version_antes_de_mejoras(sid, uid) -> None:
+    """Mejoras de un mapa elegidas en el panel: guarda una versión antes de que el encargo empiece a tocarlo, para poder volver."""
+    try:
+        async with db.pool.acquire() as con:
+            await SES.ficha(con, sid, uid)
+            mensajes = await SES.mensajes_de(con, sid)
+        if not AS._sin_responder(mensajes):
+            return
+        prop = next((b.get("input") or {} for b in mensajes[-1]["content"] if isinstance(b, dict) and b.get("name") == PROPONER), {})
+        if prop.get("tipo") != "mejoras" or not prop.get("proyecto"):
+            return
+        from .. import mcp_servidor
+        marca = mcp_servidor.usuario_sesion.set(str(uid))
+        try:
+            await mcp_servidor.guardar_version(str(prop["proyecto"]), "Antes de las mejoras")
+        finally:
+            mcp_servidor.usuario_sesion.reset(marca)
+    except HTTPException:
+        raise
+    except Exception:      # sin versión se sigue: el texto del resultado no promete una que no existe
+        log.exception("versión antes de las mejoras")
+
+
 async def _crear(request: Request, usuario, origen: str, pid=None):
     if not config.ASISTENTE_ACTIVO:
         raise _error(503, "El asistente no está configurado en este servidor (falta ANTHROPIC_API_KEY).", "unavailable")
@@ -417,6 +469,8 @@ async def _crear(request: Request, usuario, origen: str, pid=None):
     if cuerpo.get("adjuntos"):      # imágenes, PDF y modelos ya subidos (rutas/adjuntos.py): en la conversación queda su referencia
         bloques = await RADJ.referencias(cuerpo["adjuntos"], uid) + (bloques or [])
     clave = str(cuerpo.get("clave") or "")[:64]
+    if origen == "panel" and isinstance(cuerpo.get("eleccion"), dict) and cuerpo["eleccion"].get("elegidas"):
+        await _version_antes_de_mejoras(sid, uid)
     topes = {}
     for k, maximo in (("tope_pasos", config.ASISTENTE_TOPE_PASOS), ("tope_gasto", config.ASISTENTE_TOPE_GASTO)):
         v = cuerpo.get(k)
@@ -446,18 +500,22 @@ async def _crear(request: Request, usuario, origen: str, pid=None):
             if len(mensajes) >= AS.MAX_MENSAJES or sum(len(json.dumps(m["content"])) for m in mensajes) > AS.MAX_CUERPO:
                 raise _error(413, "La conversación es demasiado larga: empieza una nueva.", "resource_exhausted")
             pendientes, contexto = AS._sin_responder(mensajes), guardado["contexto"]
-            if bloques is None and (not mensajes or (mensajes[-1]["role"] == "assistant" and not pendientes)):
+            propuestas = {b["id"]: b.get("input") or {} for b in (mensajes[-1]["content"] if pendientes else [])
+                          if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == PROPONER}
+            eleccion = cuerpo.get("eleccion") if propuestas else None
+            if bloques is None and eleccion is None and (not mensajes or (mensajes[-1]["role"] == "assistant" and not pendientes)):
                 raise _error(400, "No hay nada que continuar.", "invalid_argument")
             nuevo = []
-            if bloques:
-                nuevo = [{"type": "tool_result", "tool_use_id": i, "is_error": True, "content": INTERRUMPIDA} for i in pendientes]
+            if bloques or eleccion is not None:
+                nuevo = [{"type": "tool_result", "tool_use_id": i, "content": texto_eleccion(propuestas[i], eleccion, bool(bloques), origen)} if i in propuestas
+                         else {"type": "tool_result", "tool_use_id": i, "is_error": True, "content": INTERRUMPIDA} for i in pendientes]
                 if origen == "panel" and AS._contexto(f) != contexto:
                     contexto = AS._contexto(f)
                     nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + (contexto or "Esta conversación ya no es sobre nada en concreto.") + "</contexto>"})
                 aviso = (json.loads(guardado["revisiones"]) or {}).get(str(len(mensajes)))
                 if aviso:
                     nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + "Al terminar tu respuesta anterior, el revisor automático dijo: " + aviso + "</contexto>"})
-                nuevo += bloques
+                nuevo += bloques or []
                 await SES.anadir(con, sid, len(mensajes), [{"role": "user", "content": nuevo}])
                 await con.execute("UPDATE asistente_sesiones SET contexto = $2 WHERE id = $1", sid, contexto)
             e = await con.fetchrow("INSERT INTO asistente_encargos (sesion_id, usuario_id, clave, modelo, tope_pasos, tope_gasto) "

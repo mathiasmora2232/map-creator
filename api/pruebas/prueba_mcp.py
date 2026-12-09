@@ -170,6 +170,8 @@ async def main():
         r = await m.llamar("restaurar_version", proyecto=pid, version=ver["id"])
         lo3 = await m.llamar("listar_objetos", proyecto=pid)
         comprobar(lo3["total"] == 6, "MCP: restaurar_version devuelve el objeto borrado")
+        an = await m.llamar("analizar_mapa", proyecto=pid)
+        comprobar(isinstance(an.get("objetos"), int) and "zonas_vacias" in an and "problemas" in an, "MCP: analizar_mapa (datos para proponer mejoras)")
         vs = await m.llamar("listar_versiones", proyecto=pid)
         comprobar(len(vs["versiones"]) >= 2, "MCP: listar_versiones (la suya y la automática)")
 

@@ -54,6 +54,15 @@ def texto(t):
     return [{"type": "thinking", "thinking": "", "signature": "firma"}, {"type": "text", "text": t}], "end_turn"
 
 
+ultimo_proyecto = [""]
+
+
+def siguientes(t, ms):
+    return [{"type": "thinking", "thinking": "", "signature": "firma"}, {"type": "text", "text": t},
+            {"type": "tool_use", "id": "tu_%d" % len(ms), "name": "proponer_mejoras", "input": {"tipo": "siguientes", "mejoras": [
+                {"titulo": "Añadir árboles alrededor", "por_que": "da sombra"}, {"titulo": "Poner un camino de piedra", "por_que": "une la plaza"}]}}], "tool_use"
+
+
 def responder(c):
     ms = c["messages"]
     u = ms[-1]["content"]
@@ -81,6 +90,33 @@ def responder(c):
         return texto("Veo %d imagen(es) %s y %d documento(s) %s. %s" % (
             len(imgs), [b["source"]["media_type"] + ":%d" % len(b["source"]["data"]) for b in imgs],
             len(docs), [b.get("title") for b in docs], notas))
+    # «Proponer mejoras»: analizar → proponer (y esperar) → aplicar lo elegido → 2 o 3 ideas para seguir
+    nombres = {t.get("name") for t in c.get("tools") or []}
+    r0txt = res[0].get("content") if res and isinstance(res[0].get("content"), str) else ""
+    if res and "zonas_vacias" in r0txt:
+        prop = {"tipo": "mejoras", "titulo": "Mejoras para el mapa", "mejoras": [
+            {"titulo": "Poner una banca en la plaza", "categoria": "detalles", "prioridad": "alta", "por_que": "la plaza está vacía",
+             "como": "una banca en el centro", "zona": {"x": 0, "z": 0, "radio": 3}},
+            {"titulo": "Añadir farolas", "categoria": "iluminacion", "prioridad": "media", "por_que": "no hay luces", "como": "4 farolas"},
+            {"titulo": "Quitar objetos repetidos", "categoria": "rendimiento", "prioridad": "baja", "por_que": "sobran", "como": "borrar 2"}]}
+        if "ver_proyecto" in nombres:
+            prop["proyecto"] = json.loads(r0txt).get("_proyecto", "") or ultimo_proyecto[0]
+        return [{"type": "text", "text": "Revisé el mapa. Elige qué mejoras aplico:"},
+                {"type": "tool_use", "id": "tu_%d" % len(ms), "name": "proponer_mejoras", "input": prop}], "tool_use"
+    if res and "eligió aplicar" in r0txt:
+        if "estado_mapa" in nombres:      # editor: lo aplica de verdad (para probar deshacer)
+            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_objetos", "input": {"objetos": [{"tipo": "banca", "x": 0, "z": 0, "nombre": "Banca mejora"}]}}], "tool_use"
+        return siguientes("Apliqué lo elegido: " + r0txt.split("orden: ", 1)[-1].split(".", 1)[0] + ".", ms)
+    if res and "no eligió ninguna" in r0txt:
+        return texto("De acuerdo: no cambio nada.")
+    if res and not dice and any(b.get("type") == "tool_use" and b.get("name") == "colocar_objetos" and (b.get("input") or {}).get("objetos", [{}])[0].get("nombre") == "Banca mejora"
+                                for b in ms[-2]["content"] if isinstance(b, dict)):
+        return siguientes("Puse la banca en la plaza.", ms)
+    if "mejora este" in dice and "analizar_mapa" in nombres:
+        if "ver_proyecto" in nombres:
+            ultimo_proyecto[0] = dice.split("mejora este mapa", 1)[-1].strip().split()[0] if dice.split("mejora este mapa", 1)[-1].strip() else ""
+            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "analizar_mapa", "input": {"proyecto": ultimo_proyecto[0]}}], "tool_use"
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "analizar_mapa", "input": {}}], "tool_use"
     if res and not dice:
         # vista en vivo: tras construir, mueve la primera pared (dos pasos en un encargo)
         try:
@@ -135,7 +171,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"clave": clave[0]})
         betas = self.headers.get("anthropic-beta", "")
         ultima.clear()
-        ultima.update(model=c.get("model"), system=c.get("system"), messages=json.loads(json.dumps(c["messages"])), thinking=c.get("thinking"), betas=betas)
+        ultima.update(model=c.get("model"), system=c.get("system"), messages=json.loads(json.dumps(c["messages"])), thinking=c.get("thinking"), betas=betas, herramientas=[t.get("name") for t in c.get("tools") or []])
         error, cambios = revisar_firmas(c, betas)
         ultima["descartados"] = cambios
         if error:

@@ -35,7 +35,7 @@ Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El m
 | Cuenta | `quien_soy` |
 | Proyectos | `listar_proyectos`, `crear_proyecto` (en blanco con relieve, desde plantilla o desde un mapa de la biblioteca), `ver_proyecto`, `renombrar_proyecto`, `duplicar_proyecto`, `mover_a_papelera` |
 | Mapa | `buscar_catalogo`, `listar_objetos`, `colocar_objetos`, `crear_paredes`, `editar_objetos`, `borrar_objetos`, `generar_terreno` |
-| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa` (exactas, calculadas en el servidor) |
+| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa`, `analizar_mapa` (exactas, calculadas en el servidor; `analizar_mapa` da los datos para proponer mejoras) |
 | Versiones | `guardar_version`, `listar_versiones`, `restaurar_version` (guarda antes una automática) |
 | Intercambio | `exportar_proyecto` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_proyecto` |
 | Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
@@ -53,6 +53,20 @@ Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en 
 - Nunca mueve lo que no creó el asistente (`props.ia`), ni lo que va en alto: pájaros, lámparas, techos, puentes, lo anclado o lo marcado
   `en_alto` (`props.libre`). En mapas con piezas base que solo ve el editor, avisa pero no mueve.
 - Lo que dijo queda en `asistente_sesiones.revisiones`; los mensajes guardados no cambian.
+
+### Proponer mejoras
+
+«Mejora este mapa» (o «¿qué le falta?») no cambia nada al azar: el asistente revisa (`analizar_mapa` + `revisar_mapa`, o `leer_modelo` /
+`ver_modelo` si es un asset) y llama a `proponer_mejoras` con una lista priorizada (realismo, detalles, colocación, iluminación,
+jugabilidad, rendimiento). Esa herramienta no la ejecuta nadie: el encargo termina y el chat la pinta como tarjeta (`sitio/src/mejoras.ts`;
+el editor la recibe empaquetada en `editor/js/lib/mejoras.js`) con casillas, «Ver» (resalta los ids o la zona en el editor; en el creador
+selecciona las piezas) y «Aplicar elegidas». La elección se manda como `eleccion: {elegidas: [índices]}` y el servidor (`texto_eleccion` en
+`encargos.py`) la pone como resultado de `proponer_mejoras`: Claude aplica solo eso. Deshacer: en el editor, por paso o por encargo; en el
+panel se guarda antes la versión «Antes de las mejoras» (si la propuesta trae `proyecto`); en los assets, su historial.
+
+Al terminar un pedido que cambió algo, cierra con `proponer_mejoras` tipo «siguientes» (2 o 3 ideas como botones; pulsar una la envía).
+Va sola y al final; si viene con otras herramientas, el servidor devuelve un error para que las pida aparte. Pruebas:
+`api/pruebas/prueba_mejoras.py` y `node editor/pruebas/prueba_mejoras.mjs <url>` (con capturas).
 
 ### Modelos: formas, detalle y realismo
 
