@@ -357,9 +357,8 @@ comprobar(st == 401, "asistente sin sesión: 401")
 st, r = carla.j("POST", "/api/proyectos/%s/asistente" % pa["id"], {"mensajes": [{"role": "user", "content": "hola"}]})
 comprobar(st in (404, 503), "asistente de un proyecto ajeno: no")
 st, r = ana.j("POST", "/api/proyectos/%s/asistente" % pa["id"], {"mensajes": []})
-comprobar(st == (400 if conf.get("asistente") else 503), "asistente: conversación vacía rechazada (o 503 sin clave)")
-st, r = ana.j("POST", "/api/proyectos/%s/asistente" % pa["id"], {"mensajes": [{"role": "assistant", "content": "x"}]})
-comprobar(st == (400 if conf.get("asistente") else 503), "asistente: tiene que empezar el usuario")
+comprobar(st == 409 and r.get("code") == "actualizado" if conf.get("asistente") else st == 503,
+          "asistente: el formato viejo (lista de mensajes) pide recargar la página (o 503 sin clave)")
 
 print("fallos=%d" % cliente.fallos)
 sys.exit(1 if cliente.fallos else 0)

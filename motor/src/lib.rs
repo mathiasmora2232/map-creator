@@ -7,16 +7,16 @@
 //! - Escritor de GLB (`glb.rs`): de un paquete con la escena ya recorrida al archivo .glb.
 //! - Terreno procedural (`procedural.rs`): relieve, erosión, zonas y vegetación.
 //! - Texturas que se repiten sin costura (`textura.rs`): grano y relieve del suelo, ondas del agua.
+//! - Exportar a FBX, OBJ y .unitypackage (`convertir`): el código está en `nucleo/`, compartido con el servidor.
 
-mod crc;
 pub mod glb;
 pub mod procedural;
 pub mod textura;
 
-pub use crc::crc32;
+pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -72,16 +72,22 @@ pub unsafe extern "C" fn glb_crear(p: *const u8, n: usize) -> u32 {
     }
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn glb_ptr() -> *const u8 {
     (*core::ptr::addr_of!(ULTIMO_GLB)).as_ptr()
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn glb_len() -> usize {
     (*core::ptr::addr_of!(ULTIMO_GLB)).len()
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn glb_soltar() {
     *core::ptr::addr_of_mut!(ULTIMO_GLB) = Vec::new();
@@ -96,42 +102,65 @@ static mut ULTIMO_TERRENO: Option<procedural::Resultado> = None;
 /// # Safety
 /// Los punteros tienen que ser memoria válida del módulo (reservada con `reservar`).
 #[no_mangle]
-pub unsafe extern "C" fn terreno_generar(params: *const f64, n_params: usize, mascara: *const u8, n_mascara: usize) -> u32 {
+pub unsafe extern "C" fn terreno_generar(
+    params: *const f64,
+    n_params: usize,
+    mascara: *const u8,
+    n_mascara: usize,
+) -> u32 {
     let v = core::slice::from_raw_parts(params, n_params);
-    let Some(p) = procedural::parametros_de(v) else { return 1 };
+    let Some(p) = procedural::parametros_de(v) else {
+        return 1;
+    };
     if n_mascara != p.nx * p.nz {
         return 2;
     }
-    let m: Vec<bool> = core::slice::from_raw_parts(mascara, n_mascara).iter().map(|&b| b != 0).collect();
+    let m: Vec<bool> = core::slice::from_raw_parts(mascara, n_mascara)
+        .iter()
+        .map(|&b| b != 0)
+        .collect();
     *core::ptr::addr_of_mut!(ULTIMO_TERRENO) = Some(procedural::generar(&p, &m));
     0
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 unsafe fn terreno() -> Option<&'static procedural::Resultado> {
     (*core::ptr::addr_of!(ULTIMO_TERRENO)).as_ref()
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn terreno_alturas() -> *const f32 {
     terreno().map_or(core::ptr::null(), |t| t.alturas.as_ptr())
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn terreno_zonas() -> *const u8 {
     terreno().map_or(core::ptr::null(), |t| t.zonas.as_ptr())
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn terreno_plantas() -> *const f32 {
     terreno().map_or(core::ptr::null(), |t| t.plantas.as_ptr())
 }
 
 /// Número de plantas (cada una son 3 f32: x, z, tipo).
+///
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn terreno_n_plantas() -> usize {
     terreno().map_or(0, |t| t.plantas.len() / 3)
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn terreno_soltar() {
     *core::ptr::addr_of_mut!(ULTIMO_TERRENO) = None;
@@ -140,25 +169,146 @@ pub unsafe extern "C" fn terreno_soltar() {
 static mut ULTIMA_TEXTURA: Option<textura::Texturas> = None;
 
 /// Genera una textura (tipo 0 = suelo, 1 = agua) de `tam` píxeles (potencia de dos entre 16 y 2048). Devuelve el tamaño real.
+///
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn textura_generar(tam: usize, semilla: u32, tipo: u32) -> usize {
-    let t = textura::generar(tam, semilla as u64, if tipo == 1 { textura::Tipo::Agua } else { textura::Tipo::Suelo });
+    let t = textura::generar(
+        tam,
+        semilla as u64,
+        if tipo == 1 {
+            textura::Tipo::Agua
+        } else {
+            textura::Tipo::Suelo
+        },
+    );
     let lado = ((t.color.len() / 4) as f64).sqrt() as usize;
     *core::ptr::addr_of_mut!(ULTIMA_TEXTURA) = Some(t);
     lado
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn textura_color() -> *const u8 {
-    (*core::ptr::addr_of!(ULTIMA_TEXTURA)).as_ref().map_or(core::ptr::null(), |t| t.color.as_ptr())
+    (*core::ptr::addr_of!(ULTIMA_TEXTURA))
+        .as_ref()
+        .map_or(core::ptr::null(), |t| t.color.as_ptr())
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn textura_normal() -> *const u8 {
-    (*core::ptr::addr_of!(ULTIMA_TEXTURA)).as_ref().map_or(core::ptr::null(), |t| t.normal.as_ptr())
+    (*core::ptr::addr_of!(ULTIMA_TEXTURA))
+        .as_ref()
+        .map_or(core::ptr::null(), |t| t.normal.as_ptr())
 }
 
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
 #[no_mangle]
 pub unsafe extern "C" fn textura_soltar() {
     *core::ptr::addr_of_mut!(ULTIMA_TEXTURA) = None;
+}
+
+/// Último archivo convertido (lo leen `convertido_ptr`/`convertido_len` y lo suelta `convertido_soltar`).
+static mut ULTIMO_CONVERTIDO: Vec<u8> = Vec::new();
+
+/// Formatos de `convertir`.
+pub const FORMATO_FBX: u32 = 1;
+pub const FORMATO_OBJ: u32 = 2;
+pub const FORMATO_UNITYPACKAGE: u32 = 3;
+
+/// Convierte un GLB (`p..p+n`) a otro formato. `nombre..nombre+nn`: nombre del mapa en UTF-8 (archivos, carpeta y prefab);
+/// `banderas`: bit 0 = colisiones de malla en Unity.
+/// Devuelve 0 si fue bien; 1 formato desconocido; 2 no es GLB; 3 GLB cortado; 4 JSON roto; 5 índice fuera de rango; 6 demasiado grande.
+fn convertir_seguro(formato: u32, glb: &[u8], nombre: &str, banderas: u32) -> Result<Vec<u8>, u32> {
+    use nucleo::{gltf::ErrorGlb, Formato};
+    let f = match formato {
+        FORMATO_FBX => Formato::Fbx,
+        FORMATO_OBJ => Formato::Obj,
+        FORMATO_UNITYPACKAGE => Formato::UnityPackage,
+        _ => return Err(1),
+    };
+    nucleo::convertir(f, glb, nombre, banderas & 1 == 1).map_err(|e| match e {
+        ErrorGlb::NoEsGlb => 2,
+        ErrorGlb::Cortado => 3,
+        ErrorGlb::Json(_) => 4,
+        ErrorGlb::Indice(_) => 5,
+        ErrorGlb::Enorme => 6,
+    })
+}
+
+/// # Safety
+/// `p..p+n` y `nombre..nombre+nn` tienen que ser memoria válida del módulo (reservada con `reservar`).
+#[no_mangle]
+pub unsafe extern "C" fn convertir(
+    formato: u32,
+    p: *const u8,
+    n: usize,
+    nombre: *const u8,
+    nn: usize,
+    banderas: u32,
+) -> u32 {
+    let glb = if n == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(p, n)
+    };
+    let nombre = if nn == 0 {
+        ""
+    } else {
+        core::str::from_utf8(core::slice::from_raw_parts(nombre, nn)).unwrap_or("Mapa")
+    };
+    match convertir_seguro(formato, glb, nombre, banderas) {
+        Ok(v) => {
+            *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = v;
+            0
+        }
+        Err(c) => c,
+    }
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn convertido_ptr() -> *const u8 {
+    (*core::ptr::addr_of!(ULTIMO_CONVERTIDO)).as_ptr()
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn convertido_len() -> usize {
+    (*core::ptr::addr_of!(ULTIMO_CONVERTIDO)).len()
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn convertido_soltar() {
+    *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = Vec::new();
+}
+
+#[cfg(test)]
+mod pruebas_convertir {
+    use super::*;
+
+    #[test]
+    fn convierte_un_glb_del_motor_y_rechaza_basura() {
+        // un GLB hecho por el propio motor (glb.rs) se convierte a los tres formatos
+        let glb = glb::pruebas::glb_de_prueba();
+        assert!(convertir_seguro(FORMATO_FBX, &glb, "x", 0)
+            .is_ok_and(|b| b.starts_with(b"Kaydara FBX Binary")));
+        assert!(convertir_seguro(FORMATO_OBJ, &glb, "x", 0).is_ok_and(|b| b.starts_with(b"PK")));
+        assert!(convertir_seguro(FORMATO_UNITYPACKAGE, &glb, "x", 1)
+            .is_ok_and(|b| b.starts_with(&[0x1f, 0x8b])));
+        assert_eq!(convertir_seguro(9, &glb, "x", 0), Err(1));
+        assert_eq!(
+            convertir_seguro(FORMATO_FBX, b"no es un glb, es texto", "x", 0),
+            Err(2)
+        );
+    }
 }

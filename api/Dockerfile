@@ -1,12 +1,15 @@
 # Imagen de Map Creator: API FastAPI + sitio + editor (estáticos). Se construye desde la raíz del repo:
 #   docker build -f api/Dockerfile .
-# Etapa 0: el motor de Rust (motor/) → WebAssembly. Primero sus pruebas; si fallan, la imagen no se construye.
+# Etapa 0: el motor de Rust (motor/, con nucleo/) → WebAssembly. Primero sus pruebas; si fallan, la imagen no se construye.
 FROM docker.io/library/rust:1-alpine AS motor
-WORKDIR /motor
+WORKDIR /r/motor
 RUN rustup target add wasm32-unknown-unknown
+COPY nucleo/Cargo.toml /r/nucleo/Cargo.toml
+COPY nucleo/src /r/nucleo/src
+COPY nucleo/pruebas /r/nucleo/pruebas
 COPY motor/Cargo.toml motor/Cargo.lock* ./
 COPY motor/src ./src
-RUN cargo test --release && cargo build --release --target wasm32-unknown-unknown
+RUN cd /r/nucleo && cargo test --release && cd /r/motor && cargo test --release && cargo build --release --target wasm32-unknown-unknown
 
 # Etapa 1: compila el TypeScript (sitio/src → sitio/js, editor/src → editor/js) con esbuild y comprueba los tipos con tsc.
 FROM node:22-alpine AS web
@@ -44,7 +47,7 @@ COPY editor/index.html /srv/editor/index.html
 COPY editor/css /srv/editor/css
 COPY --from=web /web/editor/js /srv/editor/js
 COPY editor/mapas /srv/editor/mapas
-COPY --from=motor /motor/target/wasm32-unknown-unknown/release/motor.wasm /srv/editor/wasm/motor.wasm
+COPY --from=motor /r/motor/target/wasm32-unknown-unknown/release/motor.wasm /srv/editor/wasm/motor.wasm
 
 RUN rm -rf /srv/sitio/src && useradd --system --uid 10001 mapcreator && mkdir -p /data/archivos && chown -R mapcreator /data
 USER mapcreator

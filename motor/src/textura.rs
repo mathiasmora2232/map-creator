@@ -45,8 +45,16 @@ impl Periodico {
         let (u, v) = (s(dx), s(dy));
         let h = |a: i64, b: i64| self.p[self.p[(a & 255) as usize] as usize + (b & 255) as usize];
         let l = |a: f64, b: f64, t: f64| a + (b - a) * t;
-        let a = l(Self::grad(h(x0, y0), dx, dy), Self::grad(h(x1, y0), dx - 1.0, dy), u);
-        let b = l(Self::grad(h(x0, y1), dx, dy - 1.0), Self::grad(h(x1, y1), dx - 1.0, dy - 1.0), u);
+        let a = l(
+            Self::grad(h(x0, y0), dx, dy),
+            Self::grad(h(x1, y0), dx - 1.0, dy),
+            u,
+        );
+        let b = l(
+            Self::grad(h(x0, y1), dx, dy - 1.0),
+            Self::grad(h(x1, y1), dx - 1.0, dy - 1.0),
+            u,
+        );
         l(a, b, v)
     }
     /// fBm periódico en [0, 1)²: `celdas` celdas en la primera octava, el doble en cada siguiente
@@ -89,7 +97,9 @@ pub fn generar(tam: usize, semilla: u64, tipo: Tipo) -> Texturas {
                 Tipo::Suelo => {
                     let manchas = r.fbm(u, v, 4, 3, 0.5);
                     let grano = r2.fbm(u, v, 32, 3, 0.55);
-                    let piedras = (r.en(u * 24.0 + 3.0, v * 24.0 + 7.0, 24).max(0.0) * 3.0).powi(3).min(1.0);
+                    let piedras = (r.en(u * 24.0 + 3.0, v * 24.0 + 7.0, 24).max(0.0) * 3.0)
+                        .powi(3)
+                        .min(1.0);
                     0.55 * manchas + 0.35 * grano + 0.25 * piedras
                 }
                 // ondas largas cruzadas + rizo
@@ -102,7 +112,8 @@ pub fn generar(tam: usize, semilla: u64, tipo: Tipo) -> Texturas {
     let fuerza = match tipo {
         Tipo::Suelo => 7.0,
         Tipo::Agua => 4.0,
-    } * tam as f64 / 256.0;
+    } * tam as f64
+        / 256.0;
     for j in 0..tam {
         for i in 0..tam {
             let k = j * tam + i;
@@ -135,11 +146,19 @@ mod pruebas {
         assert_eq!(t.color.len(), 64 * 64 * 4);
         assert_eq!(generar(64, 3, Tipo::Suelo).normal, t.normal);
         // la columna 0 y la 63 son vecinas al repetir: la diferencia tiene que ser como entre dos columnas cualesquiera
-        let col = |i: usize| (0..64).map(|j| t.color[(j * 64 + i) * 4] as i32).collect::<Vec<_>>();
-        let dif = |a: &Vec<i32>, b: &Vec<i32>| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<i32>();
+        let col = |i: usize| {
+            (0..64)
+                .map(|j| t.color[(j * 64 + i) * 4] as i32)
+                .collect::<Vec<_>>()
+        };
+        let dif =
+            |a: &Vec<i32>, b: &Vec<i32>| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<i32>();
         let costura = dif(&col(63), &col(0));
         let normal = dif(&col(31), &col(32));
-        assert!(costura < normal * 3 + 64, "costura {costura} frente a {normal}");
+        assert!(
+            costura < normal * 3 + 64,
+            "costura {costura} frente a {normal}"
+        );
         // normales válidas: z siempre hacia fuera
         assert!(t.normal.chunks(4).all(|p| p[2] >= 128));
     }

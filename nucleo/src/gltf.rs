@@ -1,0 +1,674 @@
+//! Lector de GLB (glTF 2.0 binario): lo necesario para pasar la escena del editor a otros formatos.
+//!
+//! Lee la escena por defecto: nodos (nombre, padre, matriz local, malla y `extras`), mallas de triángulos (posición, normal, UV,
+//! color por vértice e índices), materiales PBR (color, metal, rugosidad, emisión, transparencia, textura de color y normal) e imágenes
+//! (PNG o JPEG dentro del binario). Lo que no entiende (otras primitivas, URIs externas, compresión Draco…) lo salta y lo cuenta en
+//! `Escena::avisos`, nunca falla por eso.
+
+use crate::json::{self, Valor};
+use crate::mat::{self, M4};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nodo {
+    pub nombre: String,
+    pub padre: Option<usize>,
+    pub local: M4,
+    pub malla: Option<usize>,
+    /// `extras` del nodo tal cual, en JSON (comportamientos y propiedades del editor), o vacío.
+    pub extras: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Primitiva {
+    pub pos: Vec<[f32; 3]>,
+    pub nor: Vec<[f32; 3]>,
+    /// UV con el origen arriba a la izquierda (glTF).
+    pub uv: Vec<[f32; 2]>,
+    /// Color por vértice (lineal, RGBA).
+    pub col: Vec<[f32; 4]>,
+    /// Triángulos (de tres en tres).
+    pub ind: Vec<u32>,
+    pub material: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Malla {
+    pub nombre: String,
+    pub prims: Vec<Primitiva>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Alfa {
+    #[default]
+    Opaco,
+    Recorte,
+    Mezcla,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    pub nombre: String,
+    /// Color base lineal RGBA.
+    pub color: [f64; 4],
+    pub metal: f64,
+    pub rugosidad: f64,
+    pub emision: [f64; 3],
+    /// Índice en `Escena::imagenes`.
+    pub textura: Option<usize>,
+    pub normal: Option<usize>,
+    pub alfa: Alfa,
+    pub doble_cara: bool,
+}
+
+impl Default for Material {
+    fn default() -> Self {
+        Material {
+            nombre: "Material".into(),
+            color: [1.0; 4],
+            metal: 0.0,
+            rugosidad: 1.0,
+            emision: [0.0; 3],
+            textura: None,
+            normal: None,
+            alfa: Alfa::Opaco,
+            doble_cara: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Imagen {
+    /// Nombre de archivo único y seguro, con extensión (`madera.jpg`).
+    pub archivo: String,
+    pub mime: String,
+    pub datos: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Escena {
+    pub nodos: Vec<Nodo>,
+    pub mallas: Vec<Malla>,
+    pub materiales: Vec<Material>,
+    pub imagenes: Vec<Imagen>,
+    /// Lo que se saltó (para avisar).
+    pub avisos: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ErrorGlb {
+    /// No empieza por «glTF» o la versión no es 2.
+    NoEsGlb,
+    /// El archivo está cortado o mal medido.
+    Cortado,
+    /// El JSON no se puede leer (posición).
+    Json(usize),
+    /// Un índice apunta fuera (qué).
+    Indice(&'static str),
+    /// Demasiado grande para leerlo con seguridad.
+    Enorme,
+}
+
+impl core::fmt::Display for ErrorGlb {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ErrorGlb::NoEsGlb => write!(f, "no es un GLB (glTF 2.0 binario)"),
+            ErrorGlb::Cortado => write!(f, "el GLB está cortado"),
+            ErrorGlb::Json(p) => write!(f, "el JSON del GLB no se puede leer (posición {p})"),
+            ErrorGlb::Indice(q) => write!(f, "el GLB tiene un índice fuera de rango ({q})"),
+            ErrorGlb::Enorme => write!(f, "el GLB es demasiado grande"),
+        }
+    }
+}
+
+const MAX_ELEMENTOS: usize = 50_000_000;
+
+fn u32_en(b: &[u8], p: usize) -> Result<u32, ErrorGlb> {
+    let s = b.get(p..p + 4).ok_or(ErrorGlb::Cortado)?;
+    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+/// Separa el GLB en su JSON y su binario.
+fn trozos(b: &[u8]) -> Result<(&[u8], &[u8]), ErrorGlb> {
+    if b.get(0..4) != Some(b"glTF") || u32_en(b, 4)? != 2 {
+        return Err(ErrorGlb::NoEsGlb);
+    }
+    let total = (u32_en(b, 8)? as usize).min(b.len());
+    let (mut p, mut j, mut bin): (usize, Option<&[u8]>, &[u8]) = (12, None, &[]);
+    while p + 8 <= total {
+        let largo = u32_en(b, p)? as usize;
+        let tipo = u32_en(b, p + 4)?;
+        let ini = p + 8;
+        let fin = ini.checked_add(largo).ok_or(ErrorGlb::Cortado)?;
+        let datos = b.get(ini..fin).ok_or(ErrorGlb::Cortado)?;
+        match tipo {
+            0x4E4F_534A => j = Some(datos),
+            0x004E_4942 if bin.is_empty() => bin = datos,
+            _ => {}
+        }
+        p = fin;
+    }
+    Ok((j.ok_or(ErrorGlb::Cortado)?, bin))
+}
+
+/// Seguro para nombres de archivo: letras, números, `_` y `-`.
+pub fn limpio(s: &str, defecto: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'Á' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' => 'u',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            c if c.is_ascii_alphanumeric() || c == '-' || c == '_' => c,
+            _ => '_',
+        })
+        .collect();
+    while out.contains("__") {
+        out = out.replace("__", "_");
+    }
+    let out = out.trim_matches('_').chars().take(60).collect::<String>();
+    if out.is_empty() {
+        defecto.to_string()
+    } else {
+        out
+    }
+}
+
+struct Lector<'a> {
+    j: &'a Valor,
+    bin: &'a [u8],
+}
+
+impl<'a> Lector<'a> {
+    /// Bytes de una bufferView (solo el buffer 0, el binario del GLB).
+    fn vista(&self, i: usize) -> Result<(&'a [u8], usize), ErrorGlb> {
+        let v = self.j.de("bufferViews").en(i);
+        if v.es_nulo() {
+            return Err(ErrorGlb::Indice("bufferView"));
+        }
+        if v.de("buffer").indice().unwrap_or(0) != 0 {
+            return Err(ErrorGlb::Indice("buffer"));
+        }
+        let off = v.de("byteOffset").indice().unwrap_or(0);
+        let largo = v
+            .de("byteLength")
+            .indice()
+            .ok_or(ErrorGlb::Indice("byteLength"))?;
+        let fin = off.checked_add(largo).ok_or(ErrorGlb::Cortado)?;
+        let datos = self.bin.get(off..fin).ok_or(ErrorGlb::Cortado)?;
+        Ok((datos, v.de("byteStride").indice().unwrap_or(0)))
+    }
+
+    /// Lee un accessor como números f64 (`n` componentes por elemento).
+    fn accessor(&self, i: usize, comps_esperados: &[usize]) -> Result<(Vec<f64>, usize), ErrorGlb> {
+        let a = self.j.de("accessors").en(i);
+        if a.es_nulo() {
+            return Err(ErrorGlb::Indice("accessor"));
+        }
+        let cuenta = a.de("count").indice().ok_or(ErrorGlb::Indice("count"))?;
+        let comps = match a.de("type").texto() {
+            Some("SCALAR") => 1,
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4") => 4,
+            _ => return Err(ErrorGlb::Indice("type")),
+        };
+        if !comps_esperados.contains(&comps) {
+            return Err(ErrorGlb::Indice("componentes"));
+        }
+        if cuenta.saturating_mul(comps) > MAX_ELEMENTOS {
+            return Err(ErrorGlb::Enorme);
+        }
+        let tipo = a.de("componentType").indice().unwrap_or(0);
+        let tam = match tipo {
+            5120 | 5121 => 1,
+            5122 | 5123 => 2,
+            5125 | 5126 => 4,
+            _ => return Err(ErrorGlb::Indice("componentType")),
+        };
+        let norm = a.de("normalized") == &Valor::Bool(true);
+        let mut out = vec![0.0; cuenta * comps];
+        let Some(vi) = a.de("bufferView").indice() else {
+            return Ok((out, comps)); // sin datos: todo ceros (glTF lo permite)
+        };
+        let (datos, paso) = self.vista(vi)?;
+        let off = a.de("byteOffset").indice().unwrap_or(0);
+        let elem = tam * comps;
+        let paso = if paso == 0 { elem } else { paso };
+        for k in 0..cuenta {
+            for c in 0..comps {
+                let p = off + k * paso + c * tam;
+                let s = datos.get(p..p + tam).ok_or(ErrorGlb::Cortado)?;
+                let v = match tipo {
+                    5126 => f32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64,
+                    5125 => u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64,
+                    5123 => {
+                        let x = u16::from_le_bytes([s[0], s[1]]) as f64;
+                        if norm {
+                            x / 65535.0
+                        } else {
+                            x
+                        }
+                    }
+                    5122 => {
+                        let x = i16::from_le_bytes([s[0], s[1]]) as f64;
+                        if norm {
+                            (x / 32767.0).max(-1.0)
+                        } else {
+                            x
+                        }
+                    }
+                    5121 => {
+                        let x = s[0] as f64;
+                        if norm {
+                            x / 255.0
+                        } else {
+                            x
+                        }
+                    }
+                    _ => {
+                        let x = s[0] as i8 as f64;
+                        if norm {
+                            (x / 127.0).max(-1.0)
+                        } else {
+                            x
+                        }
+                    }
+                };
+                out[k * comps + c] = v;
+            }
+        }
+        Ok((out, comps))
+    }
+
+    fn matriz(n: &Valor) -> M4 {
+        let m = n.de("matrix").lista();
+        if m.len() == 16 {
+            let mut r = [0.0; 16];
+            for (i, v) in m.iter().enumerate() {
+                r[i] = v.num().unwrap_or(0.0);
+            }
+            return r;
+        }
+        let v3 = |k: &str, d: f64| {
+            let l = n.de(k).lista();
+            [0, 1, 2].map(|i| l.get(i).and_then(Valor::num).unwrap_or(d))
+        };
+        let r = n.de("rotation").lista();
+        let q = if r.len() == 4 {
+            [0, 1, 2, 3].map(|i| r[i].num().unwrap_or(0.0))
+        } else {
+            [0., 0., 0., 1.]
+        };
+        mat::trs(v3("translation", 0.0), q, v3("scale", 1.0))
+    }
+}
+
+/// Escribe un valor JSON (para guardar los `extras` tal cual).
+fn a_json(v: &Valor, out: &mut String) {
+    match v {
+        Valor::Nulo => out.push_str("null"),
+        Valor::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Valor::Num(n) => json::num(out, *n),
+        Valor::Texto(t) => json::texto(out, t),
+        Valor::Lista(l) => {
+            out.push('[');
+            for (i, x) in l.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                a_json(x, out);
+            }
+            out.push(']');
+        }
+        Valor::Objeto(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json::texto(out, k);
+                out.push(':');
+                a_json(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Lee un GLB.
+pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
+    let (texto, bin) = trozos(b)?;
+    let j = json::leer(texto).map_err(|e| ErrorGlb::Json(e.0))?;
+    let l = Lector { j: &j, bin };
+    let mut e = Escena::default();
+
+    // imágenes (las que están en el binario); los nombres de archivo no se repiten
+    let mut mapa_img: Vec<Option<usize>> = Vec::new();
+    for (i, im) in j.de("images").lista().iter().enumerate() {
+        let Some(vi) = im.de("bufferView").indice() else {
+            e.avisos
+                .push(format!("imagen {i}: está fuera del GLB y se salta"));
+            mapa_img.push(None);
+            continue;
+        };
+        let (datos, _) = l.vista(vi)?;
+        let png = datos.starts_with(b"\x89PNG");
+        let jpg = datos.starts_with(&[0xFF, 0xD8]);
+        if !png && !jpg {
+            e.avisos
+                .push(format!("imagen {i}: ni PNG ni JPEG, se salta"));
+            mapa_img.push(None);
+            continue;
+        }
+        let base = limpio(im.de("name").texto().unwrap_or(""), &format!("textura_{i}"));
+        let mut archivo = format!("{base}.{}", if png { "png" } else { "jpg" });
+        let mut k = 2;
+        while e
+            .imagenes
+            .iter()
+            .any(|x| x.archivo.eq_ignore_ascii_case(&archivo))
+        {
+            archivo = format!("{base}_{k}.{}", if png { "png" } else { "jpg" });
+            k += 1;
+        }
+        mapa_img.push(Some(e.imagenes.len()));
+        e.imagenes.push(Imagen {
+            archivo,
+            mime: (if png { "image/png" } else { "image/jpeg" }).into(),
+            datos: datos.to_vec(),
+        });
+    }
+    let textura = |t: &Valor| -> Option<usize> {
+        let src = j
+            .de("textures")
+            .en(t.de("index").indice()?)
+            .de("source")
+            .indice()?;
+        mapa_img.get(src).copied().flatten()
+    };
+    // materiales; los nombres tampoco se repiten (FBX y Unity los usan como clave)
+    for (i, m) in j.de("materials").lista().iter().enumerate() {
+        let pbr = m.de("pbrMetallicRoughness");
+        let c = pbr.de("baseColorFactor").lista();
+        let color = if c.len() == 4 {
+            [0, 1, 2, 3].map(|k| c[k].num().unwrap_or(1.0))
+        } else {
+            [1.0; 4]
+        };
+        let em = m.de("emissiveFactor").lista();
+        let mut nombre = limpio(m.de("name").texto().unwrap_or(""), &format!("Material_{i}"));
+        let base = nombre.clone();
+        let mut k = 2;
+        while e
+            .materiales
+            .iter()
+            .any(|x| x.nombre.eq_ignore_ascii_case(&nombre))
+        {
+            nombre = format!("{base}_{k}");
+            k += 1;
+        }
+        e.materiales.push(Material {
+            nombre,
+            color,
+            metal: pbr
+                .de("metallicFactor")
+                .num()
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0),
+            rugosidad: pbr
+                .de("roughnessFactor")
+                .num()
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0),
+            emision: if em.len() == 3 {
+                [0, 1, 2].map(|k| em[k].num().unwrap_or(0.0))
+            } else {
+                [0.0; 3]
+            },
+            textura: textura(pbr.de("baseColorTexture")),
+            normal: textura(m.de("normalTexture")),
+            alfa: match m.de("alphaMode").texto() {
+                Some("MASK") => Alfa::Recorte,
+                Some("BLEND") => Alfa::Mezcla,
+                _ => Alfa::Opaco,
+            },
+            doble_cara: m.de("doubleSided") == &Valor::Bool(true),
+        });
+    }
+    // mallas
+    for (i, m) in j.de("meshes").lista().iter().enumerate() {
+        let mut malla = Malla {
+            nombre: m.de("name").texto().unwrap_or("").to_string(),
+            prims: Vec::new(),
+        };
+        if malla.nombre.is_empty() {
+            malla.nombre = format!("Malla_{i}");
+        }
+        for (k, p) in m.de("primitives").lista().iter().enumerate() {
+            if p.de("mode").indice().unwrap_or(4) != 4 {
+                e.avisos.push(format!(
+                    "malla {i}, primitiva {k}: no son triángulos, se salta"
+                ));
+                continue;
+            }
+            if !p
+                .de("extensions")
+                .de("KHR_draco_mesh_compression")
+                .es_nulo()
+            {
+                e.avisos.push(format!(
+                    "malla {i}, primitiva {k}: comprimida con Draco, se salta"
+                ));
+                continue;
+            }
+            let at = p.de("attributes");
+            let Some(ip) = at.de("POSITION").indice() else {
+                continue;
+            };
+            let (pos, _) = l.accessor(ip, &[3])?;
+            let n = pos.len() / 3;
+            let mut pr = Primitiva {
+                pos: pos
+                    .chunks(3)
+                    .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32])
+                    .collect(),
+                material: p
+                    .de("material")
+                    .indice()
+                    .filter(|m| *m < e.materiales.len()),
+                ..Primitiva::default()
+            };
+            if let Some(ia) = at.de("NORMAL").indice() {
+                let (v, _) = l.accessor(ia, &[3])?;
+                if v.len() == n * 3 {
+                    pr.nor = v
+                        .chunks(3)
+                        .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32])
+                        .collect();
+                }
+            }
+            if let Some(ia) = at.de("TEXCOORD_0").indice() {
+                let (v, _) = l.accessor(ia, &[2])?;
+                if v.len() == n * 2 {
+                    pr.uv = v.chunks(2).map(|c| [c[0] as f32, c[1] as f32]).collect();
+                }
+            }
+            if let Some(ia) = at.de("COLOR_0").indice() {
+                let (v, c) = l.accessor(ia, &[3, 4])?;
+                if v.len() == n * c {
+                    pr.col = v
+                        .chunks(c)
+                        .map(|x| {
+                            [
+                                x[0] as f32,
+                                x[1] as f32,
+                                x[2] as f32,
+                                if c == 4 { x[3] as f32 } else { 1.0 },
+                            ]
+                        })
+                        .collect();
+                }
+            }
+            pr.ind = match p.de("indices").indice() {
+                Some(ii) => {
+                    let (v, _) = l.accessor(ii, &[1])?;
+                    v.iter().map(|x| *x as u32).collect()
+                }
+                None => (0..n as u32).collect(),
+            };
+            let sobran = pr.ind.len() % 3;
+            pr.ind.truncate(pr.ind.len() - sobran);
+            if pr.ind.iter().any(|&x| x as usize >= n) {
+                return Err(ErrorGlb::Indice("índice de vértice"));
+            }
+            if !pr.ind.is_empty() {
+                malla.prims.push(pr);
+            }
+        }
+        e.mallas.push(malla);
+    }
+    // nodos de la escena por defecto, en orden (padres antes que hijos)
+    let nodos = j.de("nodes").lista();
+    let escena = j.de("scenes").en(j.de("scene").indice().unwrap_or(0));
+    let raices: Vec<usize> = if escena.es_nulo() {
+        // sin escenas: las raíces son los nodos que no son hijos de nadie
+        let hijos: Vec<usize> = nodos
+            .iter()
+            .flat_map(|n| n.de("children").lista().iter().filter_map(Valor::indice))
+            .collect();
+        (0..nodos.len()).filter(|i| !hijos.contains(i)).collect()
+    } else {
+        escena
+            .de("nodes")
+            .lista()
+            .iter()
+            .filter_map(Valor::indice)
+            .collect()
+    };
+    let mut visto = vec![false; nodos.len()];
+    let mut pila: Vec<(usize, Option<usize>)> =
+        raices.into_iter().rev().map(|i| (i, None)).collect();
+    while let Some((i, padre)) = pila.pop() {
+        let Some(n) = nodos.get(i) else {
+            return Err(ErrorGlb::Indice("nodo"));
+        };
+        if visto[i] {
+            e.avisos
+                .push(format!("nodo {i}: aparece dos veces, se salta"));
+            continue;
+        }
+        visto[i] = true;
+        let mut extras = String::new();
+        if !n.de("extras").es_nulo() {
+            a_json(n.de("extras"), &mut extras);
+        }
+        let yo = e.nodos.len();
+        e.nodos.push(Nodo {
+            nombre: n
+                .de("name")
+                .texto()
+                .map_or_else(|| format!("Nodo_{i}"), str::to_string),
+            padre,
+            local: Lector::matriz(n),
+            malla: n.de("mesh").indice().filter(|m| *m < e.mallas.len()),
+            extras,
+        });
+        for h in n
+            .de("children")
+            .lista()
+            .iter()
+            .rev()
+            .filter_map(Valor::indice)
+        {
+            pila.push((h, Some(yo)));
+        }
+    }
+    Ok(e)
+}
+
+impl Escena {
+    /// Quita la malla de las piezas que solo son colisión (nombre acabado en «-colonly», el sufijo que usa Godot): en FBX y OBJ se
+    /// verían. El nodo se queda (vacío) para no mover a sus hijos. Devuelve cuántas quitó.
+    pub fn quitar_solo_colision(&mut self) -> usize {
+        let mut n = 0;
+        for nd in &mut self.nodos {
+            if nd.malla.is_some() && nd.nombre.ends_with("-colonly") {
+                nd.malla = None;
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Matriz de mundo de cada nodo.
+    pub fn mundos(&self) -> Vec<M4> {
+        let mut out: Vec<M4> = Vec::with_capacity(self.nodos.len());
+        for n in &self.nodos {
+            let m = match n.padre.and_then(|p| out.get(p)) {
+                Some(p) => mat::mul(p, &n.local),
+                None => n.local,
+            };
+            out.push(m);
+        }
+        out
+    }
+    /// Imágenes que usa algún material como mapa normal (Unity las importa como «Normal map»).
+    pub fn es_normal(&self, img: usize) -> bool {
+        self.materiales.iter().any(|m| m.normal == Some(img))
+            && !self.materiales.iter().any(|m| m.textura == Some(img))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod pruebas {
+    use super::*;
+
+    pub fn mueble() -> Vec<u8> {
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/mueble.glb"))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn lee_el_mueble_del_creador() {
+        let e = leer(&mueble()).unwrap();
+        assert_eq!(e.nodos.len(), 1);
+        assert_eq!(e.mallas.len(), 1);
+        assert_eq!(e.mallas[0].prims.len(), 3);
+        assert_eq!(e.materiales.len(), 3);
+        assert_eq!(e.imagenes.len(), 2);
+        let p = &e.mallas[0].prims[0];
+        assert!(!p.uv.is_empty() && !p.nor.is_empty() && !p.col.is_empty());
+        assert_eq!(e.materiales[0].textura, Some(0));
+        assert_eq!(e.materiales[0].normal, Some(1));
+        assert!(e.es_normal(1) && !e.es_normal(0));
+        assert!(e.imagenes[0].archivo.ends_with(".jpg"));
+        assert!(e.avisos.is_empty(), "{:?}", e.avisos);
+    }
+
+    #[test]
+    fn rechaza_lo_que_no_es_glb() {
+        assert_eq!(leer(b"hola mundo que tal"), Err(ErrorGlb::NoEsGlb));
+        let mut b = mueble();
+        b.truncate(200);
+        assert!(leer(&b).is_err());
+    }
+
+    #[test]
+    fn quita_las_piezas_de_colision() {
+        let mut e = leer(&mueble()).unwrap();
+        assert_eq!(e.quitar_solo_colision(), 0);
+        e.nodos[0].nombre = "muro-colonly".into();
+        assert_eq!(e.quitar_solo_colision(), 1);
+        assert_eq!(e.nodos[0].malla, None);
+    }
+
+    #[test]
+    fn nombres_limpios() {
+        assert_eq!(limpio("Árbol grande (2)", "x"), "arbol_grande_2");
+        assert_eq!(limpio("###", "x"), "x");
+    }
+}

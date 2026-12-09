@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "motor"
 version = "0.1.0"
+dependencies = [
+ "nucleo",
+]
+
+[[package]]
+name = "nucleo"
+version = "0.1.0"

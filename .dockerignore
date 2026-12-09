@@ -8,3 +8,4 @@ sitio/js
 editor/js
 editor/wasm
 motor/target
+nucleo/target

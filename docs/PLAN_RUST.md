@@ -1,6 +1,19 @@
 # Plan: pasar Map Creator a Rust
 
-> **Estado: propuesta. No se empieza sin el sí de Mathias.**
+> **Estado: aprobado (2026-12-09).** Todo lo nuevo de servidor y de cálculo pesado se hace en Rust. El asistente de IA y el MCP se
+> quedan en Python por ahora (fase 5 en pausa). Un PR a `main` por fase; nada se publica sin el sí de Mathias.
+>
+> - **Fase 0 — hecha:** puerta de entrada (`servidor/`) que reenvía a Python, modo sombra con comparador, `/api/salud` en Rust,
+>   contrato congelado (`servidor/contrato/openapi.json` + `tests/contrato.rs`), CI (`.github/workflows/rust.yml`: fmt, clippy
+>   `-D warnings`, sin `unwrap`/`expect` fuera de las pruebas, `cargo test`), imagen (`servidor/Dockerfile`) y servicio `puerta` en el
+>   compose con el perfil `rust` (apagado). Las pruebas de Python y la del navegador pasan a través de la puerta. Encenderla en
+>   producción (apuntar el túnel a la puerta) es un paso aparte, con su sí.
+> - **Fase 1 — en curso:** crate `nucleo` (sin dependencias, se usa desde el motor WASM y desde el servidor).
+>   - Hecho: exportar a FBX binario 7.4, OBJ+MTL (ZIP) y .unitypackage desde el GLB del editor (`nucleo::convertir`, en el motor:
+>     `convertir`, interfaz 5), con DEFLATE propio. Probado: `cargo test` (vuelve a leer FBX, ZIP, tar.gz), Blender 4 y assimp abren el
+>     FBX y el OBJ de un mapa real (12 000 objetos), y `editor/pruebas/prueba_exportar.mjs` exporta desde el menú.
+>     Unity no se pudo probar en un contenedor: necesita una licencia con cuenta de Unity (ver `nucleo/README.md`).
+>   - Falta: mallas de las piezas, espacio/revisor y escaleras.
 
 ## Qué se quiere
 
