@@ -6,7 +6,8 @@
 //! - CRC-32 para el ZIP de las exportaciones a Unity y Godot.
 //! - Escritor de GLB (`glb.rs`): de un paquete con la escena ya recorrida al archivo .glb.
 //! - Terreno procedural (`procedural.rs`): relieve, erosión, zonas y vegetación.
-//! - Texturas que se repiten sin costura (`textura.rs`): grano y relieve del suelo, ondas del agua.
+//! - Texturas que se repiten sin costura (`textura.rs`): grano y relieve del suelo, ondas del agua y materiales de suelo con color,
+//!   normales y rugosidad (tierra, pasto, roca, adoquín, madera, arena, grava, nieve y losas).
 //! - Exportar a FBX, OBJ y .unitypackage (`convertir`): el código está en `nucleo/`, compartido con el servidor.
 
 pub mod glb;
@@ -16,7 +17,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -183,6 +184,22 @@ pub unsafe extern "C" fn textura_generar(tam: usize, semilla: u32, tipo: u32) ->
             textura::Tipo::Suelo
         },
     );
+    let lado = ((t.color.len() / 4) as f64).sqrt() as usize;
+    *core::ptr::addr_of_mut!(ULTIMA_TEXTURA) = Some(t);
+    lado
+}
+
+/// Genera la textura de un material de suelo (`tipo`: 2 tierra, 3 césped, 4 roca, 5 adoquín, 6 madera, 7 arena, 8 grava, 9 nieve,
+/// 10 losas) con el tono `rgb` (0xRRGGBB): color con la rugosidad en el alfa y normales. Devuelve el tamaño real, o 0 si el tipo no existe.
+///
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn textura_material(tam: usize, semilla: u32, tipo: u32, rgb: u32) -> usize {
+    let Some(m) = textura::Material::de(tipo) else {
+        return 0;
+    };
+    let t = textura::generar_material(tam, semilla as u64, m, rgb);
     let lado = ((t.color.len() / 4) as f64).sqrt() as usize;
     *core::ptr::addr_of_mut!(ULTIMA_TEXTURA) = Some(t);
     lado

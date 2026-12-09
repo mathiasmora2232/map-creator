@@ -40,7 +40,7 @@ await ir('/editor/?p=' + pid + '&m=' + encodeURIComponent(mapa));
 ok(await hasta(`return !!(window.OOEditor&&OOEditor.api&&OOEditor.api.guardar&&window.OOAsistente&&window.OOExportar)`, 60000), 'abre el editor con el parqueadero');
 await dormir(2500);
 await js(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Saltar')?.click(); return 1`);
-ok(await hasta(`return window.OOMotor && await OOMotor.listo && OOMotor.activo() && OOMotor.version === 5`, 20000), 'el motor (versión 5) cargó');
+ok(await hasta(`return window.OOMotor && await OOMotor.listo && OOMotor.activo() && OOMotor.version >= 5`, 20000), 'el motor (versión 5 o más) cargó');
 
 /* objetos nuevos encima, con comportamientos (van a «extras» → MapCreatorDatos en Unity) */
 await js(`const r=await OOAsistente.herramientas.colocar_objetos({objetos:[{tipo:'banca',x:3,z:2},{tipo:'arbol',x:-4,z:5},{tipo:'banca',x:0,z:-3}]}); return r.ids`);

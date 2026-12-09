@@ -69,6 +69,8 @@ No calcules distancias a ojo: medir, buscar_espacio_libre y alinear_objetos dan 
 que colocaste y apoya lo que quedó flotando o hundido; antes de acabar usa tú revisar_mapa con tus ids si colocaste varias cosas, y corrige lo \
 que diga. Lo que va en el aire a propósito lleva en_alto. No muevas objetos que no creaste sin decirlo.
 
+Edificios con construir: paredes, pisos, techos, escaleras, puertas y ventanas de verdad (nunca puertas o ventanas hechas con crear_modelo o con cajas). Elige el estilo según el lugar: en un castillo, porton_castillo en la entrada y medieval dentro, ventanas arco, medieval o aspillera; en una casa moderna, moderna y ventanas fija o corredera. Las ventanas solo van en muros exteriores: la herramienta niega las de un muro interior y orienta sola la cara de fuera.
+
 Antes de un cambio grande (generar terreno, colocar muchos objetos, borrar) guarda una versión con un nombre que diga qué vas a hacer, \
 para que el usuario pueda volver atrás. Si una petición es ambigua y el cambio es grande, pregunta antes. Cuando termines, cuenta en \
 pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usuario (normalmente español), también los comentarios breves entre herramientas.
@@ -110,8 +112,9 @@ HERRAMIENTAS = [
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
-    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas y trampillas con el mismo sistema que la construcción a mano: cada pieza se "
-                                       "edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta abre el suyo en su pared. "
+    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas, ventanas y trampillas con el mismo sistema que la construcción a mano: cada pieza se "
+                                       "edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta o ventana abre el suyo en su pared. "
+                                       "Puertas y ventanas siempre con esto (tienen marco, hojas, herrajes, vidrio y alféizar), nunca con crear_modelo. "
                                        "No los imites con cajas. Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
      "input_schema": {"type": "object", "properties": {
          "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"},
@@ -119,9 +122,19 @@ HERRAMIENTAS = [
          "puertas": {"type": "array", "items": {"type": "object", "properties": {
              "pared": {"description": "id n… de una pared que ya existe, o el número (desde 0) de una de las paredes de esta misma llamada"},
              "u": {**N, "description": "metros desde el centro de la pared, a lo largo de ella"}, "ancho": N, "alto": N,
-             "estilo": {"type": "string", "enum": list(plataforma.ESTILOS_PUERTA), "description": "garaje: persiana (enrollable), seccional, basculante"},
+             "estilo": {"type": "string", "enum": list(plataforma.ESTILOS_PUERTA), "description": "garaje: persiana (enrollable), seccional, basculante; "
+                        "castillo: porton_castillo (con arco de piedra), medieval (tablones y herrajes); moderna"},
+             "hojas": {"type": "integer", "enum": [1, 2], "description": "una o dos hojas (medieval, porton_castillo, moderna)"},
              "auto": {"type": "string", "enum": ["si", "no"], "description": "se abre sola al acercarse en Caminar (por defecto sí en garaje y corredizas)"},
              "abre_al_otro_lado": {"type": "boolean"}, "color": {"type": "string"}, "hoja": {"type": "string"}}, "required": ["pared"]}},
+         "ventanas": {"type": "array", "description": "solo en muros EXTERIORES: en un muro con techo a los dos lados se niega; la cara de fuera queda hacia fuera sola",
+                      "items": {"type": "object", "properties": {
+             "pared": {"description": "id n… de una pared que ya existe, o el número (desde 0) de una de las paredes de esta misma llamada"},
+             "u": {**N, "description": "metros desde el centro de la pared, a lo largo de ella"}, "ancho": N, "alto": N,
+             "alfeizar": {**N, "description": "altura del borde de abajo sobre el piso (0,9 normal; 1,5+ en una saetera alta)"},
+             "modelo": {"type": "string", "enum": list(plataforma.MODELOS_VENTANA),
+                        "description": "\"\" clásica; arco = medio punto con dovelas; medieval = emplomada con marco de piedra; aspillera = saetera de castillo"},
+             "color": {"type": "string"}, "hoja": {"type": "string", "description": "color de las contraventanas"}}, "required": ["pared"]}},
          "trampillas": {"type": "array", "items": {"type": "object", "properties": {"x": N, "z": N, "y": {**N, "description": "cara de arriba del piso"}, "ancho": N, "largo": N,
              "giro": N, "tipo": {"type": "string", "enum": list(plataforma.TIPOS_TRAMPILLA), "description": "trampilla (con escalerilla), lisa, sotano (puerta de sótano)"},
              "fondo": {**N, "description": "largo de la escalerilla"}}, "required": ["x", "z"]}},

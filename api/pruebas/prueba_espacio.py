@@ -257,5 +257,29 @@ try:
 except ValueError:
     ok(True, "un piso con los puntos en línea se rechaza")
 
+# ventanas de la IA: solo en muros exteriores y con la cara de fuera (+Z local) hacia fuera (gemela de ladoExterior en asistente.ts)
+techo = ("techo", {"x": 0, "y": 2.6, "z": 0, "sx": 10, "sz": 8})
+piso = ("habitacion", {"x": 0, "y": 0, "z": 0, "puntos": [[-5, -4], [5, -4], [5, 4], [-5, 4]]})
+sur = {"x": 0, "y": 0, "z": -4, "sx": 10, "sy": 2.6, "sz": 0.2, "giroY": 0, "color": "#c8b89a"}   # su +Z local mira hacia dentro
+este = {"x": 5, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.2, "giroY": 90}                        # su +Z local mira hacia fuera (+x)
+ok(P.lado_exterior(sur, 0, [techo, piso]) == -1 and P.lado_exterior(este, 1, [techo, piso]) == 1, "sabe qué cara de la pared da afuera")
+v = P.datos_ventana({"u": 1, "ancho": 1.2, "modelo": "arco"}, sur, "n1", [techo, piso])
+ok(v["giroY"] == 180 and abs(v["x"] - 1) < 1e-9 and v["colorMuro"] == "#c8b89a" and v["color"] == "#4a3220", "la ventana se gira para mirar afuera", v)
+v = P.datos_ventana({"ancho": 1}, este, "n2", [techo, piso])
+ok(v["giroY"] == 90 and v["modeloVentana"] == "", "si ya mira afuera no se gira; modelo desconocido = el de siempre", v)
+medio = {"x": 0, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.12, "giroY": 90}
+try:
+    P.datos_ventana({}, medio, "n3", [techo, piso])
+    ok(False, "una ventana en un muro interior se rechaza")
+except P._Interior:
+    ok(True, "una ventana en un muro interior se rechaza")
+patio = ("habitacion", {"x": 0, "y": 0, "z": 0, "sx": 40, "sz": 30})
+muralla = {"x": 0, "y": 0, "z": 15, "sx": 40, "sy": 6, "sz": 1, "giroY": 0}
+ok(P.lado_exterior(muralla, 3, [patio]) == 1, "patio sin techo: decide el piso, y la muralla da afuera hacia donde no hay piso")
+ok(P.lado_exterior(muralla, 3, []) is None and P.datos_ventana({}, muralla, "n4", [])["giroY"] == 0, "sin pisos ni techos no se sabe y no se gira")
+alto = ("techo", {"x": 0, "y": 2.6, "z": 0, "sx": 10, "sz": 8})
+sur_arriba = dict(sur, y=2.6)
+ok(P.lado_exterior(sur_arriba, 0, [alto]) is None, "el techo de abajo no cuenta para la pared del piso de arriba")
+
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)
