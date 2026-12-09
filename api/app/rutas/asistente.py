@@ -12,15 +12,14 @@ import asyncio
 import json
 import logging
 import re
-import time
-from collections import defaultdict, deque
+
 
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from .. import config, db, espacio, modelos, plataforma
+from .. import config, db, espacio, modelos, permisos, plataforma
 from ..mcp_servidor import INSTRUCCIONES_MODELO
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 from . import sesiones_asistente as SES
@@ -183,7 +182,6 @@ HERRAMIENTAS = [
 ]
 
 _cliente: anthropic.AsyncAnthropic | None = None
-_llamadas: dict[str, deque] = defaultdict(deque)
 _tareas: set = set()
 
 
@@ -194,15 +192,49 @@ def cliente() -> anthropic.AsyncAnthropic:
     return _cliente
 
 
-def _limitar(uid: str):
-    ahora, cola = time.monotonic(), _llamadas[uid]
-    while cola and ahora - cola[0] > 3600:
-        cola.popleft()
-    if len(cola) >= config.ASISTENTE_LIMITE_HORA:
-        espera = int(3600 - (ahora - cola[0])) + 1
-        raise HTTPException(429, {"error": f"Llegaste al límite del asistente ({config.ASISTENTE_LIMITE_HORA} llamadas por hora). Prueba en {espera // 60 + 1} min.",
+async def comprobar_ia(uid) -> None:
+    """Antes de cada llamada a Claude: la persona tiene la sección «asistente» (lo decide el administrador) y no pasó sus límites de
+    llamadas por hora y por día, ni su tope de gasto (US$) o de tokens del mes. Los límites propios están en `usuarios` (NULL = los del
+    servidor) y el consumo en `asistente_uso`, así que valen con varios procesos."""
+    async with db.pool.acquire() as con:
+        u = await con.fetchrow("SELECT rol, es_admin, permisos, suspendido, ia_llamadas_hora, ia_llamadas_dia, ia_tope_mes, ia_tokens_mes "
+                               "FROM usuarios WHERE id = $1", uid)
+        if u is None or u["suspendido"]:
+            raise HTTPException(403, {"error": "Tu cuenta está suspendida.", "code": "cuenta_suspendida"})
+        if not permisos.puede(u, "asistente", "editar"):
+            raise HTTPException(403, {"error": "El administrador no te dio acceso al asistente.", "code": "permiso_denegado", "seccion": "asistente"})
+        uso = await con.fetchrow(
+            "SELECT count(*) FILTER (WHERE creado > now() - interval '1 hour') AS hora, count(*) FILTER (WHERE creado > now() - interval '1 day') AS dia, "
+            "coalesce(sum(gasto) FILTER (WHERE creado >= date_trunc('month', now())), 0) AS gasto, "
+            "coalesce(sum(tokens_entrada + tokens_salida) FILTER (WHERE creado >= date_trunc('month', now())), 0) AS tokens, "
+            "min(creado) FILTER (WHERE creado > now() - interval '1 hour') AS primera_hora "
+            "FROM asistente_uso WHERE usuario_id = $1 AND creado > least(now() - interval '1 day', date_trunc('month', now()))", uid)
+    # el límite propio manda (0 = nada); sin límite propio vale el del servidor, donde 0 = sin límite
+    lim = lambda propio, servidor: (servidor or None) if propio is None else propio  # noqa: E731
+    hora, dia = lim(u["ia_llamadas_hora"], config.ASISTENTE_LIMITE_HORA), lim(u["ia_llamadas_dia"], config.ASISTENTE_LIMITE_DIA)
+    tope, tokens = lim(u["ia_tope_mes"], config.ASISTENTE_TOPE_MES), lim(u["ia_tokens_mes"], config.ASISTENTE_TOKENS_MES)
+    if hora is not None and uso["hora"] >= hora:
+        raise HTTPException(429, {"error": f"Llegaste a tu límite del asistente ({hora} llamadas por hora). Prueba en un rato.", "code": "resource_exhausted"})
+    if dia is not None and uso["dia"] >= dia:
+        raise HTTPException(429, {"error": f"Llegaste a tu límite del asistente ({dia} llamadas por día). Prueba mañana.", "code": "resource_exhausted"})
+    if tope is not None and float(uso["gasto"]) >= float(tope):
+        raise HTTPException(429, {"error": f"Llegaste a tu tope de gasto del asistente de este mes ({float(tope):.2f} US$). Habla con el administrador.",
                                   "code": "resource_exhausted"})
-    cola.append(ahora)
+    if tokens is not None and int(uso["tokens"]) >= int(tokens):
+        raise HTTPException(429, {"error": f"Llegaste a tu tope de tokens del asistente de este mes ({int(tokens):,}).".replace(",", "."),
+                                  "code": "resource_exhausted"})
+
+
+async def registrar_uso(uid, origen: str, modelo: str, uso: dict | None, gasto: float, con=None) -> None:
+    u = uso or {}
+    entrada = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+    sql = "INSERT INTO asistente_uso (usuario_id, origen, modelo, tokens_entrada, tokens_salida, gasto) VALUES ($1, $2, $3, $4, $5, $6)"
+    args = (uid, origen[:40], (modelo or "")[:80], int(entrada), int(u.get("output_tokens") or 0), gasto)
+    if con is not None:
+        await con.execute(sql, *args)
+    else:
+        async with db.pool.acquire() as c:
+            await c.execute(sql, *args)
 
 
 # ───────────── piezas de un turno ─────────────
@@ -528,14 +560,19 @@ HERRAMIENTA_PIEZAS = {
 MAX_PIEZAS_IA = 200
 
 
-async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: list) -> dict:
+async def _disenar(pedido: str, piezas: list | None, nombre: str, seleccion: list, uid=None) -> dict:
     texto = "Pedido: " + pedido
     if piezas:
         texto = ("Modelo actual «%s» (%d piezas):\n%s\n\n" % (nombre or "Modelo", len(piezas), json.dumps(piezas, ensure_ascii=False, separators=(",", ":")))
                  + ("Piezas seleccionadas (índices desde 0): %s\n\n" % seleccion if seleccion else "") + texto)
     mensajes = [{"role": "user", "content": texto}]
     for intento in range(2):
+        if intento and uid is not None:
+            await comprobar_ia(uid)
         r = await _llamar_claude(SISTEMA_PIEZAS, [HERRAMIENTA_PIEZAS], mensajes)
+        if uid is not None:
+            from .encargos import _costo
+            await registrar_uso(uid, "piezas", r.get("model") or config.ASISTENTE_MODELO, r.get("usage"), _costo(r.get("model") or config.ASISTENTE_MODELO, r.get("usage")))
         uso = next((b for b in r.get("content") or [] if b.get("type") == "tool_use" and b.get("name") == "definir_modelo"), None)
         if uso is None:
             charla = " ".join(b.get("text", "") for b in r.get("content") or [] if b.get("type") == "text").strip()
@@ -597,8 +634,8 @@ async def asistente_piezas(request: Request, usuario=Depends(usuario_actual)):
     if piezas is not None and (not isinstance(piezas, list) or len(piezas) > modelos.MAX_PIEZAS):
         raise HTTPException(400, {"error": "Piezas no válidas.", "code": "invalid_argument"})
     seleccion = [i for i in (cuerpo.get("seleccion") or []) if isinstance(i, int)][:200]
-    _limitar(str(usuario["id"]))
-    return _con_latidos(_disenar(pedido, piezas, str(cuerpo.get("nombre") or "")[:80], seleccion))
+    await comprobar_ia(usuario["id"])
+    return _con_latidos(_disenar(pedido, piezas, str(cuerpo.get("nombre") or "")[:80], seleccion, usuario["id"]))
 
 
 # ───────────── chat del creador de assets ─────────────

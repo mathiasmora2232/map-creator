@@ -3,11 +3,12 @@
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { $ } from '../../dom';
 import type { TokenApi } from '../../tipos';
-import { copiar } from '../estado';
+import { copiar, puede } from '../estado';
 
 const urlMcp = (): string => location.origin + '/mcp';
 
 export function htmlConexiones(): string {
+  if (!puede('mcp', 'editar')) return '<div class="caja"><h2>Conectar un asistente (MCP)</h2><p class="ayuda">Tu cuenta no tiene acceso al MCP ni a los tokens de la API. Pídeselo a quien administra el servidor.</p></div>';
   return `<div class="caja"><h2>Conectar un asistente (MCP)</h2>
       <p class="ayuda">Con un token, Claude Code, Claude Desktop, Cursor o cualquier cliente MCP puede crear y editar tus mapas, colocar objetos,
       pedir terreno, guardar versiones, exportar e importar proyectos y usar la biblioteca, con tus mismos permisos.</p>
@@ -35,6 +36,7 @@ async function pintarTokens(): Promise<void> {
 }
 
 export function enlazarConexiones(): void {
+  if (!puede('mcp', 'editar')) return;
   pintarTokens();
   const f = $('#formToken'); if (!f) return;
   f.addEventListener('submit', async (e: Event) => {

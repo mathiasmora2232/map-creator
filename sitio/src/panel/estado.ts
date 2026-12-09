@@ -66,6 +66,16 @@ export async function cargarYo(): Promise<void> {
   pintarAvatarMenu();
   aplicarTema(yo.preferencias.tema);
   $$('[data-solo-admin]').forEach(el => { el.hidden = !yo.es_admin; });
+  // lo que el administrador no le dio a esta persona no aparece (el servidor lo niega igual)
+  const ocultar: Record<string, boolean> = { asistente: !puede('asistente', 'editar'), assets: !puede('assets', 'ver'), biblioteca: !puede('biblioteca', 'ver') };
+  $$('.menu a[data-vista]').forEach(a => { const v = a.dataset.vista || ''; if (v in ocultar) a.hidden = ocultar[v]; });
+  document.body.classList.toggle('sin-editar', !puede('mapas', 'editar'));
+}
+const ORDEN_NIVEL = ['ninguno', 'ver', 'editar', 'publicar'];
+/** ¿Tiene esta persona al menos ese nivel en la sección? (los permisos vienen de /api/cuenta/yo, ya con el rol aplicado) */
+export function puede(seccion: string, nivel: 'ver' | 'editar' | 'publicar'): boolean {
+  const n = yo && yo.permisos ? yo.permisos[seccion] : undefined;
+  return n === undefined ? true : ORDEN_NIVEL.indexOf(n) >= ORDEN_NIVEL.indexOf(nivel);
 }
 export async function cargarProyectos(): Promise<void> {
   proyectos = await api<Proyecto[]>('/api/proyectos');
