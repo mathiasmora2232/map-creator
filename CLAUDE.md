@@ -108,6 +108,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Al construir paredes en el editor se detectan las habitaciones como a mano. El área de una habitación sale siempre de sus puntos
   (`areaHab` en `editor.ts`); el revisor avisa `area_cero` y `recinto_abierto` (`espacio.py`). Pruebas: `prueba_espacio.py`,
   `prueba_construir.mjs` y `node editor/pruebas/prueba_recintos.mjs <url>`.
+- Caminar pisa el terreno con relieve (`terreno` en `caminar_pro.ts`, con `OOTerreno.alturaEn`): el suelo es lo más alto entre la pieza
+  de abajo y el terreno si se alcanza con un paso (50 cm); una ladera más alta frena como una pared. Un escalón de 45–50 cm se sube
+  (solo choca el rayo bajo y detrás hay suelo a un paso). Prueba: `node editor/pruebas/prueba_caminar_escaleras_nav.mjs <url>`.
 - Caminar (primera persona): los techos se ven siempre (se quita el corte de planta y lo que oculta la barra de capas; vuelve al salir).
   «Ocultar techos» (T) es opcional y se recuerda (`cortaTechos` en `localStorage['oo-caminar']`). Prueba con captura:
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
