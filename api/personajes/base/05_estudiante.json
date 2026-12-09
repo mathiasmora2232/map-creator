@@ -1,0 +1,41 @@
+{
+ "nombre": "Estudiante",
+ "descripcion": "Joven con sudadera, vaquero, gorra y mochila.",
+ "parametros": {
+  "cuerpo": {
+   "sexo": 0,
+   "altura_m": 1.74,
+   "edad": 19,
+   "musculo": 0.35,
+   "grasa": 0.2,
+   "complexion": 0.4
+  },
+  "colores": {
+   "piel": "#d9a37e",
+   "ojos": "#7a5230",
+   "pelo": "#3b2a1e"
+  },
+  "pelo": "rizado",
+  "ropa": [
+   {
+    "pieza": "sudadera",
+    "color": "#2d6a4f"
+   },
+   {
+    "pieza": "vaquero"
+   },
+   {
+    "pieza": "zapatillas"
+   },
+   {
+    "pieza": "gorra",
+    "color": "#1f3b6b"
+   },
+   {
+    "pieza": "mochila"
+   }
+  ],
+  "animacion": "saludar"
+ },
+ "mini": "data:image/webp;base64,UklGRp4MAABXRUJQVlA4IJIMAACQTACdASrwAEABPlEmkEYjoiehJLKZCPAKCWdu/HyZjumCf0Uvt94XuWMk8X5/8+PpZ/x/qE/3f04+jTzEfsv6nP+99Sv9v9MDqc/Ql8uf2hn75VP/r+KPgEPe2L75t9Xfr35qHjd+Md5l7Af8k/tv/e/vPvGf5/lg+t+B16HI2aL85UXySKi+SRUXySKi+SRQEJ9hi/w22jYhhBZFw5UCk+89rioFvORH4uJrhBzS0fYX5yovjoO/ETXYQwE5Fl2uy8VxkJMFNI2Hb/+hWfkFpADfoh34Vj6pnYJBAhRNUGTmKGaIKRYbGkMESFEi1C3DkWxyHhcHDuhgHJbq1iZeNp59RkpXZ4nai9jaEAXVaLci2OQ9J2W56pKMu4On8K6GirXz5JMC91Q3ctJsut1ekb4qEuxyItuTgDZ4FzM4JSjDlrQOHo1lmd60Inqso5Ak2YpY5ETjXI5u4a7RLPx/0W91MFppnTkNmAejlKWbSDxe9XsF8kioEKAzrk4i22W3zJUu1jwEbRfXpzPbyOZtGDmTKaesuk2wWAiLhyet7TOkjp8hbCc/jEp8AYnVWg47RBQCSRUXyQPv5tIbQ4f2N1Buy4kRsI+iciLhyoEmK0y0RbfwEw+m8H48dytck/gtnvkkVF8dVGON2EV8igebfzYUbtyfIuGCMyZHn6AisKRkS5gS97c0ipkSjETvi+jXBhRHog+D2Iv4m/yaFyxIyaNY2oHOP6Pl21PbGO/vlTYERabG+ItgNotIvkkZmaDGz6L6CZNCB2qt4GQvYo/i3oD/PIjoqAch8r/4cqL5JK+TN3w5UXySKi+SQIAA/v/CKR94UCgMKAJ31m3acb/7Xni3uZOqxL0RcCK69zxPUzfGyBzc5xP41/cCVatOgD0TczXjarvibL8D9jQO0cmmz78wFbIgJz4UewFhIZTqS73oif+Fn99AEkaxdmQbXrjQfKZUDV0L+ti4lI/UUSgcivu5iM6n9hkPmxGIyqdPwhhD5kAGhLvqC6LInnCnYAK0t1WcvyFCbFRyilKKqvClof5HaQH6/N2+YJMmcx8/rzNUrhGw9FwUlUkojVWXl1wwyLAmO/CTja6xzIFYDTby7WQDc0sKnmVkD7+zHHDiG+EsjmHreYVSwhDro77VYiUa/ot2Ujq1Ac9vV3g+c7YYeGParlqLz2xWleMFU7FEiTL97OsJI+2j98sRPqzMDHcRa5nrTgNit49ScEICGYFFmue39JfhY+JMB5/Xkv7WYo50eTkKN5wNMAb7t9u62U3dbFAXSIz9TEbmP+Rd7tzRImc9NA8OG8Wvl7JvYY5ix/hj8eOOPfmMP4hfoH6lbRMI1RvERhMqjW7segwf0m1PPD96oYK2fnhaKxBpIcZg5XUHRLDqdrM/xAGeFrtPiitTz+hKgyMTRM6puS3ixOeeXDaB8nqSkDD8EJLtn1cmMEP7wt0g/kr5TT/l/ArZPFHxyHa00f6J/hydbvPqioz6+irlInqXs6nLWhuJZyQADevHpuGa3yHudnNeSB5bXsIxMaByolS2dXzCWy/evaNwKZ2oPGhwOV4B7FjWhGGmjWCOnM/BpidRteDEbNHdQoUlIW5Go/mjl4C7/qnrgTvUmfdH0EUgiH/436D3yH/dpUaNc2CjO00HSw05elUR3NRUT1e/6YiHhx2G8PaePb1rX5Z02oo0Fu6nzfRo3ENtiQzQDorD4MXKmiKh3i5NeL7ha3fSPGxqHvwMX+zzJrGBRq9OPauPXjJdrEb+LPRDYaqhYOThtzFInTe2vC1w36clcIidB8sheEpOe/JEB0xjjOy4+Of5IosyU361xcwVIF3v2uqHlfp2q/GsaV5B19R6FDE8n76jobDUPiO/+o1JxdEGXWF74ygB5o0GGZyImEbPB/XREgWF4PirPLG+qNDR7zStr4vF52JLYKBUzc3Qq895kYDIvxY21+Dr4kwvjrd1wRKDaGM5Ckj/V3o+Wg/NBHSe7gI8C78Eax1X/cvFKeOAYmRPiELRhom1XO9OpaRW/CzS7WdTERPGkQrtr+7PB1F/+h9LiMyYPLeohiRM+cU6N1o4cQiP8L7SdDB6Vtkipq6xoNAWqgDy0E+FgapuOUQLRdPm8h6Bs2gMvTUAGMXF3+G873jTNRAr9G7t2Z1QL9DPiRt+V4kn/3JRLZ5eoyROvocwG4Dl5xlLGkZckGuxT8h/DezULkHacRBZXV6fgb9vhDE79d+vdc1O+F91l+md2EIzJ1eCTcvb2OEOpF/ycFxL76n1aUWqmI0eLJLFSuJ48Oac5xOVJWFmFWcQYLsaGwPdmFA7SM6lDovF8+DoOzsGTzB73d1FR6rfjKJErLW6U04gviFQHli9ZywxcrUCxUlwm1ns2z93r17M5iRznX+oXBAKSidjzJNxrDPu5N+Oz4/dSBLi1b/qamTXGlrPROgR6Ov+2+xg0EDTH3sE+QyOpjsPdX3xun9fK2KhRFUo/dp+qbrN9f4O1fNPWp9y1S4tBJZO8s5XgWHwX6lQXCOTG1DmEaM/iuz3X/thUcE9SfyS4VZRuBNZ6eNFVqib9dzhw5QS+XRNzanQkSez9PUVhkIdyPZrxS1mZ/8ErG3vXElWMTFYkIQYbdADyc6upUlqFT5IkXLalELJ0IuVuKMrva8/NYOVjfHY/NsDGOrLZ0uzOMX/GDTtNTFLpq2Y3WGnnBrA3St2l5hgxfd7hWAjr+22aTN3vFcgG7s4iPflq2dSJiFBWbJ1XXRnkkKhbUrW21sDZ713OE/CJLH0t6VrmWFzkIE9bwLw/dm6F20BVWSguWwQUrwuSFRyVh7e0lLBBjTRRN3df+A0qB+UzcoJ0FzheCtrpnRDsQaxDcd4EtwQ4UNGQpRqITy+mGWFgFolw7InpVm2wyVtjTI1aM2LMrRlAs+t80pCY/8cYt8qtOHZtofJ5zHj8YzJRTJtca+d4eoS0f+kEFxG4MRz2VQEaRmr8UL2K9mkD8PAD8AoxQwMFGYQq+HR/eWQojzxJng2sgThzhaDuLoCwvDo6FYWoZ0aLrAtNcOSHEsMB7uPtkU4u6wBQuo4fB4raPj9iVCDfJ2cYY51GmiZltEz2EQSl5xBfhYdfRyZ3h3ZW+4cvPo4BRaqD+KbH5SdX1G9NcJ4yhkQ/XdQzxp9mmgy8alC1/crBGjkWUGIaIWScoTlzRTNmXTIkdwDjdJcEsjQE5GoG2IKI49mHX12eOyK7cILAcND3euue2PgZ/5FoJhNnKG8yiXWig5Ev/aID00ejBnRsrj/7b5Fupe72r5g4X/N1V/CPMWDH6iLsQ4TxAAFn8PfNj4TeyH3AaFosFpKec6HKNP6R5mdIsXrK3E+glfHKcwVo5Vy881B5M9WPYtnywP34FNnIvBB3+cuzeEAKkOLfaj/3YhvgqrDo/bf0oEax/lKtcQEndJpNHWtvD9xD2P4BVj5X+mr4fuKpipjHh93I/ebUHAc81cEfoxnO8hPBshfQf5zHEZ5172vwonfkd6QrUNkz8yFUe09pqQ7la0O+boqUPaveL+sN7x+TbuhTei2Yc2k13gCH/QxxS3kWeY/tII88tJUpgoAkBHwqgH/0egMk89ORowbQAGLlL93yL48iRYxGKlSvAAS9CRUc7gNHRP+rKL/ZnuF1ZaOP/UEwvRo8RF/UzSNeD2i+cVoTBNq0MH8ERgRe8ejSI7+WVxqpsgbgH4b6p0QZZm7bG8pQpj6FCzbiYJt42wtr10RLVH7Jjk6nHmOI3EdtiVjjgPmXgnqyrWQrTOriVRnuI3N1GtXPjOA4rMvDR/JF7/h2QcuNz1ZQHO8Ldi3x5c6HD7uNvbKknNxz3Pr//IIewM89x/qShuLi7kjtv8nXAhdcqpSiO/s95aJQeJJZkq1znKP8qdmvkN9Ov1CHkk5LTukN4LH/jURlDtkA+bje2iaVMO44nEGPEwntExt9RyZcvz6+btRRZGFzXt1WY4aYkrUNn5eSPwOaEp0WP0a5otlRfnz7/kZ+5Jwcfg0K3bca5h2vr7j8mjKHKEAgyYdvI8k+xTu9WM1gbxK2zTfMpRQsTKf2rdWG0IoNHHLDZUxSwAHOgZUjwnigM2WUzpQBGym12obZKF1IZJN4zuP0hLfj8LYkpV7J+Mn0dSMybU1OHR+To+EKdN0t+Ryo46PugE6QVJyDIoJvzLOtaaW3RzJBC2OmOO7uXsomvlAi17/ULsYqTpDVlFt5cx3lVaT25D6AgMxy5VkJgD1J0cZzmxo6m29otY7xzRpI52GQIIxzkOxB/eEImWaAAAAAA=="
+}

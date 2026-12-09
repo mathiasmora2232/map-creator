@@ -327,3 +327,52 @@ export interface SesionIA {
   mensajes?: any[];
   revisiones?: Record<string, string>;
 }
+
+/* Personajes (api/app/personajes.py; la tabla es nucleo/src/personaje/parametros.json) */
+export type Prenda = { pieza: string; color?: string; color2?: string };
+export interface ParametrosPersonaje {
+  cuerpo?: Record<string, number>;
+  cara?: Record<string, number>;
+  colores?: Record<string, string>;
+  pelo?: string;
+  barba?: string;
+  ropa?: Prenda[];
+  animacion?: string;
+}
+export interface TablaPersonajes {
+  formato: number;
+  /** [nombre, mínimo, máximo, por defecto, descripción] */
+  cuerpo: [string, number, number, number, string][];
+  cara: [string, number, number, number, string][];
+  /** [nombre, por defecto, descripción] */
+  colores: [string, string, string][];
+  pelo: string[];
+  barba: string[];
+  /** [pieza, zona, color por defecto, descripción] */
+  ropa: [string, string, string, string][];
+  animaciones: string[];
+}
+export interface Personaje {
+  id: string;
+  autor_id: string | null;
+  autor: string;
+  nombre: string;
+  descripcion: string;
+  parametros: ParametrosPersonaje;
+  mini: string | null;
+  bytes: number;
+  visibilidad: 'privada' | 'publica';
+  version: number;
+  estado: 'guardado' | 'papelera';
+  usos: number;
+  creado: string;
+  actualizado: string;
+  con_glb: boolean;
+  mio: boolean;
+  biblioteca: 'mio' | 'base' | 'comunidad';
+  publicado: boolean;
+  url: string;
+  resumen: string;
+  version_historial?: number | null;
+}
+export interface VersionPersonaje { version: number; nombre: string; mini: string | null; origen: string; nota: string; resumen: string; creado: string; actual: boolean }

@@ -40,6 +40,7 @@ COPY api/scripts ./scripts
 COPY api/plantillas ./plantillas
 COPY api/biblioteca ./biblioteca
 COPY api/texturas ./texturas
+COPY api/personajes ./personajes
 COPY sitio /srv/sitio
 COPY --from=web /web/sitio/js /srv/sitio/js
 # Solo lo que sirve el navegador: el modo local (editor/local: servidor.py, datos_usuario…) no entra en la imagen.

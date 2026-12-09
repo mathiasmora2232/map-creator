@@ -20,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import config, db, espacio, plataforma, texturas
+from . import config, db, espacio, personajes as PJ, plataforma, texturas
 from .rutas import biblioteca as BIB
 from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
 
@@ -321,7 +321,7 @@ async def construir(proyecto: str, pisos: list[dict[str, Any]] | None = None, te
 
 
 @mcp.tool(description="Mueve, gira, escala, renombra o cambia datos de objetos añadidos. Cada cambio: id y lo que cambia "
-                      "(x, y, z, giro, escala multiplicativa, nombre, en_alto, datos). Devuelve revision con lo que quedó mal.", annotations=CAMBIAR)
+                      "(x, y, z, giro, escala multiplicativa, nombre, en_alto, animacion de un personaje, datos). Devuelve revision con lo que quedó mal.", annotations=CAMBIAR)
 async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     r = await _llamar(plataforma.editar, pid, cambios, u)
@@ -620,6 +620,101 @@ async def publicar_mapa(proyecto: str, nombre: str, descripcion: str = "", visib
     r = await _llamar(PL.publicar, str(pid), PL.Publicar(nombre=nombre, descripcion=descripcion, visibilidad=visibilidad), u)
     return {"id": r.get("id"), "nombre": nombre, "objetos": r.get("n_documentos"), "visibilidad": visibilidad,
             "uso": "crear_proyecto(nombre, plantilla=<id>)"}
+
+
+# ───────────── personajes (sección «personajes»: ver para leer, editar para crear y cambiar; publicar nunca desde aquí) ─────────────
+
+def _tabla_personaje() -> str:
+    t = PJ.TABLA
+    num = "; ".join("%s.%s %g–%g (%g)" % (g, f[0], f[1], f[2], f[3]) for g in ("cuerpo", "cara") for f in t[g])
+    ropa = ", ".join("%s (%s)" % (r[0], r[1]) for r in t["ropa"])
+    return ("Parámetros (todos opcionales; lo que falta va por defecto): %s. colores: piel, ojos, pelo, barba (#rrggbb). pelo: %s. barba: %s. "
+            "ropa: lista de {pieza, color, color2?}, una por zona: %s. animacion: %s."
+            % (num, ", ".join(t["pelo"]), ", ".join(t["barba"]), ropa, ", ".join(t["animaciones"])))
+
+
+INSTRUCCIONES_PERSONAJE = ("Un personaje es un humano realista hecho con parámetros (no se dibuja pieza a pieza): cuerpo y cara (0–1 salvo altura en metros "
+                           "y edad en años), colores, pelo, barba, ropa y accesorios. Trae esqueleto humanoide (nombres del Humanoid de Unity) y las "
+                           "animaciones quieto, caminar, correr, sentarse y saludar; se exporta a GLB, FBX y .unitypackage desde la página Personajes. "
+                           "Nunca copies la cara de una persona real a partir de una foto: describe rasgos generales. " + _tabla_personaje())
+
+
+async def _usuario_personajes(minimo: str) -> dict:
+    """El usuario con su rol y sus permisos por sección (las reglas de /api/personajes no se aplican al MCP: se miran aquí)."""
+    u = await _usuario()
+    async with db.pool.acquire() as con:
+        f = await con.fetchrow("SELECT rol, permisos FROM usuarios WHERE id = $1", u["id"])
+    u2 = dict(u, rol=f["rol"] if f else "editor", permisos=f["permisos"] if f else {})
+    try:
+        PJ.exigir(u2, minimo)
+    except HTTPException as e:
+        raise ToolError(_msg(e))
+    return u2
+
+
+def _enlaces_personaje(pid: str) -> dict:
+    return {"ver": "%s/app#personajes?p=%s" % (base_enlaces(), pid), "editar": "%s/personajes?id=%s" % (base_enlaces(), pid)}
+
+
+def _personaje_corto(d: dict) -> dict:
+    return {"id": d["id"], "nombre": d["nombre"], "resumen": d.get("resumen"), "mio": d.get("mio"), "biblioteca": d.get("biblioteca"),
+            "publicado": d.get("publicado"), "modelo_armado": d.get("con_glb"), **_enlaces_personaje(d["id"])}
+
+
+@mcp.tool(description="Crea un personaje (persona realista con esqueleto y animaciones) y lo guarda, privado, en tus Personajes. " + INSTRUCCIONES_PERSONAJE
+                      + " Su modelo 3D se arma al abrirlo en la página Personajes (enlace «editar»); después se puede llevar a un mapa.", annotations=CREAR)
+async def crear_personaje(nombre: str, parametros: dict[str, Any], descripcion: str = "", publicar: bool = False) -> dict:
+    u = await _usuario_personajes("editar")
+    if publicar:
+        raise ToolError("Nada se publica desde el asistente: el personaje queda guardado y privado. Para compartirlo, la persona usa Publicar en Personajes.")
+    d = await _llamar(PJ.crear, u, nombre, parametros, descripcion, None, None, "asistente")
+    return {"personaje": _personaje_corto(d), "parametros": d["parametros"]}
+
+
+@mcp.tool(description="Busca personajes: los tuyos y los de la base (biblioteca=''), solo los tuyos ('mio'), los de la base ('base') o los publicados "
+                      "por otras personas ('comunidad').", annotations=LEER)
+async def buscar_personajes(texto: str = "", biblioteca: Literal["", "mio", "base", "comunidad"] = "") -> dict:
+    u = await _usuario_personajes("ver")
+    lista = await _llamar(PJ.listar, u, biblioteca, texto, 50)
+    return {"personajes": [_personaje_corto(d) for d in lista]}
+
+
+@mcp.tool(description="Lee los parámetros de un personaje (para cambiarlo con cambiar_personaje o usarlo de base).", annotations=LEER)
+async def leer_personaje(personaje: str) -> dict:
+    u = await _usuario_personajes("ver")
+    d = await _llamar(PJ.obtener, personaje, u)
+    h = await _llamar(PJ.historial, personaje, u) if d.get("mio") else []
+    return {"personaje": _personaje_corto(d), "parametros": d["parametros"], "version": h[0]["version"] if h else None}
+
+
+@mcp.tool(description="Cambia un personaje tuyo que ya existe («ponle barba», «que lleve casco y chaleco»): guarda los parámetros nuevos como una versión "
+                      "nueva del mismo personaje (con historial, se puede volver atrás). Pasa TODOS los parámetros (lee los de ahora con leer_personaje) y "
+                      "una nota corta de qué cambió. Para uno de la base o de otra persona, créalo con crear_personaje partiendo de sus parámetros. "
+                      + INSTRUCCIONES_PERSONAJE, annotations=CAMBIAR)
+async def cambiar_personaje(personaje: str, parametros: dict[str, Any], nota: str, nombre: str | None = None) -> dict:
+    u = await _usuario_personajes("editar")
+    d = await _llamar(PJ.cambiar, personaje, u, parametros, nombre, None, None, None, "asistente", nota)
+    return {"personaje": _personaje_corto(d), "parametros": d["parametros"], "version": d.get("version_historial")}
+
+
+@mcp.tool(description="Historial de un personaje tuyo (cada guardado), del más nuevo al más viejo.", annotations=LEER)
+async def historial_personaje(personaje: str) -> dict:
+    u = await _usuario_personajes("ver")
+    return {"versiones": [{k: v for k, v in h.items() if k != "mini"} for h in await _llamar(PJ.historial, personaje, u)]}
+
+
+@mcp.tool(description="Deja un personaje tuyo como estaba en una versión de su historial (queda como una versión nueva; no borra nada).", annotations=CAMBIAR)
+async def volver_personaje(personaje: str, version: int) -> dict:
+    u = await _usuario_personajes("editar")
+    d = await _llamar(PJ.volver_a, personaje, version, u)
+    return {"personaje": _personaje_corto(d), "parametros": d["parametros"]}
+
+
+@mcp.tool(description="Lleva un personaje a un mapa (con su esqueleto y animaciones). Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos. "
+                      "Hace falta que su modelo esté armado (se arma al abrirlo en Personajes).", annotations=CREAR)
+async def personaje_a_proyecto(personaje: str, proyecto: str) -> dict:
+    u = await _usuario_personajes("ver")
+    return await _llamar(PJ.a_proyecto, personaje, proyecto, u)
 
 
 app = mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,

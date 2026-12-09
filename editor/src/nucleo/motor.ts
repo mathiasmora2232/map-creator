@@ -2,10 +2,11 @@
    o en un navegador sin WebAssembly) cada función devuelve null y quien la llama usa su versión en TypeScript.
    window.OOMotor = { listo: Promise<boolean>, activo(), crc32(Uint8Array) → number | null, glb(paquete) → Uint8Array | null,
    terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null,
-   convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null, version } */
+   convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null,
+   personaje(parametros objeto | JSON, nombre, paso_m) → { datos: GLB } | { error } | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 7;
+  const VERSION_INTERFAZ = 8;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -112,5 +113,21 @@
     finally { ex.liberar(pp, np * 8 || 8); ex.liberar(ps, ns * 8 || 8); }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, version: VERSION_INTERFAZ };
+  /* Personaje (nucleo/src/personaje): parámetros → GLB con piel, esqueleto humanoide y 5 animaciones. Solo existe en el motor: sin él, null
+     (la página de personajes avisa). paso_m: tamaño de la celda (0,006 fino; 0,01 para mapas y juegos). */
+  function personaje(parametros: unknown, nombre: string, paso_m = 0.006): { datos: Uint8Array } | { error: string } | null {
+    if (!ex || !ex.personaje) return null;
+    const json = new TextEncoder().encode(typeof parametros === 'string' ? parametros : JSON.stringify(parametros || {}));
+    const nom = new TextEncoder().encode(nombre || 'Personaje'), nn = nom.length, pn = ex.reservar(nn);
+    try {
+      new Uint8Array(ex.memory.buffer, pn, nn).set(nom);
+      const um = Math.round(Math.min(0.03, Math.max(0.004, paso_m)) * 1e6);
+      const r = conBytes(json, (p, n) => ex.personaje(p, n, pn, nn, um));
+      if (r !== 0) return { error: 'los parámetros del personaje no son un JSON válido' };
+      const datos = new Uint8Array(ex.memory.buffer, ex.convertido_ptr(), ex.convertido_len()).slice(); ex.convertido_soltar(); return { datos };
+    } catch (err) { console.warn('motor.wasm personaje:', err); return { error: (err && (err as Error).message) || 'el motor falló' }; }
+    finally { ex.liberar(pn, nn); }
+  }
+
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, personaje, version: VERSION_INTERFAZ };
 })();

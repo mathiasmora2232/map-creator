@@ -23,6 +23,15 @@ huecos de 3–60 cm con caída entre un piso y lo que tiene al lado, bordes con 
 flotan y objetos que se meten uno en otro más de 5 cm. En el motor: `revisar` / `revision_ptr` / `revision_soltar` (interfaz 6).
 Los pasos bloqueados los mira el editor con la colisión de Caminar. Cada regla tiene un caso malo y uno bueno en `cargo test`.
 
+## Personajes (`personaje/`)
+
+`personaje::glb_de_json(json, paso, nombre)`: de los parámetros (tabla en `personaje/parametros.json`, copia idéntica en
+`api/personajes/`) a un GLB con piel (54 huesos, nombres del Humanoid de Unity), colores por vértice y 5 animaciones. Módulos: `sdf`
+(primitivas suaves), `malla` (surface nets), `cuerpo` (esqueleto y forma), `ropa` (prendas, pelo, barba, colores de la cara),
+`animacion` (fotogramas clave), `glb` (escritor con skin; pesos u8 y colores u16 normalizados). En el motor: `personaje` (interfaz 8).
+El FBX y el `.unitypackage` salen de ese GLB con `convertir` (huesos, Skin/Cluster, BindPose, AnimationStack; `animationType: 3`).
+Probar a mano: `cargo run --release --example personaje -- parametros.json salida.glb [paso]` (escribe también .fbx y .unitypackage).
+
 ## Pruebas
 
 - `cargo test`: vuelve a leer cada salida (FBX nodo a nodo, ZIP por el directorio central, tar.gz, manifiesto) con `pruebas/mueble.glb`

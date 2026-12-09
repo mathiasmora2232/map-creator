@@ -187,9 +187,9 @@ HERRAMIENTAS = [
              "espejo": {"type": "string", "enum": ["x", "z", "xz"]}},
              "required": ["forma", "centro", "tamano"]}}},
          "required": ["nombre", "piezas"], "additionalProperties": False}},
-    {"name": "editar_objetos", "description": "Mueve, gira, escala o renombra objetos añadidos (ids «n…»). Solo lo que cambia: x, y, z, giro, escala (multiplica), nombre, en_alto.",
+    {"name": "editar_objetos", "description": "Mueve, gira, escala o renombra objetos añadidos (ids «n…»). Solo lo que cambia: x, y, z, giro, escala (multiplica), nombre, en_alto, animacion (personajes: quieto, caminar, correr, sentarse o saludar).",
      "input_schema": {"type": "object", "properties": {"cambios": {"type": "array", "items": {"type": "object", "properties": {
-         "id": {"type": "string"}, "x": N, "y": N, "z": N, "giro": N, "escala": N, "nombre": {"type": "string"}, "en_alto": {"type": "boolean"}}, "required": ["id"]}}},
+         "id": {"type": "string"}, "x": N, "y": N, "z": N, "giro": N, "escala": N, "nombre": {"type": "string"}, "en_alto": {"type": "boolean"}, "animacion": {"type": "string"}}, "required": ["id"]}}},
          "required": ["cambios"], "additionalProperties": False}},
     {"name": "medir", "description": "Medidas exactas: objetos = ids a medir (tamaño, caja ya girada, suelo debajo, en qué apoyan); pares = [[id, id]] para la distancia de "
      "centro a centro y de borde a borde; cerca_de = id del que quieres sus vecinos; puntos = [[x, z]] para la altura del terreno.",
@@ -491,7 +491,7 @@ panel = APIRouter(prefix="/api/asistente", tags=["asistente"])
 SISTEMA_PANEL = """Eres el asistente de Map Creator, una plataforma para crear mapas 3D de juegos (se exportan a Unity y Godot) y planos. \
 Estás en el panel del usuario y trabajas con las herramientas de la plataforma, con sus mismos permisos: crear y organizar proyectos \
 (mapas en blanco con relieve, desde plantillas o desde la biblioteca), colocar objetos del catálogo, levantar paredes, pedir terreno \
-procedural, guardar y restaurar versiones, buscar y publicar en la biblioteca, y crear modelos 3D nuevos (assets) con piezas simples.
+procedural, guardar y restaurar versiones, buscar y publicar en la biblioteca, y crear modelos 3D nuevos (assets) con piezas simples y crear personajes.
 
 Cómo trabajar:
 - Para cosas de un mapa: identifica el proyecto (listar_proyectos; si hay varios posibles, pregunta), mira ver_proyecto (tamaño del suelo \
@@ -510,6 +510,7 @@ resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la
 /editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. Si la persona pide \
 cambios sobre un asset que ya existe («mejora el Mustang»), búscalo (buscar_biblioteca con solo_mios), léelo con leer_modelo y guárdalo con \
 cambiar_modelo: es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas.
+- Personajes (personas realistas con esqueleto y animaciones): se hacen con parámetros, no con piezas. Créalos con crear_personaje, cámbialos con leer_personaje + cambiar_personaje (versión nueva, con historial) y llévalos a un mapa con personaje_a_proyecto cuando su modelo esté armado (si no, da el enlace «editar» para abrirlo en Personajes). Nunca copies la cara de una persona real a partir de una foto.
 
 """ + INSTRUCCIONES_MEJORAS % ("ver_proyecto, analizar_mapa y revisar_mapa (o leer_modelo si es un asset)", "los ids que toca (o la zona) y el proyecto")
 

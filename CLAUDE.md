@@ -136,6 +136,20 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
   Datos: `espacio.analizar` (MCP `analizar_mapa`, op `analizar` del editor). Detalles en `docs/MCP.md`; pruebas `prueba_mejoras.py` y `.mjs`.
 
+## Personajes
+
+- Página `/personajes` (`sitio/src/personajes/`: `index.ts` visor y controles, `trabajador.ts` Worker que carga `motor.wasm`, `tabla.ts`
+  nombres en pantalla) y panel `#personajes` (`sitio/src/panel/vistas/personajes.ts`). Diseño y estado: `docs/DISENO_PERSONAJES.md`.
+- El modelo lo arma Rust (`nucleo/src/personaje/`, función `personaje` del motor). La tabla de parámetros es `nucleo/src/personaje/parametros.json`
+  y **su copia `api/personajes/parametros.json` tiene que ser idéntica** (la valida `limpiar` en `api/app/personajes.py`, gemela de
+  `Personaje::desde_valor`): si cambias una, copia la otra (`prueba_personajes.py` lo comprueba).
+- Servidor: `api/app/personajes.py` (lógica, también para el MCP) y `api/app/rutas/personajes.py`; tablas de la migración 018; base en
+  `api/personajes/base/*.json`. Sección de permisos `personajes`. El GLB lo sube el navegador (al guardar, o solo al abrir uno sin modelo).
+- En el editor: `importar.ts` clona los assets con piel con `SkeletonUtils` y los anima (`props.animacion` de cada copia; Propiedades →
+  Animación; `editar_objetos(animacion)` en `asistente.ts` y `plataforma.editar`: gemelas).
+- Pruebas: `api/pruebas/prueba_personajes.py` (servidor, permisos, MCP), `node sitio/pruebas/prueba_personajes_nav.mjs <url> [carpeta]`
+  (página con capturas) y `node editor/pruebas/prueba_personajes_editor.mjs <url> [carpeta]` (en un mapa); Rust con `cargo test`.
+
 ## Sesiones, permisos y administración
 
 - Sesiones en `api/app/seguridad.py`: `sesiones` (familia) + `sesion_tokens` (solo SHA-256). Cookies `mc_acceso` (15 h) y `mc_renovar`

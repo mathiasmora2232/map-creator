@@ -671,9 +671,18 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
         }
     }
 
-    // modelos
+    // modelos (los huesos de una piel son LimbNode)
+    let mut es_hueso = vec![false; e.nodos.len()];
+    for pl in &e.pieles {
+        for &j in &pl.juntas {
+            if let Some(h) = es_hueso.get_mut(j) {
+                *h = true;
+            }
+        }
+    }
     let mut modelo_id: Vec<i64> = Vec::new();
-    for n in &e.nodos {
+    for (ni, n) in e.nodos.iter().enumerate() {
+        let hueso = es_hueso[ni];
         let id = ids.nuevo();
         let (t, r, esc) = mat::descomponer(&n.local);
         let geo = n.malla.and_then(|m| geo_id.get(m).cloned().flatten());
@@ -683,7 +692,13 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
                 vec![
                     Prop::L(id),
                     nombre_clase(&n.nombre, "Model"),
-                    s(if geo.is_some() { "Mesh" } else { "Null" }),
+                    s(if geo.is_some() {
+                        "Mesh"
+                    } else if hueso {
+                        "LimbNode"
+                    } else {
+                        "Null"
+                    }),
                 ],
             )
             .con(vec![
@@ -714,6 +729,24 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
                     };
                     conex.push(oo(mid, id));
                 }
+            }
+            None if hueso => {
+                let aid = ids.nuevo();
+                objetos.push(
+                    Nodo::nuevo(
+                        "NodeAttribute",
+                        vec![
+                            Prop::L(aid),
+                            nombre_clase("", "NodeAttribute"),
+                            s("LimbNode"),
+                        ],
+                    )
+                    .con(vec![
+                        uno("TypeFlags", s("Skeleton")),
+                        props70(vec![p_double("Size", 3.0)]),
+                    ]),
+                );
+                conex.push(oo(aid, id));
             }
             None => {
                 let aid = ids.nuevo();
@@ -748,6 +781,8 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
         );
     }
 
+    let pila = piel_y_animaciones(e, &mut ids, &geo_id, &modelo_id, &mut objetos, &mut conex);
+
     // definiciones: cuántos objetos hay de cada tipo
     let mut tipos: Vec<(&str, i32)> = vec![("GlobalSettings", 1)];
     for o in &objetos {
@@ -770,7 +805,7 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
         Nodo::nuevo("Document", vec![Prop::L(documento), s("Scene"), s("Scene")]).con(vec![
             props70(vec![
                 p("SourceObject", "object", "", "", vec![]),
-                p("ActiveAnimStackName", "KString", "", "", vec![s("")]),
+                p("ActiveAnimStackName", "KString", "", "", vec![s(&pila)]),
             ]),
             uno("RootNode", Prop::L(0)),
         ]),
@@ -781,6 +816,272 @@ pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
     raiz.push(Nodo::nuevo("Connections", vec![]).con(conex));
     raiz.push(Nodo::nuevo("Takes", vec![]).con(vec![uno("Current", s(""))]));
     codificar(&raiz)
+}
+
+/// Geometría escrita de una malla: su id y los materiales por ranura.
+type Geo = Option<(i64, Vec<Option<usize>>)>;
+
+/// Segundos → tiempo FBX.
+const TICKS: f64 = 46_186_158_000.0;
+
+fn matriz_fbx(m: &mat::M4) -> Prop {
+    Prop::Di(m.to_vec())
+}
+
+/// Pieles (Skin + Cluster + BindPose) y animaciones (AnimationStack, Layer, CurveNode y Curve). Devuelve el nombre de la primera
+/// animación (la activa) o vacío.
+fn piel_y_animaciones(
+    e: &Escena,
+    ids: &mut Ids,
+    geo_id: &[Geo],
+    modelo_id: &[i64],
+    objetos: &mut Vec<Nodo>,
+    conex: &mut Vec<Nodo>,
+) -> String {
+    let oo = |hijo: i64, padre: i64| Nodo::nuevo("C", vec![s("OO"), Prop::L(hijo), Prop::L(padre)]);
+    let mundos = e.mundos();
+    let mut pose: Vec<(i64, mat::M4)> = Vec::new();
+    let mut hecha = vec![false; e.mallas.len()];
+    for (ni, n) in e.nodos.iter().enumerate() {
+        let (Some(mi), Some(pi)) = (n.malla, n.piel) else {
+            continue;
+        };
+        let (Some(Some((gid, _))), Some(pl)) = (geo_id.get(mi), e.pieles.get(pi)) else {
+            continue;
+        };
+        if hecha[mi] {
+            continue;
+        }
+        hecha[mi] = true;
+        let skin = ids.nuevo();
+        objetos.push(
+            Nodo::nuevo(
+                "Deformer",
+                vec![
+                    Prop::L(skin),
+                    nombre_clase(&n.nombre, "Deformer"),
+                    s("Skin"),
+                ],
+            )
+            .con(vec![
+                uno("Version", Prop::I(101)),
+                uno("Link_DeformAcuracy", Prop::D(50.0)),
+            ]),
+        );
+        conex.push(oo(skin, *gid));
+        // vértices y pesos por hueso (los índices de vértice son los de la geometría: primitivas seguidas)
+        let mut por_hueso: Vec<(Vec<i32>, Vec<f64>)> =
+            vec![(Vec::new(), Vec::new()); pl.juntas.len()];
+        let mut base = 0i32;
+        for pr in &e.mallas[mi].prims {
+            for (v, (j, w)) in pr.juntas.iter().zip(&pr.pesos).enumerate() {
+                for k in 0..4 {
+                    let h = j[k] as usize;
+                    if w[k] > 1e-4 && h < por_hueso.len() {
+                        por_hueso[h].0.push(base + v as i32);
+                        por_hueso[h].1.push(w[k] as f64);
+                    }
+                }
+            }
+            base += pr.pos.len() as i32;
+        }
+        let malla_mundo = mundos[ni];
+        pose.push((modelo_id[ni], malla_mundo));
+        for (k, (idx, pesos)) in por_hueso.into_iter().enumerate() {
+            let junta = pl.juntas[k];
+            let enlace = mat::inversa_afin(&pl.inversas[k]);
+            if !pose.iter().any(|(id, _)| *id == modelo_id[junta]) {
+                pose.push((modelo_id[junta], enlace));
+            }
+            if idx.is_empty() {
+                continue;
+            }
+            let cl = ids.nuevo();
+            objetos.push(
+                Nodo::nuevo(
+                    "Deformer",
+                    vec![
+                        Prop::L(cl),
+                        nombre_clase(&e.nodos[junta].nombre, "SubDeformer"),
+                        s("Cluster"),
+                    ],
+                )
+                .con(vec![
+                    uno("Version", Prop::I(100)),
+                    Nodo::nuevo("UserData", vec![s(""), s("")]),
+                    uno("Indexes", Prop::Ii(idx)),
+                    uno("Weights", Prop::Di(pesos)),
+                    uno(
+                        "Transform",
+                        matriz_fbx(&mat::mul(&pl.inversas[k], &malla_mundo)),
+                    ),
+                    uno("TransformLink", matriz_fbx(&enlace)),
+                ]),
+            );
+            conex.push(oo(cl, skin));
+            conex.push(oo(modelo_id[junta], cl));
+        }
+    }
+    if !pose.is_empty() {
+        let id = ids.nuevo();
+        let mut hijos = vec![
+            uno("Type", s("BindPose")),
+            uno("Version", Prop::I(100)),
+            uno("NbPoseNodes", Prop::I(pose.len() as i32)),
+        ];
+        for (m, mt) in &pose {
+            hijos.push(Nodo::nuevo("PoseNode", vec![]).con(vec![
+                uno("Node", Prop::L(*m)),
+                uno("Matrix", matriz_fbx(mt)),
+            ]));
+        }
+        objetos.push(
+            Nodo::nuevo(
+                "Pose",
+                vec![
+                    Prop::L(id),
+                    nombre_clase("BIND_POSES", "Pose"),
+                    s("BindPose"),
+                ],
+            )
+            .con(hijos),
+        );
+    }
+
+    // animaciones
+    let op = |hijo: i64, padre: i64, prop: &str| {
+        Nodo::nuevo("C", vec![s("OP"), Prop::L(hijo), Prop::L(padre), s(prop)])
+    };
+    for an in &e.animaciones {
+        let fin = an
+            .canales
+            .iter()
+            .flat_map(|c| c.tiempos.last().copied())
+            .fold(0.0f32, f32::max) as f64;
+        let (pila, capa) = (ids.nuevo(), ids.nuevo());
+        let tiempo = |t: f64| Prop::L((t * TICKS).round() as i64);
+        objetos.push(
+            Nodo::nuevo(
+                "AnimationStack",
+                vec![Prop::L(pila), nombre_clase(&an.nombre, "AnimStack"), s("")],
+            )
+            .con(vec![props70(vec![
+                p("LocalStart", "KTime", "Time", "", vec![tiempo(0.0)]),
+                p("LocalStop", "KTime", "Time", "", vec![tiempo(fin)]),
+                p("ReferenceStart", "KTime", "Time", "", vec![tiempo(0.0)]),
+                p("ReferenceStop", "KTime", "Time", "", vec![tiempo(fin)]),
+            ])]),
+        );
+        objetos.push(
+            Nodo::nuevo(
+                "AnimationLayer",
+                vec![Prop::L(capa), nombre_clase("BaseLayer", "AnimLayer"), s("")],
+            )
+            .con(vec![props70(vec![])]),
+        );
+        conex.push(oo(capa, pila));
+        for c in &an.canales {
+            let Some(&mid) = modelo_id.get(c.nodo) else {
+                continue;
+            };
+            let n = c.tiempos.len();
+            // valores por eje: traslación tal cual; rotación a Euler XYZ en grados, sin saltos de 360°
+            let mut ejes = [
+                Vec::with_capacity(n),
+                Vec::with_capacity(n),
+                Vec::with_capacity(n),
+            ];
+            let mut previo = [0.0f64; 3];
+            for k in 0..n {
+                let v: [f64; 3] = match c.ruta {
+                    crate::gltf::Ruta::Rotacion => {
+                        let q = [0, 1, 2, 3].map(|i| c.valores[k * 4 + i] as f64);
+                        let (_, mut r, _) = mat::descomponer(&mat::trs([0.0; 3], q, [1.0; 3]));
+                        if k > 0 {
+                            for i in 0..3 {
+                                while r[i] - previo[i] > 180.0 {
+                                    r[i] -= 360.0;
+                                }
+                                while r[i] - previo[i] < -180.0 {
+                                    r[i] += 360.0;
+                                }
+                            }
+                        }
+                        r
+                    }
+                    _ => [0, 1, 2].map(|i| c.valores[k * 3 + i] as f64),
+                };
+                previo = v;
+                for i in 0..3 {
+                    ejes[i].push(v[i] as f32);
+                }
+            }
+            let (nombre, prop) = match c.ruta {
+                crate::gltf::Ruta::Traslacion => ("T", "Lcl Translation"),
+                crate::gltf::Ruta::Rotacion => ("R", "Lcl Rotation"),
+                crate::gltf::Ruta::Escala => ("S", "Lcl Scaling"),
+            };
+            let cn = ids.nuevo();
+            objetos.push(
+                Nodo::nuevo(
+                    "AnimationCurveNode",
+                    vec![Prop::L(cn), nombre_clase(nombre, "AnimCurveNode"), s("")],
+                )
+                .con(vec![props70(
+                    ["d|X", "d|Y", "d|Z"]
+                        .iter()
+                        .enumerate()
+                        .map(|(i, k)| {
+                            p(
+                                k,
+                                "Number",
+                                "",
+                                "A",
+                                vec![Prop::D(ejes[i].first().copied().unwrap_or(0.0) as f64)],
+                            )
+                        })
+                        .collect(),
+                )]),
+            );
+            conex.push(oo(cn, capa));
+            conex.push(op(cn, mid, prop));
+            let tiempos: Vec<i64> = c
+                .tiempos
+                .iter()
+                .map(|t| (*t as f64 * TICKS).round() as i64)
+                .collect();
+            for (i, eje) in ["d|X", "d|Y", "d|Z"].iter().enumerate() {
+                let cid = ids.nuevo();
+                objetos.push(
+                    Nodo::nuevo(
+                        "AnimationCurve",
+                        vec![Prop::L(cid), nombre_clase("", "AnimCurve"), s("")],
+                    )
+                    .con(vec![
+                        uno(
+                            "Default",
+                            Prop::D(ejes[i].first().copied().unwrap_or(0.0) as f64),
+                        ),
+                        uno("KeyVer", Prop::I(4009)),
+                        uno("KeyTime", Prop::Li(tiempos.clone())),
+                        uno("KeyValueFloat", Prop::Fi(ejes[i].clone())),
+                        // interpolación lineal, como en el GLB
+                        uno("KeyAttrFlags", Prop::Ii(vec![24836])),
+                        uno(
+                            "KeyAttrDataFloat",
+                            Prop::Fi(vec![0.0, 0.0, 9.419_963e-30, 0.0]),
+                        ),
+                        uno("KeyAttrRefCount", Prop::Ii(vec![n as i32])),
+                    ]),
+                );
+                conex.push(op(cid, cn, eje));
+            }
+        }
+    }
+    e.animaciones
+        .first()
+        .map(|a| a.nombre.clone())
+        .unwrap_or_default()
 }
 
 // ───────────── lector (para las pruebas y para comprobar lo escrito) ─────────────
@@ -1048,6 +1349,7 @@ mod pruebas {
             local: padre,
             malla: None,
             extras: String::new(),
+            piel: None,
         });
         e.nodos.push(gltf::Nodo {
             nombre: "Hijo".into(),
@@ -1055,6 +1357,7 @@ mod pruebas {
             local: mat::IDENTIDAD,
             malla: Some(0),
             extras: String::new(),
+            piel: None,
         });
         let (_, raiz) = leer(&escribir(&e, &Opciones::default())).unwrap();
         let obj = objetos(&raiz);

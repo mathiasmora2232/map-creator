@@ -15,7 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, plantillas, proyectos, sesiones_asistente, tokens
+from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, personajes, plantillas, proyectos, sesiones_asistente, tokens
+from . import personajes as personajes_base
 from . import mcp_servidor
 from . import permisos
 from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, verificado
@@ -33,6 +34,10 @@ async def vida(_app):
             logging.getLogger("biblioteca").info("biblioteca: %d assets del sistema", n)
     except Exception:
         logging.getLogger("biblioteca").exception("no se pudo sincronizar la biblioteca del sistema")
+    try:
+        await personajes_base.sincronizar_base()
+    except Exception:
+        logging.getLogger("personajes").exception("no se pudieron cargar los personajes de la base")
     encargos.arrancar()      # trabajador del asistente: los encargos corren en el servidor
     try:
         async with mcp_servidor.mcp.session_manager.run():   # servidor MCP en /mcp
@@ -77,7 +82,7 @@ async def cabeceras_y_origen(request: Request, siguiente):
                 await auditar(con, "plataforma", ev, request, usuario_id=usuario["id"], detalle={"ruta": ruta})
     if request.url.path.startswith("/sitio/"):
         respuesta.headers["Cache-Control"] = "no-cache"
-    if request.url.path.startswith(("/api/", "/_blob/", "/app", "/editor", "/creador", "/mcp")):
+    if request.url.path.startswith(("/api/", "/_blob/", "/app", "/editor", "/creador", "/personajes", "/mcp")):
         respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"   # lo de dentro (también lo publicado) solo es para quien tiene cuenta
     return respuesta
 
@@ -118,6 +123,7 @@ app.include_router(asistente.panel)
 app.include_router(encargos.router)
 app.include_router(sesiones_asistente.router)
 app.include_router(biblioteca.router)
+app.include_router(personajes.router)
 app.include_router(tokens.router)
 app.include_router(intercambio.router)
 app.mount("/mcp", mcp_servidor.app)
@@ -132,8 +138,9 @@ async def salud():
 
 # ───────────────────────── Sitio ─────────────────────────
 PAGINAS = {"/": "index.html", "/entrar": "entrar.html", "/registro": "registro.html", "/app": "app.html",
-           "/verificar": "verificar.html", "/recuperar": "recuperar.html", "/creador": "creador.html"}
-PRIVADAS = {"/app", "/verificar", "/creador"}
+           "/verificar": "verificar.html", "/recuperar": "recuperar.html", "/creador": "creador.html",
+           "/personajes": "personajes.html"}
+PRIVADAS = {"/app", "/verificar", "/creador", "/personajes"}
 
 
 # Versión de los archivos del sitio: cambia con cada despliegue (fecha de modificación de sitio/ y editor/). Se añade como ?v= a los
@@ -180,7 +187,7 @@ for _ruta, _archivo in PAGINAS.items():
         u = await usuario_opcional(request)
         if _r in PRIVADAS and u is None:
             return RedirectResponse("/entrar?siguiente=" + quote(_r), 302)
-        if _r in ("/app", "/creador") and not verificado(u):
+        if _r in ("/app", "/creador", "/personajes") and not verificado(u):
             return _a_verificar(_r)
         if _r == "/verificar" and verificado(u):
             return RedirectResponse(_siguiente_seguro(request), 302)

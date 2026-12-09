@@ -120,6 +120,9 @@ _R = [
     # juegos y personajes (cuando existan sus rutas)
     (_E, r"/api/juegos(/.*)?", "juegos", "editar"),
     (_L, r"/api/juegos(/.*)?", "juegos", "ver"),
+    (_E, r"/api/personajes/[^/]+/(publicar|despublicar)", "personajes", "publicar"),
+    (_E, r"/api/personajes/[^/]+/a-proyecto", "mapas", "editar"),               # y personajes:ver (lo mira la ruta)
+    (_E, r"/api/personajes/limpiar", "personajes", "ver"),
     (_E, r"/api/personajes(/.*)?", "personajes", "editar"),
     (_L, r"/api/personajes(/.*)?", "personajes", "ver"),
 ]
@@ -167,6 +170,11 @@ _EV = [
     ("POST", r"/api/proyectos/[^/]+/invitaciones", "mapa_invitar"),
     ("POST", r"/api/invitaciones(/.*)?", "invitacion_crear"),
     ("DELETE", r"/api/cuenta", "cuenta_borrar"),
+    ("POST", r"/api/personajes", "personaje_crear"),
+    ("POST", r"/api/personajes/[^/]+/duplicar", "personaje_crear"),
+    ("POST", r"/api/personajes/[^/]+/publicar", "personaje_publicar"),
+    ("POST", r"/api/personajes/[^/]+/despublicar", "personaje_despublicar"),
+    ("DELETE", r"/api/personajes/[^/]+", "personaje_borrar"),
 ]
 EVENTOS = [(m, re.compile(p + r"/?$"), e) for m, p, e in _EV]
 
@@ -187,5 +195,6 @@ NOMBRES_EVENTOS = {
     "plantilla_borrar": "Borró una plantilla", "asset_publicar": "Publicó un asset", "asset_despublicar": "Retiró un asset publicado",
     "asset_crear": "Creó un asset", "asset_borrar": "Borró un asset", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
     "token_crear": "Creó un token de acceso (MCP)", "token_revocar": "Revocó un token de acceso", "invitacion_crear": "Creó una invitación",
-    "cuenta_borrar": "Borró su cuenta",
+    "cuenta_borrar": "Borró su cuenta", "personaje_crear": "Creó un personaje", "personaje_publicar": "Publicó un personaje",
+    "personaje_despublicar": "Retiró un personaje publicado", "personaje_borrar": "Borró un personaje",
 }
