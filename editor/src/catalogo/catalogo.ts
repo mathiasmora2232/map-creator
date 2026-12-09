@@ -385,6 +385,7 @@
       case 'trampilla': if (window.OOPuertasAuto) return OOPuertasAuto.partesTrampilla(e, col, o); break; /* trampillas y puertas de sótano (puertas_auto.js) */
       case 'escalera': case 'rampa': if (window.OOEscaleras) return OOEscaleras.partes(e, col, base); break; /* (2.1 pro f3) escaleras.js */
       case 'baranda': if (window.OORevestimientos) return OORevestimientos.baranda(e, col); break;
+      case 'balcon': if (window.OOBalcones) return OOBalcones.partes(e); break; /* balcón, terraza, pasarela y almena (balcones.ts) */
       case 'objeto': { const c = OBJ[sub]; if (!c) return [B(0, 0.5, 0, 1, 1, 1, col)]; return escalar(c.partes(e.color || c.color, e), c.d, e); }
       case 'copia': {
         const d0 = Array.isArray(e.d0) ? e.d0 : [e.sx || 1, e.sy || 1, e.sz || 1];

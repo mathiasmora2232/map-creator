@@ -155,6 +155,17 @@ async def main():
         comprobar(sec is not None and abs(sec["x"] + 20.5) < 0.01 and abs(sec["z"] + 10) < 0.01, "MCP: la puerta queda a u metros del centro de su pared (%s)" % str(sec and (sec["x"], sec["z"])))
         mal = await m.llamar("construir", proyecto=p2, puertas=[{"pared": "nnoexiste", "u": 0}])
         comprobar("pared nueva" in mal.get("_error", ""), "MCP: puerta sin pared da un error claro (%s)" % mal.get("_error"))
+        # balcones de verdad: desde una pared (abre la puerta), uno más alto (abre un vano), almenas y pasarela
+        r = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "n" + mw["ids"][0], "u": 0, "lado": "der", "preset": "clasico"},
+                                                               {"tipo": "balcon", "pared": mw["ids"][0], "u": 2, "nivel": 0.9, "ancho": 1.2},
+                                                               {"tipo": "almena", "pared": mw["ids"][0]},
+                                                               {"tipo": "pasarela", "desde": [0, 2.8, 14], "hasta": [6, 2.8, 14], "preset": "industrial"}])
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        tipos = sorted(q["tipo"] for q in o.values())
+        comprobar(r.get("creados") == 6 and tipos.count("balcon") == 4 and "puerta" in tipos and "hueco" in tipos,
+                  "MCP: construir balcones (con puerta y vano de salida), almenas y pasarela (%s)" % (r.get("_error") or tipos))
+        mal = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "nnoexiste"}])
+        comprobar("pared nueva" in mal.get("_error", ""), "MCP: balcón sin pared da un error claro (%s)" % mal.get("_error"))
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")

@@ -452,19 +452,100 @@ def datos_trampilla(t: dict) -> dict:
             "color": str(t.get("color") or "#55595e")[:9], "hoja": str(t.get("hoja") or "#7a5a3c")[:9]}
 
 
-async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario, puertas: list | None = None, trampillas: list | None = None) -> dict:
+PRESETS_BALCON = ("moderno", "castillo", "clasico", "industrial", "madera")
+_GROSOR_BALCON = {"moderno": 0.18, "castillo": 0.3, "clasico": 0.2, "industrial": 0.1, "madera": 0.12}
+TIPOS_BALCON = ("balcon", "terraza", "pasarela", "almena")
+
+
+def _r3(v: float) -> float:
+    return math.floor(v * 1000 + 0.5) / 1000
+
+
+def datos_balcon(t: dict, muro: dict | None, muro_id: str | None, piso: dict | None = None) -> tuple[dict, list[tuple[str, dict]]]:
+    """Balcón, terraza, pasarela o almenas (objeto `balcon`, editor/src/construccion/balcones.ts). Gemela simple de `OOBalcones.pedido`:
+    el editor además se estira hasta las paredes y pisos que tenga a menos de 60 cm y elige solo el nivel y el lado de fuera; aquí el nivel
+    es `nivel` (o la base de la pared) y el lado, `lado` (izq = +Z de la pared, der = −Z; por defecto +Z). Devuelve los datos y la salida
+    que hay que abrir en la pared: [(tipo, datos)] (puerta si el balcón está a la altura de la base de la pared; si no, un vano)."""
+    tipo = t.get("tipo") if t.get("tipo") in TIPOS_BALCON else "balcon"
+    preset = t.get("preset") if t.get("preset") in PRESETS_BALCON else ("castillo" if tipo == "almena" else "moderno")
+    gro = max(0.05, float(t.get("grosor") or _GROSOR_BALCON[preset]))
+    d: dict = {"variante": tipo, "preset": preset, "origen": "base"}
+    if t.get("baranda") in ESTILOS_BARANDA:
+        d["baranda"] = {"estilo": t["baranda"]}
+    salida: list[tuple[str, dict]] = []
+    if tipo in ("balcon", "almena"):
+        if muro is None:
+            raise _SinPared(str(t.get("pared") or ""))
+        g = math.radians(float(muro.get("giroY") or 0))
+        ux, uz, L = math.cos(g), -math.sin(g), float(muro.get("sx") or 1)
+        espesor, base, alto_muro = max(0.05, float(muro.get("sz") or 0.15)), float(muro.get("y") or 0), float(muro.get("sy") or 2.5)
+        lado = -1 if t.get("lado") == "der" else 1
+        if tipo == "almena":
+            d.update({"x": float(muro["x"]), "z": float(muro["z"]), "y": _r3(base + alto_muro), "giroY": _r3(float(muro.get("giroY") or 0) + (180 if lado < 0 else 0)),
+                      "sx": L, "sz": max(0.2, espesor), "sy": 1.6, "muro": muro_id})
+            return d, salida
+        ancho = min(max(0.8, float(t.get("ancho") or 2.4)), L)
+        fondo = max(0.6, float(t.get("fondo") or 1.2))
+        u = max(-L / 2 + ancho / 2, min(L / 2 - ancho / 2, float(t.get("u") or 0)))
+        nivel = float(t["nivel"]) if t.get("nivel") is not None else base
+        n = (-uz * lado, ux * lado)
+        F = fondo + espesor / 2
+        d.update({"x": _r3(float(muro["x"]) + ux * u), "z": _r3(float(muro["z"]) + uz * u), "y": _r3(nivel - gro), "grosor": gro,
+                  "giroY": _r3(math.degrees(math.atan2(n[0], n[1]))), "muro": muro_id,
+                  "puntos": [[_r3(-ancho / 2), _r3(-espesor / 2)], [_r3(ancho / 2), _r3(-espesor / 2)], [_r3(ancho / 2), _r3(F)], [_r3(-ancho / 2), _r3(F)]],
+                  "abiertos": [False, True, True, True], "sx": _r3(ancho), "sz": _r3(F + espesor / 2), "sy": _r3(gro + 1.1)})
+        if t.get("puerta") is not False:
+            comun = {"x": _r3(float(muro["x"]) + ux * u), "z": _r3(float(muro["z"]) + uz * u), "giroY": float(muro.get("giroY") or 0), "sz": espesor,
+                     "muro": muro_id, "muro_alto": alto_muro, "y": base}
+            sobre = nivel - base
+            if sobre < 0.1:
+                salida.append(("puerta", dict(comun, sx=0.9, sy=min(2.1, alto_muro - 0.1), alfeizar=0, color="#5d666b", hoja="#4a555a", estilo="vidrio_aluminio")))
+            elif alto_muro - sobre >= 2.0:
+                salida.append(("hueco", dict(comun, sx=1.0, sy=2.1, alfeizar=_r3(sobre))))
+        return d, salida
+    if tipo == "terraza":
+        if piso is None:
+            raise ValueError
+        pts = piso.get("puntos") or []
+        if len(pts) < 3:
+            raise ValueError
+        top = float(piso.get("y") or 0) + float(piso.get("grosor") or piso.get("sy") or 0.03) + 0.012
+        d.update({"x": float(piso["x"]), "z": float(piso["z"]), "y": _r3(top), "giroY": float(piso.get("giroY") or 0), "sinLosa": True, "grosor": 0.05,
+                  "puntos": [[float(p[0]), float(p[1])] for p in pts], "abiertos": [True] * len(pts), "sx": float(piso.get("sx") or 1), "sz": float(piso.get("sz") or 1), "sy": 1.1})
+        return d, salida
+    a, b = [float(v) for v in t["desde"]], [float(v) for v in t["hasta"]]
+    if len(a) != 3 or len(b) != 3:
+        raise ValueError
+    dx, dz = b[0] - a[0], b[2] - a[2]
+    L = math.hypot(dx, dz)
+    if L < 0.3:
+        raise ValueError
+    W = max(0.6, float(t.get("ancho") or 1.5))
+    dy = _r3(b[1] - a[1])
+    L2 = L + 0.3   # entra 15 cm en cada piso
+    d.update({"x": _r3((a[0] + b[0]) / 2), "z": _r3((a[2] + b[2]) / 2), "y": _r3(a[1] - gro), "giroY": _r3(math.degrees(math.atan2(-dz / L, dx / L))), "grosor": gro,
+              "dy": dy if abs(dy) > 0.02 else 0, "puntos": [[_r3(-L2 / 2), _r3(-W / 2)], [_r3(L2 / 2), _r3(-W / 2)], [_r3(L2 / 2), _r3(W / 2)], [_r3(-L2 / 2), _r3(W / 2)]],
+              "abiertos": [True, False, True, False], "sx": _r3(L2), "sz": _r3(W), "sy": _r3(gro + 1.1 + abs(dy))})
+    return d, salida
+
+
+async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, usuario, puertas: list | None = None, trampillas: list | None = None,
+                    balcones: list | None = None) -> dict:
     """Pisos, techos, escaleras, puertas y trampillas de verdad (los mismos objetos que hace una persona en el editor): cada uno por separado,
     y el editor abre solo los huecos donde una escalera o una trampilla llega a un piso o techo, y donde una puerta está en su pared."""
     docs, ids = [], []
-    puertas, trampillas = puertas or [], trampillas or []
-    if not 1 <= len(pisos) + len(techos) + len(escaleras) + len(puertas) + len(trampillas) <= 300:
+    puertas, trampillas, balcones = puertas or [], trampillas or [], balcones or []
+    if not 1 <= len(pisos) + len(techos) + len(escaleras) + len(puertas) + len(trampillas) + len(balcones) <= 300:
         raise error("Entre 1 y 300 piezas por llamada.")
-    muros = {}
-    if puertas:
-        pedidos = [str(t.get("pared") or "") for t in puertas if isinstance(t, dict)]
+    muros, losas = {}, {}
+    if puertas or balcones:
+        pedidos = [str(t.get(k) or "") for t in puertas + balcones if isinstance(t, dict) for k in ("pared", "piso") if t.get(k)]
         for d in (await _docs_por_ids(pid, pedidos + [x[1:] for x in pedidos if x.startswith("n")])).values():
-            if (d.get("tipo") or "").split(":")[0] == "muro":
+            tb_ = (d.get("tipo") or "").split(":")[0]
+            if tb_ == "muro":
                 muros[d.get("id_objeto")] = d.get("datos") or {}
+            elif tb_ in ("habitacion", "techo", "fundacion"):
+                losas[d.get("id_objeto")] = d.get("datos") or {}
 
     def puerta(t: dict) -> dict:
         mid = str(t.get("pared") or "")
@@ -488,6 +569,25 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             id_ = nuevo_id(mapa) + tipo[0] + str(j)
             docs.append((id_, doc_nuevo(mapa, id_, tipo, datos, usuario["nombre"], {"ia": True, "nombre": str(t.get("nombre") or nombre)[:80]})))
             ids.append(id_)
+    def sin_n(k: str, en: dict) -> str:
+        return k[1:] if k not in en and k.startswith("n") else k
+    for j, t in enumerate(balcones):
+        try:
+            mid = sin_n(str(t.get("pared") or ""), muros)
+            pis = sin_n(str(t.get("piso") or ""), losas)
+            datos, salida = datos_balcon(t, muros.get(mid), mid, losas.get(pis))
+        except _SinPared as e:
+            raise error("Balcón #%d: «pared» tiene que ser el id de una pared nueva del mapa (n…), no «%s»." % (j, e.args[0] if e.args else ""))
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+            raise error("Balcón #%d: faltan medidas o no son números (terraza: «piso»; pasarela: «desde» y «hasta» [x, y, z])." % j)
+        nombre = {"balcon": "Balcón", "terraza": "Terraza", "pasarela": "Pasarela", "almena": "Almenas"}[datos["variante"]]
+        id_ = nuevo_id(mapa) + "b" + str(j)
+        docs.append((id_, doc_nuevo(mapa, id_, "balcon", datos, usuario["nombre"], {"ia": True, "nombre": str(t.get("nombre") or nombre)[:80]})))
+        ids.append(id_)
+        for k, (tipo_s, ds) in enumerate(salida):
+            id_s = nuevo_id(mapa) + "s" + str(j) + str(k)
+            docs.append((id_s, doc_nuevo(mapa, id_s, tipo_s, ds, usuario["nombre"], {"ia": True, "nombre": "Salida al balcón"})))
+            ids.append(id_s)
     await escribir(pid, {"cambios": docs}, usuario["id"])
     return {"creados": len(ids), "ids": ids}
 

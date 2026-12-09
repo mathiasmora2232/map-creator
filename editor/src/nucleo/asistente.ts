@@ -238,6 +238,22 @@
         nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
+      /* balcones, terrazas, pasarelas y almenas (balcones.ts): van después, porque se pegan a las paredes y pisos ya guardados (también los
+         de esta llamada); se pegan solos, toman la altura del piso, abren la puerta y ponen baranda solo en los lados abiertos */
+      const listaB = (Array.isArray(e.balcones) ? e.balcones : []).slice(0, 100);
+      if (listaB.length && window.OOBalcones) {
+        const lb: any[] = [];
+        listaB.forEach((t0: any, j: number) => {
+          const t = Object.assign({}, t0 || {}); if (typeof t.pared === 'number') { const m = muros[t.pared]; if (!m) { errores.push(`balcón #${j}: no hay pared ${t.pared} en esta llamada`); return; } t.pared = m.id; }
+          let r: any; try { r = OOBalcones.pedido(t); } catch { r = { error: 'faltan medidas o no son números' }; }
+          if (r.error) { errores.push(`balcón #${j}: ${r.error}`); return; }
+          const id = A.nuevoId() + 'b' + (k++), nom = t.nombre || { balcon: 'Balcón', terraza: 'Terraza', pasarela: 'Pasarela', almena: 'Almenas' }[r.datos.variante as string];
+          ids.push('n' + id); lb.push({ id, data: A.docNuevo(id, 'balcon', r.datos, { props: { ia: true, nombre: nom } }) }, ...r.extra);
+          if (r.libre != null && r.libre < 2.1) avisos.push(`${nom}: el techo o alero de encima queda a ${A.r3(r.libre)} m`);
+          if (/sin salida/.test(r.que || '')) avisos.push(`${nom}: ${r.que}`);
+        });
+        if (lb.length) guardarPaso(lb, 'Asistente: ' + lb.length + ' balcón(es) y salidas');
+      }
       /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
       const idsMuros = muros.filter(Boolean).map((m) => m.id);
       const habs: string[] = idsMuros.length && A.detectarHabitaciones ? (A.detectarHabitaciones(true, { muros: idsMuros }) || []).map((h: string) => 'n' + h) : [];

@@ -87,6 +87,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   balcones), dibujo/herramienta/asas en `escalera_nueva.ts`. Las viejas (sin `v`) siguen en `escaleras.ts` y módulos `escaleras_*.ts`.
   Gemela del servidor: `api/app/escalera_plan.py` (`datos_escalera` de `plataforma.py`): si cambias una, cambia la otra;
   `node editor/pruebas/prueba_escaleras.mjs` las compara. En el navegador: `node editor/pruebas/prueba_escaleras_nav.mjs <url>`.
+- Balcón, terraza, pasarela y almenas (objeto `balcon`): `construccion/balcones.ts` (`OOBalcones`). Se pega a la pared, toma el nivel del
+  piso interior, entra hasta el eje de la pared, se estira hasta paredes y pisos a < 60 cm (sin franjas abiertas), abre la salida (la ventana
+  pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
+  `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
+  `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
 - El asistente construye con la herramienta `construir` (mismos objetos que a mano).
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
 - Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
