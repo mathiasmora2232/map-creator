@@ -62,6 +62,7 @@ declare var OONotas: any;
 declare var OONotasEditor: any;
 declare var OONube: any;
 declare var OOParedes: any;
+declare var OOUnionParedes: { unirExtremos(tramos: number[][], fijos: number[][], tol?: number): number[][] } | undefined;
 declare var OOPiezas: any;
 declare var OOPlano: any;
 declare var OOPlataformas: any;

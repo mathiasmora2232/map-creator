@@ -4,7 +4,8 @@
    - Qué es techo: piezas del mapa horizontales por encima de 2,2 m (losas, chapas, techo falso, cubiertas) y los objetos `techo` nuevos.
      Qué es pared: piezas altas (más de 1,4 m) y finas (menos de 70 cm) que empiezan por debajo de 2,4 m, y los objetos `muro`.
    - «A media altura» corta la vista a 1,2 m sobre el plano de trabajo (como el corte por altura) y deja ver dentro de las habitaciones.
-   - Lo oculto tampoco se puede elegir (va por los filtros de vista del editor). */
+   - Lo oculto tampoco se puede elegir (va por los filtros de vista del editor).
+   - En primera persona (Caminar) no se oculta nada: ni techos ni paredes (el corte a media altura lo quita caminar_pro.ts). */
 (function () {
   'use strict';
   const E = window.OOEditor; if (!E || !E.api) return;
@@ -25,8 +26,10 @@
     }
   }
   E.on('mapa', () => { clase = null; aplicarCorte(); });
+  E.on('vista', () => { if (!est.techos || est.paredes === 'ocultas') A.renderTodo(); });
   E.filtrosVis.push((k?, z?) => {
     if (est.techos && est.paredes !== 'ocultas') return true;
+    if (A.vista === 'caminar') return true; /* en primera persona se ve todo: techos y paredes ocultos son cosa de la vista de planta */
     if (k[0] === 'p') { if (!clase || clase.length !== A.N) clasificar(); const c = clase[+k.slice(1)]; return !((c === 1 && !est.techos) || (c === 2 && est.paredes === 'ocultas')); }
     const b = A.tipoBase(z && z.tipo); if (b === 'techo' && !est.techos) return false; if (b === 'muro' && est.paredes === 'ocultas') return false; return true;
   });

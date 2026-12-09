@@ -39,7 +39,7 @@
       const lista = [e.f].concat(e.plantas.flatMap((p?) => p.objs));
       return carpeta('ed:' + e.f.id, nombre(e.f), lista, 'fundacion', () => hoja(e.f) + e.plantas.slice().reverse().map((P?) => carpeta('pl:' + e.f.id + ':' + P.p.id, P.p.etiqueta, P.objs, 'niveles', () =>
         (P.estructura.length ? carpeta('es:' + e.f.id + ':' + P.p.id, 'Estructura', P.estructura, 'pared') : '') +
-        P.habs.map((H?) => carpeta('hb:' + H.h.id, nombre(H.h) + (H.h.datos.area ? ' · ' + A.fmt(+H.h.datos.area, 1) + ' m²' : ''), [H.h].concat(H.objs), 'habitacion')).join('') +
+        P.habs.map((H?) => carpeta('hb:' + H.h.id, nombre(H.h) + (A.areaHab(H.h.datos) ? ' · ' + A.fmt(A.areaHab(H.h.datos), 1) + ' m²' : ''), [H.h].concat(H.objs), 'habitacion')).join('') +
         (P.sueltos.length ? carpeta('su:' + e.f.id + ':' + P.p.id, 'Sin habitación', P.sueltos, 'objeto') : ''))).join(''));
     }).join(''));
   }

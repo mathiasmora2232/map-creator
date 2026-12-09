@@ -16,6 +16,8 @@ from . import db, modelos, plataforma
 from .modelos import _llano
 
 TOL = 0.05
+AREA_MIN = 0.05         # m²: menos que esto no es un recinto
+HUECO_PARED = 0.6       # m: dos paredes a menos de esto sin unirse dejan un recinto abierto (más es un paso a propósito)
 RONDAS = 3
 MAX_AVISOS = 30
 
@@ -82,6 +84,11 @@ def objeto(id_: str, doc: dict) -> dict | None:
         o["contorno"] = P
         o["huella"] = _envolvente(P)
         o["y0"], o["y1"] = y, y + (sy if sy > 0.011 else 0.2)
+        if b == "habitacion" and abs(_area(P)) < AREA_MIN:
+            # puntos repetidos o en línea: el revisor avisa («area_cero») en vez de olvidarla
+            o["area_cero"] = True
+            o["huella"] = [(x + a, z + c) for a, c in ((-0.05, -0.05), (0.05, -0.05), (0.05, 0.05), (-0.05, 0.05))]
+            return o
         return o if len(o["huella"]) >= 3 else None
     cy = y if d.get("origen") == "centro" else y + sy / 2
     if gx or gz:
@@ -475,8 +482,49 @@ def _chocan(a, b) -> float:
     return min(h, v)
 
 
-def _problemas(m: Mapa, ids: set) -> list[dict]:
+def extremos_pared(o: dict) -> tuple[tuple[float, float], tuple[float, float]]:
+    g, L = math.radians(o["giro"]), o["tam"][0] / 2
+    ux, uz = math.cos(g), -math.sin(g)
+    return (o["x"] - ux * L, o["z"] - uz * L), (o["x"] + ux * L, o["z"] + uz * L)
+
+
+def union_pared(o: dict) -> float:
+    """Hasta dónde dos paredes cuentan como unidas: lo mismo que `poligonosCerrados` del editor (25 cm o el grosor)."""
+    return max(0.25, o["tam"][2])
+
+
+def _recintos(m: Mapa, ids: set) -> list[dict]:
+    """Habitaciones sin superficie y paredes que casi se tocan (el recinto queda abierto y la habitación no se detecta o marca 0 m²)."""
     out = []
+    muros = [o for o in m.objetos.values() if o["base"] == "muro"]
+    for i in sorted(ids):
+        o = m.objetos.get(i)
+        if not o:
+            continue
+        if o.get("area_cero"):
+            out.append({"clase": "area_cero", "id": i, "texto": "«%s» no tiene superficie (0 m²): sus puntos no forman un recinto" % nombre(o)})
+            continue
+        if o["base"] != "muro" or o["tam"][0] < 0.05:
+            continue
+        for p in extremos_pared(o):
+            unida, hueco = False, None
+            for q in muros:
+                if q["id"] == i or abs(q["y"] - o["y"]) > 0.3:
+                    continue
+                d = _seg(p, *extremos_pared(q))
+                if d <= max(union_pared(o), union_pared(q)):
+                    unida = True
+                    break
+                if d < HUECO_PARED and (hueco is None or d < hueco[0]):
+                    hueco = (d, q)
+            if not unida and hueco:
+                out.append({"clase": "recinto_abierto", "id": i, "con": hueco[1]["id"],
+                            "texto": "«%s» no llega a «%s»: queda un hueco de %d cm y el recinto no se cierra" % (nombre(o), nombre(hueco[1]), round(hueco[0] * 100))})
+    return out
+
+
+def _problemas(m: Mapa, ids: set) -> list[dict]:
+    out = _recintos(m, ids)
     for i in ids:
         o = m.objetos.get(i)
         if not o:

@@ -237,17 +237,90 @@ PRESETS_MURO = {"exterior": (3.6, 0.5, "pintura", "#ecebe4"), "tabique": (2.6, 0
                 "bajo": (1.0, 0.15, "bloque", "#d9d6cf"), "malla": (2.0, 0.06, "metal", "#7d848b"), "reja": (1.8, 0.06, "metal", "#202428")}
 
 
+def unir_extremos(tramos: list[list[float]], fijos: list[list[float]], tol: float = 0.3) -> list[list[float]]:
+    """Paredes que casi se tocan: cada extremo nuevo se pega al extremo más cercano (de una pared que ya existía o de otra de la misma
+    llamada) a menos de `tol`; si no hay ninguno, al cuerpo de la pared más cercana (unión en T). Solo a la misma altura (±0,3 m).
+    tramos y fijos: [x1, z1, x2, z2, y]. Mismas cuentas que `OOUnionParedes.unirExtremos` (editor/src/nucleo/menu.ts)."""
+    T = [list(t) for t in tramos]
+    pegado = [[False, False] for _ in T]
+
+    def cerca(a, b):
+        return abs(a - b) <= 0.3
+    for i in range(len(T)):
+        for k in range(2):
+            x, z, y = T[i][2 * k], T[i][2 * k + 1], T[i][4]
+            mejor, dm = None, tol
+            for f in list(fijos) + T[:i]:
+                if not cerca(f[4], y):
+                    continue
+                for q in range(2):
+                    d = math.hypot(f[2 * q] - x, f[2 * q + 1] - z)
+                    if d < dm:
+                        dm, mejor = d, (f[2 * q], f[2 * q + 1])
+            if mejor:
+                T[i][2 * k], T[i][2 * k + 1] = mejor
+                pegado[i][k] = True
+    for i in range(len(T)):
+        for k in range(2):
+            if pegado[i][k]:
+                continue
+            x, z, y = T[i][2 * k], T[i][2 * k + 1], T[i][4]
+            mejor, dm = None, tol
+            for j, s in [(-1, f) for f in fijos] + list(enumerate(T)):
+                if j == i or not cerca(s[4], y):
+                    continue
+                dx, dz = s[2] - s[0], s[3] - s[1]
+                L2 = dx * dx + dz * dz
+                if L2 < 1e-6:
+                    continue
+                t = ((x - s[0]) * dx + (z - s[1]) * dz) / L2
+                if t <= 0.01 or t >= 0.99:
+                    continue
+                px, pz = s[0] + dx * t, s[1] + dz * t
+                d = math.hypot(px - x, pz - z)
+                if d < dm:
+                    dm, mejor = d, (px, pz)
+            if mejor:
+                T[i][2 * k], T[i][2 * k + 1] = mejor
+    return [list(tramos[i]) if math.hypot(t[2] - t[0], t[3] - t[1]) < 0.05 else [round(v, 3) for v in t[:4]] + [t[4]] for i, t in enumerate(T)]
+
+
+def extremos_y_datos(x1: float, z1: float, x2: float, z2: float) -> dict:
+    """Datos de un muro recto de (x1, z1) a (x2, z2) (centro, largo y giro como el editor)."""
+    return {"x": (x1 + x2) / 2, "z": (z1 + z2) / 2, "sx": math.hypot(x2 - x1, z2 - z1), "giroY": math.degrees(math.atan2(-(z2 - z1), x2 - x1))}
+
+
+def extremos_muro(d: dict) -> list[float]:
+    """[x1, z1, x2, z2, y] de los datos de un muro (como `poligonosCerrados` del editor)."""
+    g, L = math.radians(float(d.get("giroY") or 0)), float(d.get("sx") or 0) / 2
+    x, z = float(d.get("x") or 0), float(d.get("z") or 0)
+    ux, uz = math.cos(g), -math.sin(g)
+    return [x - ux * L, z - uz * L, x + ux * L, z + uz * L, float(d.get("y") or 0)]
+
+
 async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
     """Muros rectos de (x1, z1) a (x2, z2). `tipo` (bajo, tabique, bloque, exterior, malla, reja) los hace como ese tipo del editor."""
     if not tramos or len(tramos) > 500:
         raise error("Entre 1 y 500 paredes por llamada.")
     base = item_catalogo("muro") or {"tipo": "muro", "datos": {"sy": 2.6, "sz": 0.15, "color": "#d8d4cc"}}
     docs, ids = [], []
+    crudos = []
     for j, t in enumerate(tramos):
         try:
-            x1, z1, x2, z2 = (float(t[k]) for k in ("x1", "z1", "x2", "z2"))
-        except (KeyError, TypeError, ValueError):
+            crudos.append([float(t[k]) for k in ("x1", "z1", "x2", "z2")] + [float(t.get("y") or 0)])
+            if not all(math.isfinite(v) for v in crudos[-1]):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, AttributeError):
             raise error("Pared #%d: faltan x1, z1, x2 o z2." % j)
+    # prevenir antes que arreglar: los extremos que casi se tocan se juntan (con las paredes que ya hay y entre sí)
+    async with db.pool.acquire() as con:
+        existentes = await leer_col(con, pid, "cambios")
+    fijos = [extremos_muro(d.get("datos") or {}) for d in existentes.values()
+             if isinstance(d, dict) and d.get("accion") == "agregar" and d.get("mapa") == mapa and (d.get("tipo") or "").split(":")[0] == "muro"
+             and not (d.get("datos") or {}).get("curva")]
+    unidos = unir_extremos(crudos, fijos)
+    for j, t in enumerate(tramos):
+        x1, z1, x2, z2 = unidos[j][:4]
         L = math.hypot(x2 - x1, z2 - z1)
         if L < 0.05:
             continue
@@ -255,9 +328,8 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
         pre = PRESETS_MURO.get(t.get("tipo") or "")
         if pre:
             datos.update({"preset": t["tipo"], "sy": pre[0], "sz": pre[1], "material": pre[2], "color": pre[3]})
-        datos.update({"x": (x1 + x2) / 2, "y": float(t.get("y") or 0), "z": (z1 + z2) / 2, "sx": L,
-                      "sy": float(t.get("alto") or datos.get("sy") or 2.6), "sz": float(t.get("grosor") or datos.get("sz") or 0.15),
-                      "giroY": math.degrees(math.atan2(-(z2 - z1), x2 - x1))})
+        datos.update(extremos_y_datos(x1, z1, x2, z2))
+        datos.update({"y": float(t.get("y") or 0), "sy": float(t.get("alto") or datos.get("sy") or 2.6), "sz": float(t.get("grosor") or datos.get("sz") or 0.15)})
         if t.get("color"):
             datos["color"] = str(t["color"])[:9]
         id_ = nuevo_id(mapa) + "m" + str(j)
@@ -291,6 +363,12 @@ def datos_losa(t: dict, techo: bool) -> dict:
     d = {"x": cx, "y": float(t.get("y") or (2.6 if techo else 0)), "z": cz, "giroY": 0, "puntos": [[round(a - cx, 4), round(b - cz, 4)] for a, b in pts],
          "grosor": grosor, "color": str(t.get("color") or ("#b9b4aa" if techo else "#cfc7b8"))[:9],
          "sx": max(xs) - min(xs), "sy": grosor, "sz": max(zs) - min(zs)}
+    area = abs(sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))) / 2
+    if area < 0.05:
+        raise ValueError     # puntos repetidos o en línea: no es un recinto
+    if not techo:
+        # como el editor (asistente.ts): sin `area` la habitación marcaba 0 m²
+        d.update({"area": round(area, 3), "alto": float(t.get("alto") or 2.6)})
     if techo and t.get("forma") in FORMAS_TECHO:
         # sin el resto de campos: el editor usa los normales de cada forma
         d["forma"] = t["forma"]

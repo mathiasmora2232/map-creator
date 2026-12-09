@@ -45,4 +45,16 @@ for (const [s, t] of [[18, 2048], [40, 2048], [100, 4096]]) { const a = S.ajuste
 const d = { x: -.45, y: .8, z: .38 }, n = Math.hypot(d.x, d.y, d.z); for (const k in d) d[k] /= n;
 const p1 = S.anclar({ x: 5, y: 1, z: 3 }, d, .04); ok(Math.hypot(p1.x - 5, p1.y - 1, p1.z - 3) < .04, 'sombras: el centro se ancla a menos de un píxel');
 
+/* paredes de la IA: los extremos que casi se tocan se juntan (mismos casos que unir_extremos en api/pruebas/prueba_espacio.py) */
+const U = (t, f) => JSON.parse(JSON.stringify(w.OOUnionParedes.unirExtremos(t, f)));
+let u = U([[0, 0, 4, 0, 0], [4.12, 0.05, 4, 3, 0], [4, 3, 0, 3.2, 0], [0, 3, 0.03, 0.02, 0]], []);
+ok(u[1][0] === 4 && u[1][1] === 0 && u[3][2] === 0 && u[3][3] === 0, 'paredes: los extremos a menos de 30 cm se juntan', u);
+ok(u[2][2] === 0 && u[2][3] === 3.2 && u[3][0] === 0 && u[3][1] === 3.2, 'paredes: se encadenan con la anterior de la misma llamada', u);
+u = U([[2, 0.2, 2, 3, 0]], [[0, 0, 4, 0, 0]]);
+ok(u[0][0] === 2 && u[0][1] === 0, 'paredes: unión en T con una que ya estaba', u);
+u = U([[0, 0, 4, 0, 0], [0, 1, 4, 1, 3]], []);
+ok(JSON.stringify(u[1]) === '[0,1,4,1,3]', 'paredes: a otra altura no se juntan', u);
+u = U([[0, 0, 4, 0, 0], [5, 0, 8, 0, 0]], []);
+ok(u[1][0] === 5, 'paredes: un paso de 1 m no se cierra', u);
+
 console.log('\nFallos:', mal); process.exit(mal ? 1 : 0);
