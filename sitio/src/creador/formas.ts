@@ -146,11 +146,12 @@ export const ICONOS: Record<FormaPieza, string> = {
   extrusion: '<svg viewBox="0 0 32 32"><path d="M4 12h9v8h8v8H4z" fill="currentColor" fill-opacity=".14"/><path d="M4 12h9v8h8v8H4zM4 12l7-7h9l-7 7M20 5v8l-7 7M21 20l7-7h-8M28 13v8l-7 7"/></svg>',
   tubo: '<svg viewBox="0 0 32 32"><path d="M4 24c10 0 8-16 24-16M4 29c14 0 12-16 24-16" /><ellipse cx="28" cy="10.500" rx="1.500" ry="2.500"/><ellipse cx="4" cy="26.500" rx="1.500" ry="2.500"/></svg>',
   loft: '<svg viewBox="0 0 32 32"><path d="M3 20c2-4 6-5 9-6 3-4 11-4 13 0 3 1 4 3 4 6v3H3z" fill="currentColor" fill-opacity=".14"/><path d="M3 20c2-4 6-5 9-6 3-4 11-4 13 0 3 1 4 3 4 6v3H3z"/></svg>',
+  malla: '<svg viewBox="0 0 32 32"><path d="M6 10 16 5l10 5v12l-10 5-10-5z" fill="currentColor" fill-opacity=".14"/><path d="M6 10 16 5l10 5v12l-10 5-10-5zM6 10l10 5 10-5M16 15v12M11 7.5v12l10 5M21 7.5v12l-10 5"/><circle cx="16" cy="15" r="1.6" fill="currentColor"/></svg>',
 };
 
-export const NOMBRES: Record<FormaPieza, string> = { caja: 'Caja', cilindro: 'Cilindro', cono: 'Cono', esfera: 'Esfera', cupula: 'Cúpula', prisma: 'Tejado', torno: 'Torneado', extrusion: 'Perfil', tubo: 'Tubo', loft: 'Carrocería' };
+export const NOMBRES: Record<FormaPieza, string> = { caja: 'Caja', cilindro: 'Cilindro', cono: 'Cono', esfera: 'Esfera', cupula: 'Cúpula', prisma: 'Tejado', torno: 'Torneado', extrusion: 'Perfil', tubo: 'Tubo', loft: 'Carrocería', malla: 'Malla' };
 export const PISTAS: Record<FormaPieza, string> = {
   caja: 'Paredes, tablas, patas, mesas', cilindro: 'Postes, troncos, ruedas, columnas', cono: 'Pinos, puntas, conos de tráfico',
   esfera: 'Copas de árbol, bolas, lámparas', cupula: 'Cúpulas, tapas, iglús', prisma: 'Tejados a dos aguas, rampas', torno: 'Jarrones, ruedas, balaustres, copas', extrusion: 'Letras, soportes, perfiles con contorno propio',
-  tubo: 'Barandillas, cables, manillares, ramas', loft: 'Carrocerías, cascos, cuerpos curvos',
+  tubo: 'Barandillas, cables, manillares, ramas', loft: 'Carrocerías, cascos, cuerpos curvos', malla: 'Malla editable: extruir, biselar, cortar (Tab)',
 };

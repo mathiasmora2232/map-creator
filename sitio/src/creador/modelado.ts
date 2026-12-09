@@ -56,8 +56,10 @@ export function desdePieza(p: Pieza): Edit {
 /** Quita vértices sin usar y polígonos degenerados (menos de 3 vértices distintos). */
 export function limpiar(e: Edit): Edit {
   const F = e.F.map(f => f.filter((i, j) => i !== f[(j + 1) % f.length])).filter(f => new Set(f).size >= 3);
+  // conserva el orden de los vértices (la selección del creador va por índice): solo se quitan los que nadie usa
+  const usado = new Set<number>(); for (const f of F) for (const i of f) usado.add(i);
   const nuevo = new Map<number, number>(), V: V3[] = [];
-  for (const f of F) for (const i of f) if (!nuevo.has(i)) { nuevo.set(i, V.length); V.push(e.V[i]); }
+  e.V.forEach((v, i) => { if (usado.has(i)) { nuevo.set(i, V.length); V.push(v); } });
   return { V, F: F.map(f => f.map(i => nuevo.get(i) as number)) };
 }
 

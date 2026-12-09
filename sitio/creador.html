@@ -36,6 +36,7 @@
     <div class="cr-pestanas" role="tablist">
       <button role="tab" class="activa" data-pestana="formas" aria-selected="true">Formas</button>
       <button role="tab" data-pestana="plantillas" aria-selected="false">Plantillas</button>
+      <button role="tab" data-pestana="piezas" aria-selected="false">Piezas</button>
     </div>
     <section data-panel="formas">
       <p class="cr-ayuda">Haz clic en una forma para añadirla. Si tienes una pieza elegida, la nueva va encima.</p>
@@ -46,6 +47,13 @@
     <section data-panel="plantillas" hidden>
       <p class="cr-ayuda">Empieza desde un objeto hecho y cámbialo a tu gusto.</p>
       <div class="cr-plantillas" id="crPlantillas"></div>
+    </section>
+    <section data-panel="piezas" hidden>
+      <p class="cr-ayuda">Tus piezas reutilizables y las publicadas. Clic para insertarla; queda enlazada a la original.</p>
+      <div class="cr-piezas-filtro"><input type="search" id="crPiezasBuscar" placeholder="Buscar piezas…" aria-label="Buscar piezas">
+        <select id="crPiezasCat" aria-label="Categoría"><option value="">Todas</option></select></div>
+      <div class="cr-plantillas" id="crPiezasLista"></div>
+      <button class="btn peq ancho" data-a="pieza-guardar" title="Lo elegido (o todo el modelo) como pieza reutilizable">Guardar como pieza</button>
     </section>
   </aside>
 
