@@ -39,6 +39,9 @@ Formas (los puntos van de 0 a 1 dentro del tamaño de la pieza):
 - loft: secciones [[z, ancho, y0, y1, estrecho, redondo], …] a lo largo de Z: carrocerías, cascos, fuselajes, cojines. estrecho = ancho de
   arriba / abajo (1 = igual); redondo 0 = casi rectangular, 1 = elipse.
 - irregular (0–0.5) y semilla deforman esfera, cupula y torno: rocas, copas de árbol, telas.
+- malla: vertices [[x, y, z], …] de −0.5 a 0.5 y poligonos [[i, j, k, l], …] (índices, antihorario visto desde fuera); simetria "x" (o "y",
+  "z", "xz"…) refleja la malla en el plano 0 de la pieza. Es la forma que deja el modelado del creador (extruir, biselar, cortar en bucle):
+  para cambiar una existente, conserva sus vertices y poligonos.
 Para no escribir de más: repetir {"veces": n, "paso": [dx, dy, dz]} o {"veces": n, "alrededor": [x, y, z], "eje": "y", "arco": 360}, con
 variacion 0–0.5 (pequeñas diferencias de tono, tamaño y giro); espejo "x", "z" o "xz" añade la copia simétrica.
 material: madera, madera_oscura, madera_clara, corteza, acero, acero_pulido, cromo, hierro_forjado, aluminio, laton, cobre, oxido,

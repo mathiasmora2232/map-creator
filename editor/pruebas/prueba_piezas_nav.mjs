@@ -94,12 +94,35 @@ const pm = await js(`const r=await fetch('/api/piezas',{method:'POST',headers:{'
 ok(pm.tipo && /^(asset|modelo):/.test(pm.tipo) && pm.enl && Math.abs(pm.sx - 1.6) < 0.05, 'una pieza del creador entra como modelo GLB, enlazada', pm);
 await fotoEscena(N, ruta('editor-piezas-banco'), [-8, 0.3, 6], [-6, 2.5, 9]);
 
+// ── el asistente las usa y las crea (mismas herramientas que le da el servidor; aquí sin Claude) ──
+const ia = await js(`const H=OOAsistente&&OOAsistente.herramientas; if(!H||!H.buscar_piezas) return {sin:true};
+  const b=await H.buscar_piezas({texto:'${SUF}'}); const pid=b.piezas[0]&&b.piezas[0].id;
+  const r=await H.insertar_pieza({pieza:pid, x:-8, z:-6, giro:0}); await new Promise(r=>setTimeout(r,800));
+  const it=OOEditor.api.itemPorId('farola'); const id=OOEditor.api.nuevoId(); OOEditor.api.guardar([{id, data:OOEditor.api.docNuevo(id,it.tipo,Object.assign({},it.datos,{x:-14,y:0,z:-6}))}]);
+  await new Promise(r=>setTimeout(r,400));
+  const g=await H.guardar_pieza({ids:['n'+id], nombre:'Farola IA ${SUF}', categoria:'exterior', etiquetas:['luz']});
+  const b2=await H.buscar_piezas({texto:'Farola IA ${SUF}'});
+  let err=''; try{ await H.guardar_pieza({ids:['nnoexiste'], nombre:'x'}); }catch(e){ err=e.message }
+  return {total:b.total, ins:r.ids.length, como:r.como, g:g.id, priv:g.privada, enc:b2.total, enl:!!OOEditor.nuevos().get(id).props.pieza, err}`);
+ok(!ia.sin && ia.total >= 1 && ia.ins === 1 && ia.g && ia.priv && ia.enc === 1 && ia.enl && /ids/.test(ia.err),
+  'asistente: buscar_piezas, insertar_pieza y guardar_pieza (privada, queda enlazada; ids malos dan un error claro)', ia);
+
+// ── creador: el asistente inserta y guarda piezas por el mismo camino que la pestaña Piezas ──
+await N.ir('/creador');
+const cr = await N.hasta(`if(!window.__creador||!__creador.piezasCr) return 0; const C=__creador;
+  C.cargar([{forma:'caja',centro:[0,0.5,0],tamano:[1,1,1],color:'#888888'}],{reiniciar:true});
+  const b=await (await fetch('/api/piezas?q=${SUF}')).json(); const banco=b.piezas.find(p=>p.origen==='modelo');
+  const r=await C.piezasCr.insertarEn(banco.id,[2,0,0]); const n1=C.piezas().length;
+  const p=await C.piezasCr.guardarIndices([0],{nombre:'Cubo IA ${SUF}',categoria:'general',etiquetas:''});
+  return {idx:r.indices, n1, enl:C.piezas()[0].pieza&&C.piezas()[0].pieza.id===p.id, x:C.piezas()[1].centro[0]}`, 20000);
+ok(cr && cr.idx.join() === '1,2,3' && cr.n1 === 4 && cr.enl && Math.abs(cr.x - 2) < 0.01, 'creador: insertar en un sitio y guardar partes como pieza (para el asistente)', cr);
+
 // ── panel → Piezas ──
 await N.ir('/app#piezas');
 await N.hasta(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Saltar'); if(b){b.click(); return 1} return 0`, 4000);
 const pan = await N.hasta(`return document.querySelectorAll('[data-pieza-tarjeta]').length >= 2 ? document.querySelectorAll('[data-pieza-tarjeta]').length : 0`, 15000);
 ok(pan >= 2, 'el panel tiene la sección Piezas con miniaturas', pan);
-const bus = await js(`const i=document.querySelector('#pzBuscar'); i.value='${SUF}'; i.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,700));
+const bus = await js(`const i=document.querySelector('#pzBuscar'); i.value='Banco del creador ${SUF}'; i.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,700));
   return [...document.querySelectorAll('[data-pieza-tarjeta]')].map(x=>x.textContent.trim().slice(0,30))`);
 ok(bus.length === 1 && /Banco/.test(bus[0]), 'buscar en el panel', bus);
 await N.foto(ruta('panel-piezas'));

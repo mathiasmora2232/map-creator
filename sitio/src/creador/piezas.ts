@@ -73,14 +73,18 @@ export function iniciarPiezas(h: AnfitrionPiezas) {
     } catch { /* sin permiso: la lista lo dirá */ }
   }
 
+  /** añade la pieza al modelo (base en `donde` o al lado); devuelve los índices nuevos. Lanza si no se puede. */
+  async function insertarEn(id: string, donde?: V3): Promise<{ pieza: PiezaApi; indices: number[] }> {
+    const p = await completa(id);
+    if (!p.contenido?.partes?.length) throw new Error('Esta pieza no tiene partes de modelo.');
+    const antes = h.piezas().length, nuevas = colocadas(p, donde || h.hueco(p.tamano || [1, 1, 1]));
+    h.anadir(nuevas);
+    api('/api/piezas/' + encodeURIComponent(id) + '/usada', { method: 'POST' }).catch(() => undefined);
+    return { pieza: p, indices: nuevas.map((_, i) => antes + i) };
+  }
   async function insertar(id: string): Promise<void> {
     try {
-      const p = await completa(id);
-      if (!p.contenido?.partes?.length) { aviso('Esta pieza no tiene partes de modelo.', 'err'); return; }
-      const t = p.tamano || [1, 1, 1];
-      const o = h.hueco(t);
-      h.anadir(colocadas(p, o));
-      api('/api/piezas/' + encodeURIComponent(id) + '/usada', { method: 'POST' }).catch(() => undefined);
+      const { pieza: p } = await insertarEn(id);
       aviso(`«${p.nombre}» insertada. Queda enlazada: si la pieza cambia, podrás actualizar esta copia.`);
     } catch (e) { aviso((e as Error).message, 'err'); }
   }
@@ -114,17 +118,25 @@ export function iniciarPiezas(h: AnfitrionPiezas) {
     const r = await dialogo(s.length ? `Guardar ${s.length === 1 ? 'la parte elegida' : 'las ' + s.length + ' partes elegidas'} como pieza` : 'Guardar todo el modelo como pieza',
       elegidas[0].nombre || 'Mi pieza', 'general', '', cats);
     if (!r) return;
-    const { partes } = relativas(elegidas);
     try {
-      const p = await api<PiezaApi>('/api/piezas', { method: 'POST', json: { nombre: r.nombre, categoria: r.categoria, etiquetas: r.etiquetas, origen: 'modelo', contenido: { partes }, miniatura: h.foto(elegidas) } });
-      cache.set(p.id, p);
-      // lo elegido pasa a ser una copia enlazada de la pieza nueva
-      const id = ins(), base = relativas(elegidas).base, todas = h.piezas().map(q => structuredClone(q));
-      (s.length ? s : todas.map((_, i) => i)).forEach(i => { todas[i].pieza = { id: p.id, v: p.version, ins: id, o: [r4(base[0]), r4(base[1]), r4(base[2]), 0] }; });
-      h.cargar(todas);
+      const p = await guardarIndices(s.length ? s : ps.map((_, i) => i), r);
       aviso(`Pieza «${p.nombre}» guardada. Está en la pestaña Piezas.`);
-      refrescar(); categorias();
     } catch (e) { aviso((e as Error).message, 'err'); }
+  }
+  /** guarda esas partes como pieza nueva y las deja enlazadas a ella (también lo usa el asistente) */
+  async function guardarIndices(indices: number[], r: { nombre: string; categoria: string; etiquetas: string }): Promise<PiezaApi> {
+    const ps = h.piezas(), validos = [...new Set(indices)].filter(i => Number.isInteger(i) && i >= 0 && i < ps.length);
+    if (!validos.length) throw new Error('No hay partes para guardar.');
+    const elegidas = validos.map(i => ps[i]);
+    const { partes, base } = relativas(elegidas);
+    const p = await api<PiezaApi>('/api/piezas', { method: 'POST', json: { nombre: r.nombre, categoria: r.categoria, etiquetas: r.etiquetas, origen: 'modelo', contenido: { partes }, miniatura: h.foto(elegidas) } });
+    cache.set(p.id, p);
+    // lo elegido pasa a ser una copia enlazada de la pieza nueva
+    const id = ins(), todas = h.piezas().map(q => structuredClone(q));
+    validos.forEach(i => { todas[i].pieza = { id: p.id, v: p.version, ins: id, o: [r4(base[0]), r4(base[1]), r4(base[2]), 0] }; });
+    h.cargar(todas);
+    refrescar(); categorias();
+    return p;
   }
 
   /* ───────────── copias enlazadas ───────────── */
@@ -227,6 +239,6 @@ export function iniciarPiezas(h: AnfitrionPiezas) {
   cat?.addEventListener('change', refrescar);
   caja?.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pieza-lib]'); if (b) insertar(b.dataset.piezaLib as string); });
 
-  return { refrescar, categorias, revisar, panel, accion, guardar, insertar, actualizar, completa };
+  return { refrescar, categorias, revisar, panel, accion, guardar, guardarIndices, insertar, insertarEn, actualizar, completa };
 }
 export type Piezas = ReturnType<typeof iniciarPiezas>;

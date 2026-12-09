@@ -945,6 +945,14 @@ arrancar().finally(() => {
       seleccionar: (indices) => seleccionar(indices.filter((i) => i < piezas.length)),
       definir: (ps, n) => { const vacio = !piezas.length; cargar(ps, { nombre: n && (vacio || nombre() === 'Mi objeto') ? n : undefined, encuadrar: vacio }); iaOpciones(); },
       asset: () => assetMio ? assetId : null,
+      insertarPieza: async (id, donde) => {
+        if (!piezasCr) throw new Error('Las piezas no están disponibles.');
+        const r = await piezasCr.insertarEn(id, donde); return { nombre: r.pieza.nombre, version: r.pieza.version, indices: r.indices };
+      },
+      guardarPieza: async (indices, datos) => {
+        if (!piezasCr) throw new Error('Las piezas no están disponibles.');
+        const p = await piezasCr.guardarIndices(indices, datos); return { id: p.id, nombre: p.nombre, version: p.version };
+      },
     });
   }).catch(() => { /* sin asistente */ });
 });
