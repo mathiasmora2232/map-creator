@@ -861,6 +861,7 @@ arrancar().finally(() => {
     if (!c.asistente) return;
     iniciarChat({
       modelo: () => ({ nombre: nombre(), piezas, seleccionadas: sel }),
+      seleccionar: (indices) => seleccionar(indices.filter((i) => i < piezas.length)),
       definir: (ps, n) => { const vacio = !piezas.length; cargar(ps, { nombre: n && (vacio || nombre() === 'Mi objeto') ? n : undefined, encuadrar: vacio }); iaOpciones(); },
       asset: () => assetMio ? assetId : null,
     });

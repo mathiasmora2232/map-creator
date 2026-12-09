@@ -516,6 +516,7 @@ pre.codigo{margin:6px 0 12px;padding:10px 12px;background:var(--bg2);color:var(-
 .chat{display:flex;flex-direction:column;height:calc(100vh - 210px);min-height:420px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .chat-msjs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;font-size:14.5px;line-height:1.55}
 .chat-msjs .m-yo.m-adj{background:none;padding:0}
+.chat-msjs .m-mj{align-self:stretch;max-width:100%}
 .chat-msjs .m-yo{align-self:flex-end;background:var(--acc);color:var(--acc-fg);padding:9px 13px;border-radius:14px 14px 3px 14px;max-width:min(80%,640px);white-space:pre-wrap}
 .chat-msjs .m-ia{align-self:flex-start;background:var(--bg2);padding:9px 13px;border-radius:14px 14px 14px 3px;max-width:min(92%,760px)}
 .chat-msjs .m-ia p{margin:0 0 7px}.chat-msjs .m-ia p:last-child{margin:0}.chat-msjs .m-ia ul{margin:0 0 7px;padding-left:20px}.chat-msjs .m-ia li{margin:2px 0}

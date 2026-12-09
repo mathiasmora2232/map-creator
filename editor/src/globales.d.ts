@@ -99,6 +99,7 @@ declare var OOAsistente: any;
 declare var OOAsistenteVivo: any;
 declare var OOPuertasAuto: any;
 declare var OOAdjuntos: any;
+declare var OOMejoras: any;
 declare var OOColor: { realista: boolean } | undefined;
 declare var OOMini: any;
 declare var OOSinGraficos: any;

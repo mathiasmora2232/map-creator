@@ -31,6 +31,31 @@ log = logging.getLogger("uvicorn.error")
 MAX_CUERPO = 4 * 1024 * 1024      # la conversación entera (con resultados de herramientas)
 MAX_MENSAJES = 400
 
+N0 = {"type": "number"}
+INSTRUCCIONES_MEJORAS = """Mejoras: si te piden mejorar un mapa o un asset sin decir qué («mejora este mapa», «¿qué le falta?», «hazlo más \
+realista»), no cambies cosas al azar. 1) Revisa: %s. 2) Llama a proponer_mejoras (tipo «mejoras») con 4 a 10 mejoras concretas y \
+priorizadas: realismo, detalles que faltan, cosas mal puestas, iluminación, jugabilidad y rendimiento; cada una dice por qué, qué harás \
+exactamente y %s para la vista previa. 3) Espera: su elección llega como resultado de proponer_mejoras; aplica solo lo elegido. \
+Al terminar un pedido en el que cambiaste algo, cierra tu respuesta llamando a proponer_mejoras con tipo «siguientes» y 2 o 3 ideas \
+cortas para seguir, sin hacerlas. proponer_mejoras va sola, al final de la respuesta: después no escribas nada más."""
+
+PROPONER = {"name": "proponer_mejoras", "description": "Muestra a la persona una lista de mejoras para que elija cuáles aplicar (tipo «mejoras»), o 2–3 "
+            "ideas para seguir (tipo «siguientes»). Va sola y al final: el turno termina y su elección llega como resultado. No cambies nada antes.",
+            "input_schema": {"type": "object", "properties": {
+                "tipo": {"type": "string", "enum": ["mejoras", "siguientes"]},
+                "titulo": {"type": "string", "description": "p. ej. «Mejoras para el parque»"},
+                "proyecto": {"type": "string", "description": "id del proyecto si son mejoras de un mapa (antes de aplicarlas se guarda una versión)"},
+                "mejoras": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "properties": {
+                    "titulo": {"type": "string", "description": "corto, en imperativo: «Poner farolas en el camino»"},
+                    "categoria": {"type": "string", "enum": ["realismo", "detalles", "colocacion", "iluminacion", "jugabilidad", "rendimiento"]},
+                    "prioridad": {"type": "string", "enum": ["alta", "media", "baja"]},
+                    "por_que": {"type": "string"}, "como": {"type": "string", "description": "qué harás exactamente (objetos, cantidades, dónde)"},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "objetos que toca (para resaltarlos)"},
+                    "zona": {"type": "object", "properties": {"x": N0, "z": N0, "radio": N0}, "description": "dónde, si son objetos nuevos"},
+                    "piezas": {"type": "array", "items": {"type": "integer"}, "description": "creador: índices de las piezas que toca"}},
+                    "required": ["titulo", "por_que"]}}},
+                "required": ["tipo", "mejoras"]}}
+
 SISTEMA = """Eres el asistente de Map Creator, un editor de mapas 3D en el navegador para juegos (se exportan a Unity y Godot) y para \
 planos. Trabajas dentro del editor del usuario a través de las herramientas: puedes mirar el mapa, generar terreno procedural, colocar \
 objetos del catálogo, pintar vegetación, guardar versiones y deshacer.
@@ -46,7 +71,9 @@ que diga. Lo que va en el aire a propósito lleva en_alto. No muevas objetos que
 
 Antes de un cambio grande (generar terreno, colocar muchos objetos, borrar) guarda una versión con un nombre que diga qué vas a hacer, \
 para que el usuario pueda volver atrás. Si una petición es ambigua y el cambio es grande, pregunta antes. Cuando termines, cuenta en \
-pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usuario (normalmente español), también los comentarios breves entre herramientas."""
+pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usuario (normalmente español), también los comentarios breves entre herramientas.
+
+""" + INSTRUCCIONES_MEJORAS % ("estado_mapa, analizar_mapa y revisar_mapa", "los ids que toca (o la zona)")
 
 N = {"type": "number"}
 PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
@@ -150,6 +177,9 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": False}},
     {"name": "deshacer", "description": "Deshace el último paso del editor (Ctrl+Z). Para el terreno, deshace la última generación o trazo.",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string", "enum": ["objetos", "terreno"]}}, "required": ["que"], "additionalProperties": False}},
+    {"name": "analizar_mapa", "description": "Datos para proponer mejoras: qué hay por tipo, problemas de colocación, luces, vegetación, puertas y ventanas, "
+     "zonas vacías y tamaño. No cambia nada.", "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    PROPONER
 ]
 
 _cliente: anthropic.AsyncAnthropic | None = None
@@ -295,6 +325,8 @@ async def medidas_editor(pid: str, d: Espacio, usuario=Depends(usuario_actual)):
             return espacio.espacio_libre(m, **nums, cuantos=int(e.get("cuantos") or 3))
         if d.op == "alinear":
             return espacio.alinear(m, [str(i) for i in e.get("ids") or []][:300], str(e.get("eje")), str(e.get("modo") or "centro"), e.get("separacion"), e.get("referencia"))
+        if d.op == "analizar":
+            return espacio.analizar(m)
         if d.op == "revisar":
             ids = [str(i) for i in e["ids"]] if isinstance(e.get("ids"), list) else None
             r = espacio.revisar(m, ids, set(ids or []) if e.get("propios") else set(), espacio.RONDAS if e.get("propios") else 1)
@@ -414,7 +446,9 @@ a la papelera algo que el usuario no haya nombrado claramente.
 resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la url tal cual la devuelve la herramienta (es una ruta como \
 /editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. Si la persona pide \
 cambios sobre un asset que ya existe («mejora el Mustang»), búscalo (buscar_biblioteca con solo_mios), léelo con leer_modelo y guárdalo con \
-cambiar_modelo: es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas."""
+cambiar_modelo: es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas.
+
+""" + INSTRUCCIONES_MEJORAS % ("ver_proyecto, analizar_mapa y revisar_mapa (o leer_modelo si es un asset)", "los ids que toca (o la zona) y el proyecto")
 
 # Herramientas del MCP que no tienen sentido en el chat (JSON enormes o archivos en base64)
 FUERA_DEL_PANEL = {"exportar_proyecto", "importar_proyecto", "subir_asset"}
@@ -433,6 +467,7 @@ async def herramientas_panel() -> list:
             esquema = dict(t.input_schema or {"type": "object", "properties": {}})
             esquema.pop("title", None)
             _herr_panel.append({"name": t.name, "description": (t.description or "")[:4000], "input_schema": esquema})
+        _herr_panel.append(PROPONER)      # no es del MCP: la muestra el chat y espera la elección (encargos.py)
     return _herr_panel
 
 
@@ -585,7 +620,9 @@ corto cada una en el idioma del usuario. Realista salvo que pidan caricatura.
 mucho dos veces.
 - Si solo pregunta algo (cómo usar el creador, ideas, medidas), responde sin cambiar el modelo.
 - No puedes guardar: dile que pulse Guardar cuando le guste, o Deshacer si no.
-- Responde en el idioma del usuario (normalmente español), breve y claro."""
+- Responde en el idioma del usuario (normalmente español), breve y claro.
+
+""" + INSTRUCCIONES_MEJORAS % ("ver_modelo", "los índices de las piezas que toca")
 
 HERRAMIENTAS_CREADOR = [
     {"name": "ver_modelo", "description": "El modelo abierto: nombre, piezas (en orden) e índices de las seleccionadas.",
@@ -593,4 +630,5 @@ HERRAMIENTAS_CREADOR = [
     {"name": "definir_modelo", "description": "Sustituye el modelo abierto por este (todas las piezas). El usuario puede deshacerlo.",
      "input_schema": {"type": "object", "properties": {k: v for k, v in HERRAMIENTA_PIEZAS["input_schema"]["properties"].items() if k != "mensaje"},
                       "required": ["piezas"], "additionalProperties": False}},
+    PROPONER
 ]
