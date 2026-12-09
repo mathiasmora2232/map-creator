@@ -16,6 +16,7 @@ SECCIONES = {
     "mapas": ("Mapas", ("ver", "editar")),
     "biblioteca": ("Biblioteca", ("ninguno", "ver", "editar", "publicar")),
     "assets": ("Mis assets", ("ninguno", "ver", "editar", "publicar")),
+    "piezas": ("Piezas", ("ninguno", "ver", "editar", "publicar")),
     "juegos": ("Juegos", ("ninguno", "ver", "editar", "publicar")),
     "personajes": ("Personajes", ("ninguno", "ver", "editar", "publicar")),
     "exportar": ("Exportar e importar", ("ninguno", "editar")),
@@ -27,7 +28,7 @@ _TODO = {s: niv[-1] for s, (_, niv) in SECCIONES.items()}
 POR_ROL = {
     "admin": dict(_TODO),
     "editor": dict(_TODO),                                  # como hasta ahora: todo
-    "lector": {"mapas": "ver", "biblioteca": "ver", "assets": "ver", "juegos": "ver", "personajes": "ver",
+    "lector": {"mapas": "ver", "biblioteca": "ver", "assets": "ver", "piezas": "ver", "juegos": "ver", "personajes": "ver",
                "exportar": "ninguno", "mcp": "ninguno", "asistente": "ninguno"},
 }
 
@@ -105,6 +106,13 @@ _R = [
     (_E, r"/api/biblioteca/.*", "assets", "editar"),
     (_E, r"/api/proyectos/[^/]+/publicar", "biblioteca", "publicar"),           # mapa como plantilla
     (_E, r"/api/plantillas/.*", "biblioteca", "publicar"),
+    # piezas reutilizables (el GLB de una pieza de modelo lo carga cualquiera que vea un mapa que la usa, como el archivo de un asset)
+    (_L, r"/api/piezas/[^/]+/glb", None, None),
+    (_L, r"/api/piezas(/.*)?", "piezas", "ver"),
+    (_E, r"/api/piezas/[^/]+/publicar", "piezas", "publicar"),
+    (_E, r"/api/piezas/[^/]+/a-proyecto", "mapas", "editar"),
+    (_E, r"/api/piezas/[^/]+/usada", "piezas", "ver"),
+    (_E, r"/api/piezas(/.*)?", "piezas", "editar"),
     # exportar e importar (el editor exporta en el navegador: también se oculta allí)
     (_L, r"/api/proyectos/[^/]+/exportar", "exportar", "editar"),
     (_E, r"/api/proyectos/importar", "exportar", "editar"),
@@ -160,6 +168,10 @@ _EV = [
     ("POST", r"/api/biblioteca/assets/[^/]+/despublicar", "asset_despublicar"),
     ("POST", r"/api/biblioteca/(assets|modelos|modelos/glb|assets/desde-proyecto)", "asset_crear"),
     ("DELETE", r"/api/biblioteca/assets/[^/]+", "asset_borrar"),
+    ("POST", r"/api/piezas", "pieza_crear"),
+    ("POST", r"/api/piezas/[^/]+/copiar", "pieza_crear"),
+    ("DELETE", r"/api/piezas/[^/]+", "pieza_borrar"),
+    ("POST", r"/api/piezas/[^/]+/publicar", "pieza_publicar"),
     ("GET", r"/api/proyectos/[^/]+/exportar", "exportar"),
     ("POST", r"/api/proyectos/importar", "importar"),
     ("POST", r"/api/cuenta/tokens", "token_crear"),
@@ -185,7 +197,8 @@ NOMBRES_EVENTOS = {
     "mapa_duplicar": "Duplicó un mapa", "mapa_compartir": "Compartió un mapa", "mapa_cambiar_acceso": "Cambió el acceso a un mapa",
     "mapa_quitar_acceso": "Quitó el acceso a un mapa", "mapa_invitar": "Invitó a un mapa", "plantilla_publicar": "Publicó una plantilla",
     "plantilla_borrar": "Borró una plantilla", "asset_publicar": "Publicó un asset", "asset_despublicar": "Retiró un asset publicado",
-    "asset_crear": "Creó un asset", "asset_borrar": "Borró un asset", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
+    "asset_crear": "Creó un asset", "asset_borrar": "Borró un asset", "pieza_crear": "Guardó una pieza", "pieza_borrar": "Borró una pieza",
+    "pieza_publicar": "Publicó o retiró una pieza", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
     "token_crear": "Creó un token de acceso (MCP)", "token_revocar": "Revocó un token de acceso", "invitacion_crear": "Creó una invitación",
     "cuenta_borrar": "Borró su cuenta",
 }
