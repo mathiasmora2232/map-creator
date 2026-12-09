@@ -44,7 +44,7 @@
       let m = modelos.get(id); if (m) return m.promesa;
       const d = A.efectivos('assets').get(id); if (!d) return null;
       m = { estado: 'cargando' }; modelos.set(id, m);
-      m.promesa = (async () => { try { const ld = await cargador(); const g = await new Promise<any>((ok?, mal?) => ld.load(d.url || ('/_blob/' + d.archivo), ok, undefined, mal)); const pr = preparar(g.scene); Object.assign(m, { estado: 'listo', escena: g.scene, N: pr.N, size: pr.size }); A.marcar(); return m; } catch (e) { console.warn('No se pudo cargar el modelo', d.nombre, e); m.estado = 'error'; return null; } })();
+      m.promesa = (async () => { try { const ld = await cargador(); const g = await new Promise<any>((ok?, mal?) => ld.load(d.url || ('/_blob/' + d.archivo), ok, undefined, mal)); const pr = preparar(g.scene); Object.assign(m, { estado: 'listo', escena: g.scene, N: pr.N, size: pr.size }); A.marcar(); if (A.programarMinimapa) A.programarMinimapa();   /* el modelo ya se ve: también en el minimapa */ return m; } catch (e) { console.warn('No se pudo cargar el modelo', d.nombre, e); m.estado = 'error'; return null; } })();
       return m.promesa;
     }
     /* un nodo concreto del GLB (escenas importadas: cada nodo es un objeto editable). Se lleva a coordenadas del mundo del GLB. */

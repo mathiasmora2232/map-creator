@@ -118,7 +118,9 @@
         const it = A.itemPorId(String(o.tipo || '').replace(/^modelo:/, 'asset:')); const x = num(o.x), z = num(o.z);
         if (!it) { errores.push(`#${j}: «${o.tipo}» no está en el catálogo (usa buscar_catalogo)`); return; }
         if (x == null || z == null) { errores.push(`#${j}: faltan x o z`); return; }
-        const d = A.clon(it.datos || {}), y = num(o.y) ?? (window.OOTerreno ? OOTerreno.alturaEn(x, z) : 0), f = num(o.escala);
+        const suelo = window.OOTerreno ? OOTerreno.alturaEn(x, z) : 0, f = num(o.escala);
+        let y = num(o.y) ?? suelo; if (y < suelo - 0.01 && o.en_alto !== true) y = suelo;      /* una y bajo el terreno lo enterraría */
+        const d = A.clon(it.datos || {});
         Object.assign(d, { x: A.r3(x), y: A.r3(y), z: A.r3(z), giroY: A.r3(num(o.giro) ?? 0) });
         if (f && f > 0 && f !== 1) for (const k of ['sx', 'sy', 'sz']) if (d[k] != null) d[k] = A.r3(+d[k] * f);
         if (A.tipoBase(it.tipo) === 'copia' && Array.isArray(d.d0)) { d.origen = 'centro'; d.y = A.r3(y + d.d0[1] / 2); }
@@ -135,6 +137,12 @@
         const o = E.nuevos().get(String(c.id).replace(/^n/, '')); if (!o) { no.push(String(c.id)); continue; }
         const datos: any = {};
         for (const [k, kd] of [['x', 'x'], ['y', 'y'], ['z', 'z'], ['giro', 'giroY']]) { const v = num(c[k]); if (v != null) datos[kd] = A.r3(v); }
+        const libre = typeof c.en_alto === 'boolean' ? c.en_alto : !!(o.props && o.props.libre);
+        if (!libre && window.OOTerreno && A.tipoBase(o.tipo) !== 'copia') {    /* al moverlo en planta sigue igual de alto sobre el terreno, nunca debajo */
+          const x0 = +o.datos.x || 0, z0 = +o.datos.z || 0, x1 = datos.x ?? x0, z1 = datos.z ?? z0, s1 = OOTerreno.alturaEn(x1, z1);
+          let y = datos.y ?? (+o.datos.y || 0); if (datos.y == null && (x1 !== x0 || z1 !== z0)) y += s1 - OOTerreno.alturaEn(x0, z0);
+          if (y < s1 - 0.01) y = s1; if (Math.abs(y - (+o.datos.y || 0)) > 1e-3 || datos.y != null) datos.y = A.r3(y);
+        }
         const f = num(c.escala); if (f && f > 0) for (const k of ['sx', 'sy', 'sz']) if (o.datos[k] != null) datos[k] = A.r3(+o.datos[k] * f);
         const props: any = Object.assign({}, o.props || {}); if (c.nombre) props.nombre = String(c.nombre).slice(0, 80); if (typeof c.en_alto === 'boolean') props.libre = c.en_alto;
         const doc = cambioDe(o, datos, props); if (doc) { lista.push(doc); ids.push('n' + o.id); }

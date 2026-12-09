@@ -270,7 +270,7 @@ async def listar_objetos(proyecto: str, tipo: str = "", x: float | None = None, 
 
 
 @mcp.tool(description="Coloca objetos (máx. 500). Cada uno: tipo (id del catálogo o 'modelo:<id>' de un modelo del proyecto), x, z, "
-                      "y opcional (altura; sin ella se apoya en el terreno), giro (grados), escala (1 = normal), nombre, en_alto=true (va en el aire a "
+                      "y opcional (altura; sin ella se apoya en el terreno; nunca queda por debajo del terreno salvo en_alto), giro (grados), escala (1 = normal), nombre, en_alto=true (va en el aire a "
                       "propósito) y datos (campos propios del tipo, p. ej. color). Devuelve revision con lo que quedó mal.", annotations=CREAR)
 async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
