@@ -15,9 +15,15 @@ DIR_SITIO = Path(os.environ.get("OO_DIR_SITIO", RAIZ / "sitio"))
 DIR_ARCHIVOS = Path(os.environ.get("OO_DIR_ARCHIVOS", RAIZ / ".datos" / "archivos"))
 DIR_MIGRACIONES = Path(__file__).resolve().parents[1] / "migraciones"
 
-COOKIE_SESION = "mc_sesion"
+COOKIE_SESION = "mc_sesion"                                # la de antes (solo para borrarla)
+COOKIE_ACCESO = "mc_acceso"                                # token de acceso
+COOKIE_RENOVAR = "mc_renovar"                              # token de renovación (rota en cada uso)
 COOKIE_SEGURA = _bool("OO_COOKIE_SEGURA", False)          # True detrás de HTTPS
-DIAS_SESION = int(os.environ.get("OO_DIAS_SESION", "30"))
+# Sesiones (seguridad.py): el acceso dura 15 h; la sesión cae tras 2 h sin uso (7 días con «Mantener sesión»). Decimales para las pruebas.
+ACCESO_HORAS = float(os.environ.get("OO_ACCESO_HORAS", "15"))
+INACTIVIDAD_HORAS = float(os.environ.get("OO_INACTIVIDAD_HORAS", "2"))
+MANTENER_DIAS = float(os.environ.get("OO_MANTENER_DIAS", "7"))
+GRACIA_RENOVAR_S = float(os.environ.get("OO_GRACIA_RENOVAR_S", "30"))   # peticiones a la vez con la misma renovación: no es robo
 REGISTRO_ABIERTO = _bool("OO_REGISTRO_ABIERTO", True)
 MAX_SUBIDA_MB = int(os.environ.get("OO_MAX_SUBIDA_MB", "50"))
 MAX_DOC_MB = int(os.environ.get("OO_MAX_DOC_MB", "8"))       # un documento (p. ej. el mapa de alturas del terreno)
@@ -55,7 +61,10 @@ ANTHROPIC_API_KEY = _sin_comillas("ANTHROPIC_API_KEY") or _sin_comillas("CLAUDE_
 ASISTENTE_ACTIVO = bool(ANTHROPIC_API_KEY)
 ASISTENTE_MODELO = os.environ.get("OO_ASISTENTE_MODELO", "claude-opus-5-5").strip() or "claude-opus-5-5"
 ASISTENTE_ESFUERZO = os.environ.get("OO_ASISTENTE_ESFUERZO", "medium").strip() or "medium"   # low | medium | high | xhigh | max
-ASISTENTE_LIMITE_HORA = int(os.environ.get("OO_ASISTENTE_LIMITE_HORA", "120"))               # llamadas por usuario y hora
+ASISTENTE_LIMITE_HORA = int(os.environ.get("OO_ASISTENTE_LIMITE_HORA", "120"))               # llamadas por usuario y hora (0 = sin límite)
+ASISTENTE_LIMITE_DIA = int(os.environ.get("OO_ASISTENTE_LIMITE_DIA", "0"))                    # llamadas por usuario y día (0 = sin límite)
+ASISTENTE_TOPE_MES = float(os.environ.get("OO_ASISTENTE_TOPE_MES", "0"))                      # US$ por usuario y mes (0 = sin tope)
+ASISTENTE_TOKENS_MES = int(os.environ.get("OO_ASISTENTE_TOKENS_MES", "0"))                    # tokens por usuario y mes (0 = sin tope)
 # Encargos (el trabajo de cada mensaje corre en el servidor: rutas/encargos.py)
 ASISTENTE_TOPE_PASOS = int(os.environ.get("OO_ASISTENTE_TOPE_PASOS", "40"))                  # llamadas a Claude por encargo
 ASISTENTE_TOPE_GASTO = float(os.environ.get("OO_ASISTENTE_TOPE_GASTO", "3"))                 # dólares estimados por encargo

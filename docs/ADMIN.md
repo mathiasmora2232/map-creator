@@ -1,0 +1,47 @@
+# Panel de administración — cómo se usa
+
+Solo lo ven los administradores: menú **Servidor → Administración** (`/app#admin`).
+
+## Arriba
+
+Cifras del servidor (usuarios, activos, suspendidos, mapas, gasto de IA del mes, espacio) y avisos de configuración (registro abierto o
+cerrado, correo). Una línea recuerda cómo duran las sesiones.
+
+**Invitar (enlace de registro)**: crea un enlace para que alguien se haga una cuenta aunque el registro esté cerrado (con correo, se le
+envía). La persona entra como **Editor**; cámbiale el rol después. Los enlaces creados están en la pestaña *Enlaces de registro*.
+
+## Usuarios
+
+Tabla con rol, estado, **último login**, sesiones abiertas, mapas y **consumo de IA del mes**. Busca por nombre o correo.
+**Gestionar** abre la ficha de la persona:
+
+- **Rol**: *Administrador* (todo, incluido este panel), *Editor* (crea y edita), *Solo lectura* (mira lo suyo y lo compartido).
+  Los admins puestos en `OO_ADMINS` no se cambian desde aquí. Nunca se puede quitar el último administrador.
+- **Permisos por sección** (Mapas, Biblioteca, Mis assets, Juegos, Personajes, Exportar e importar, MCP y tokens API, Asistente IA):
+  «Como el rol» o un nivel propio: *Sin acceso*, *Solo ver*, *Crear y editar*, *Editar y publicar*. Lo que alguien no tiene
+  desaparece de su panel y del editor, y el servidor lo niega igual (mensaje «pídeselo a quien administra»).
+- **Asistente IA**: límites propios de llamadas por hora y por día, tope de gasto al mes (US$) y tokens al mes. Vacío = el del servidor
+  (`OO_ASISTENTE_*`); 0 = no puede usarlo. Para quitarle la IA del todo: Asistente IA → *Sin acceso*. Se ve su consumo del mes y de
+  los anteriores.
+- **Guardar cambios** aplica rol, permisos y límites de una vez (queda en el registro con el antes y el después).
+- **Cerrar todas sus sesiones**: tendrá que volver a entrar en todos sus dispositivos.
+- **Suspender / Reactivar**: suspendida no entra, sus sesiones y sus tokens del MCP dejan de servir. No se borra nada.
+- **Borrar la cuenta…**: pide escribir su correo para confirmar. Borra la cuenta, sus mapas y sus archivos. No se puede deshacer.
+- Abajo, sus sesiones abiertas y sus últimos eventos.
+
+## Registro de actividad
+
+Quién hizo qué y cuándo, con IP y navegador. Filtra por **tipo** (Sesiones, Administración, Plataforma), **qué** (p. ej. «Inicio de
+sesión», «Contraseña incorrecta», «Cambió el usuario», «Creó un mapa», «Exportó un mapa», «Publicó un asset»…), **quién**, texto
+(nombre, correo o IP) y fechas. «Cargar más» sigue hacia atrás. Nunca se guardan tokens ni contraseñas, solo su huella (SHA-256).
+
+## Sesiones (para todos, en Cuenta → Seguridad)
+
+- El acceso dura **15 h** y se renueva solo con un token de renovación que **rota** en cada uso; si alguien reusa uno viejo (copiado),
+  se cierra toda esa sesión.
+- La sesión se cierra tras **2 h sin uso**; con **«Mantener sesión 7 días»**, tras 7 días sin uso.
+- Cada persona ve sus sesiones abiertas (cerrar una, las demás o todas) y sus **inicios de sesión** (también los fallidos).
+- Tras 8 contraseñas mal en 15 minutos el correo queda frenado un rato (y 40 por IP).
+
+Variables: `OO_ACCESO_HORAS`, `OO_INACTIVIDAD_HORAS`, `OO_MANTENER_DIAS`, `OO_ASISTENTE_LIMITE_HORA`, `OO_ASISTENTE_LIMITE_DIA`,
+`OO_ASISTENTE_TOPE_MES`, `OO_ASISTENTE_TOKENS_MES` (ver `.env.example`).
