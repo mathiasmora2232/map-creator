@@ -77,7 +77,8 @@ HERRAMIENTAS = [
          "required": ["estilo"], "additionalProperties": False}},
     {"name": "colocar_objetos", "description": "Coloca objetos del catálogo (máximo 200 por llamada). La altura se ajusta al terreno si no se da y.",
      "input_schema": {"type": "object", "properties": {"objetos": {"type": "array", "items": {"type": "object", "properties": {
-         "tipo": {"type": "string", "description": "id del catálogo (de buscar_catalogo)"}, "x": N, "z": N, "y": N,
+         "tipo": {"type": "string", "description": "id del catálogo (de buscar_catalogo)"}, "x": N, "z": N,
+         "y": {**N, "description": "omítela para apoyarlo en el terreno o el piso; nunca queda por debajo del terreno (salvo en_alto)"},
          "giro": {**N, "description": "grados alrededor de Y"}, "escala": {**N, "description": "multiplica el tamaño (1 = normal)"},
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
