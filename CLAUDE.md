@@ -82,8 +82,21 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 - Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
   recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
-- El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
-  repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
+- Escalera nueva (`escalera` con `v: 2`, `docs/DISENO_ESCALERAS.md`): cuentas en `construccion/escalera_plan.ts` (presets, tramos ≤ 16,
+  contrahuella ≤ 18 cm, solucionador que nunca deja una escalera imposible), barandas en `barandas_sistema.ts` (`OOBarandas`, también para
+  balcones), dibujo/herramienta/asas en `escalera_nueva.ts`. Las viejas (sin `v`) siguen en `escaleras.ts` y módulos `escaleras_*.ts`.
+  Gemela del servidor: `api/app/escalera_plan.py` (`datos_escalera` de `plataforma.py`): si cambias una, cambia la otra;
+  `node editor/pruebas/prueba_escaleras.mjs` las compara. En el navegador: `node editor/pruebas/prueba_escaleras_nav.mjs <url>`.
+- Balcón, terraza, pasarela y almenas (objeto `balcon`): `construccion/balcones.ts` (`OOBalcones`). Se pega a la pared, toma el nivel del
+  piso interior, entra hasta el eje de la pared, se estira hasta paredes y pisos a < 60 cm (sin franjas abiertas), abre la salida (la ventana
+  pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
+  `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
+  `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
+- Revisor de la construcción (Construir → «Revisar construcción», `construccion/revisor_obra.ts`, `OORevisorObra`): huecos, bordes con
+  caída sin baranda, flotando y atravesado en Rust (`nucleo/src/revisor.rs` por el motor); pasos bloqueados (puertas, vanos, arcos)
+  con la misma colisión de Caminar (`A.pickRayo`, `todo: true`), diciendo qué bloquea. El asistente los recibe como `obra` en
+  `revisar_mapa` y al construir. Prueba: `node editor/pruebas/prueba_revisor_obra_nav.mjs <url>` (malo y bueno por regla).
+- El asistente construye con la herramienta `construir` (mismos objetos que a mano).
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
 - Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
   No giran como las normales: `catalogo.ts` dibuja cada estado con `o.aperturaViva` y se reescriben solo sus piezas (`A.animarNuevo`); el
@@ -95,6 +108,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Al construir paredes en el editor se detectan las habitaciones como a mano. El área de una habitación sale siempre de sus puntos
   (`areaHab` en `editor.ts`); el revisor avisa `area_cero` y `recinto_abierto` (`espacio.py`). Pruebas: `prueba_espacio.py`,
   `prueba_construir.mjs` y `node editor/pruebas/prueba_recintos.mjs <url>`.
+- Caminar pisa el terreno con relieve (`terreno` en `caminar_pro.ts`, con `OOTerreno.alturaEn`): el suelo es lo más alto entre la pieza
+  de abajo y el terreno si se alcanza con un paso (50 cm); una ladera más alta frena como una pared. Un escalón de 45–50 cm se sube
+  (solo choca el rayo bajo y detrás hay suelo a un paso). Prueba: `node editor/pruebas/prueba_caminar_escaleras_nav.mjs <url>`.
 - Caminar (primera persona): los techos se ven siempre (se quita el corte de planta y lo que oculta la barra de capas; vuelve al salir).
   «Ocultar techos» (T) es opcional y se recuerda (`cortaTechos` en `localStorage['oo-caminar']`). Prueba con captura:
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.

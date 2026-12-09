@@ -1,0 +1,1 @@
+Prototipo de las capturas de docs/DISENO_ESCALERAS.md (no lo usa el editor). Para verlo: enlaza node_modules/three como ./three y sirve esta carpeta con un servidor estático; index.html?p=0..4.

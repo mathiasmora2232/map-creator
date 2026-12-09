@@ -76,6 +76,7 @@ pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usua
 
 N = {"type": "number"}
 PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
+PUNTO = {"type": "array", "items": N, "minItems": 2, "maxItems": 2}
 _LOSA = {"type": "object", "properties": {
     "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
     "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
@@ -109,9 +110,9 @@ HERRAMIENTAS = [
          "nombre": {"type": "string"}, "en_alto": {"type": "boolean", "description": "va en el aire a propósito"}},
          "required": ["tipo", "x", "z"], "additionalProperties": False}}},
          "required": ["objetos"], "additionalProperties": False}},
-    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas y trampillas con el mismo sistema que la construcción a mano: cada pieza se "
+    {"name": "construir", "description": "Crea paredes, pisos, techos, escaleras, puertas, trampillas y balcones con el mismo sistema que la construcción a mano: cada pieza se "
                                        "edita por separado; donde una escalera o una trampilla llega a un piso se abre solo el hueco, y cada puerta abre el suyo en su pared. "
-                                       "No los imites con cajas. Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
+                                       "No los imites con cajas: tampoco balcones, terrazas, pasarelas ni almenas (usa «balcones»). Un sótano: escalera con y = −profundidad y alto = profundidad, más un piso a esa y.",
      "input_schema": {"type": "object", "properties": {
          "paredes": {"type": "array", "items": {"type": "object", "properties": {"x1": N, "z1": N, "x2": N, "z2": N, "alto": N, "grosor": N, "y": N, "color": {"type": "string"},
              "tipo": {"type": "string", "enum": list(plataforma.PRESETS_MURO), "description": "bajo = medio muro de 1 m con albardilla (alto lo cambia)"}}, "required": ["x1", "z1", "x2", "z2"]}},
@@ -124,12 +125,29 @@ HERRAMIENTAS = [
          "trampillas": {"type": "array", "items": {"type": "object", "properties": {"x": N, "z": N, "y": {**N, "description": "cara de arriba del piso"}, "ancho": N, "largo": N,
              "giro": N, "tipo": {"type": "string", "enum": list(plataforma.TIPOS_TRAMPILLA), "description": "trampilla (con escalerilla), lisa, sotano (puerta de sótano)"},
              "fondo": {**N, "description": "largo de la escalerilla"}}, "required": ["x", "z"]}},
+         "balcones": {"type": "array", "description": "balcón, terraza, pasarela o almenas de verdad (nunca con cajas): se pegan solos a la pared y a los pisos de al lado, "
+                      "toman la altura del piso, abren la puerta de salida y ponen baranda solo en los lados abiertos",
+             "items": {"type": "object", "properties": {
+                 "tipo": {"type": "string", "enum": list(plataforma.TIPOS_BALCON), "description": "balcon (sale de una pared), terraza (baranda en los bordes de un piso o techo plano), pasarela (une dos pisos), almena (encima de un muro)"},
+                 "pared": {"description": "balcon/almena: id n… de una pared o el número (desde 0) de una pared de esta llamada"},
+                 "u": {**N, "description": "metros desde el centro de la pared, a lo largo de ella"},
+                 "lado": {"type": "string", "enum": ["fuera", "izq", "der"], "description": "hacia dónde sale (fuera = el lado sin piso; izq = +Z de la pared)"},
+                 "nivel": {**N, "description": "altura del piso del balcón (por defecto la del piso interior que toca la pared)"},
+                 "ancho": N, "fondo": N, "preset": {"type": "string", "enum": list(plataforma.PRESETS_BALCON)},
+                 "baranda": {"type": "string", "enum": list(plataforma.ESTILOS_BARANDA)}, "puerta": {"type": "boolean", "description": "false = no abrir salida"},
+                 "piso": {"type": "string", "description": "terraza: id n… del piso, losa o techo plano"},
+                 "desde": {"type": "array", "items": N, "description": "pasarela: [x, y, z] en el borde del primer piso (y = su cara de arriba)"},
+                 "hasta": {"type": "array", "items": N, "description": "pasarela: [x, y, z] en el borde del otro piso"},
+                 "nombre": {"type": "string"}}, "required": ["tipo"]}},
          "pisos": {"type": "array", "items": _LOSA},
          "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
          "escaleras": {"type": "array", "items": {"type": "object", "properties": {
-             "x": {**N, "description": "pie"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
-             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA)}, "lado": {"type": "string", "enum": ["izq", "der"]},
-             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"]}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
+             "x": {**N, "description": "salida (pie)"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z (sin llegada)"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
+             "llegada": {**PUNTO, "description": "[x, z] del borde del piso de arriba: la escalera termina ahí, sube desde el pie hacia ella y, en el editor, prueba la forma que quepa sin chocar"},
+             "preset": {"type": "string", "enum": list(plataforma.PRESETS_ESCALERA), "description": "madera (casa), flotante (moderno), industrial (fábrica), concreto (exterior), caracol, castillo (medieval), oficina, jardin (deck)"},
+             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA) + ["auto"], "description": "auto = la que quepa"}, "lado": {"type": "string", "enum": ["izq", "der"], "description": "hacia dónde gira la L o la U"},
+             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"], "description": "lados con baranda (por defecto, los que no están contra una pared)"},
+             "baranda": {"type": "string", "enum": list(plataforma.ESTILOS_BARANDA), "description": "estilo (por defecto el del preset)"}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
          "additionalProperties": False}},
     {"name": "pintar_vegetacion", "description": "Pinta vegetación en un círculo (un objeto «vegetación» con todas las plantas).",
      "input_schema": {"type": "object", "properties": {"x": N, "z": N, "radio": N,

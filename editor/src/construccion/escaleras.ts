@@ -22,6 +22,7 @@
 
   /* ---------- cálculo de peldaños ---------- */
   function normalizar(d?) {
+    if (window.OOEscaleraNueva && OOEscaleraNueva.maneja(d)) return OOEscaleraNueva.caja(d); /* escalera nueva (escalera_nueva.ts) */
     const H = Math.max(0.05, +d.alto || 0.18); let n = Math.max(1, Math.ceil(H / 0.18 - 1e-6)); const c = H / n;
     const h = d.huellaFija && +d.huella > 0.1 ? +d.huella : Math.max(0.25, Math.min(0.32, 0.63 - 2 * c));
     d.alto = r3(H); d.n = n; d.contrahuella = r3(c); d.huella = r3(h); d.ancho = r3(Math.max(0.5, +d.ancho || 1.2));
@@ -36,6 +37,7 @@
   }
   /* centro de la caja en planta respecto al pie del primer peldaño (marco del pie: sube hacia +X) */
   function desfase(d?) {
+    if (window.OOEscaleraNueva && OOEscaleraNueva.maneja(d)) return OOEscaleraNueva.desfase(d);
     if (window.OOEscalerasPasos && OOEscalerasPasos.maneja(d)) return OOEscalerasPasos.desfase(d);
     if (window.OOEscalerasLibres && OOEscalerasLibres.maneja(d)) return OOEscalerasLibres.desfase(d);
     if (window.OOEscalerasPro && OOEscalerasPro.maneja(d)) return OOEscalerasPro.desfase(d); /* (2.1 pro f5) */
@@ -128,6 +130,7 @@
   }
   function partesEscalera(e?, col?) {
     const d = normalizar(Object.assign({}, e)), out = [], c = d.contrahuella, h = d.huella, n = d.n, W = d.ancho, [ox, oz] = desfase(d), M0 = tras(-ox, 0, -oz);
+    if (window.OOEscaleraNueva && OOEscaleraNueva.maneja(d)) return OOEscaleraNueva.partes(d, col, M0);
     if (window.OOEscalerasPasos && OOEscalerasPasos.maneja(d)) return OOEscalerasPasos.partes(d, col, M0);
     if (window.OOEscalerasLibres && OOEscalerasLibres.maneja(d)) return OOEscalerasLibres.partes(d, col, M0);
     if (window.OOEscalerasPro && OOEscalerasPro.maneja(d)) return OOEscalerasPro.partes(d, col, M0); /* (2.1 pro f5) */
@@ -168,6 +171,7 @@
     if (tb(tipo) === 'trampilla') { const a = Math.max(0.2, +d.sx || 0.9) / 2, b = Math.max(0.2, +d.sz || 0.9) / 2; return [rect(-a, a, -b, b)]; } /* trampillas (puertas_auto.ts): su marco */
     if (tb(tipo) === 'rampa') { const r = normalizarRampa(Object.assign({}, d)); o = [r.sx / 2, 0]; return [rect(0, r.sx, -r.ancho / 2, r.ancho / 2)]; }
     const s = normalizar(Object.assign({}, d)), W = s.ancho; o = desfase(s);
+    if (window.OOEscaleraNueva && OOEscaleraNueva.maneja(s)) return OOEscaleraNueva.huellas(s, w);
     if (window.OOEscalerasPasos && OOEscalerasPasos.maneja(s)) return OOEscalerasPasos.huellas(s, w);
     if (window.OOEscalerasLibres && OOEscalerasLibres.maneja(s)) return OOEscalerasLibres.huellas(s, w);
     if (window.OOEscalerasPro && OOEscalerasPro.maneja(s)) return OOEscalerasPro.huellas(s, rect, w); /* (2.1 pro f5) */
@@ -355,6 +359,7 @@
   function cambiar(id?, cambios?, etiqueta?) { const o = E.nuevos().get(id); if (!o) return false; const v = o.datos; o.datos = Object.assign({}, v, cambios); const doc = A.docActualizado(o); o.datos = v; if (!doc) return false; A.guardar([doc], { etiqueta: etiqueta || 'Cambiar ' + (tb(o.tipo) === 'rampa' ? 'rampa' : 'escalera') }); return true; }
   E.on('panel', () => {
     const o = selEsc(); const c = document.querySelector('#objCuerpo [data-scope="sel"]'); if (!o || !c) return; const d = o.datos, esR = tb(o.tipo) === 'rampa';
+    if (!esR && +d.v === 2) return; /* la escalera nueva tiene su propio inspector (escalera_nueva.ts) */
     const agujeros = [...E.nuevos().values()].filter((x?) => x.datos.agujeros_auto && Object.keys(x.datos.agujeros_auto).some((k?) => k === o.id || k.startsWith(o.id + '#')));
     const div = document.createElement('div');
     div.innerHTML = `<details class="sec" open data-sec="escalera"><summary>${esR ? 'Rampa' : 'Escalera'}</summary><div class="campos">
@@ -386,7 +391,7 @@
   });
   /* ---------- asas: pie, final y alto ---------- */
   if (window.OOAsas) OOAsas.registrar(() => {
-    const o = selEsc(); if (!o || tb(o.tipo) !== 'escalera') return null;
+    const o = selEsc(); if (!o || tb(o.tipo) !== 'escalera' || +o.datos.v === 2) return null;
     const d = normalizar(Object.assign({}, o.datos)), g = (+d.giroY || 0) * DEG, y0 = +d.y || 0, recta = !d.forma || d.forma === 'recta', caracol = d.forma === 'caracol';
     const pie = caracol ? [+d.x || 0, +d.z || 0] : pieDe(d); let nd = null;
     const ver = (x?) => { nd = x; A.mostrarPrevia('escalera', x); };
