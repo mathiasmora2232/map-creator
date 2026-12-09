@@ -47,6 +47,13 @@
   }
   const espacio = (op: string, datos: any, mas: any = {}): Promise<any> => pedir('/api/proyectos/' + encodeURIComponent(PROYECTO as string) + '/espacio', 'POST', { op, datos: { ...datos, mapa: A.mapa }, docs: frescos(), ...mas });
   const conN = (p: any): any => ({ ...p, id: 'n' + p.id, ...(p.con ? { con: 'n' + p.con } : {}), ...(p.sitio_libre ? { sitio_libre: { ...p.sitio_libre, id: 'n' + p.sitio_libre.id } } : {}) });
+  /* revisor de la construcción del editor (revisor_obra.ts): huecos, bordes sin baranda, pasos bloqueados, flotando, atravesado */
+  function conObra(r: any, ids: string[] | null): any {
+    if (!window.OORevisorObra) return r;
+    try { const o = OORevisorObra.revisar({ ids }); if (!o.avisos.length) return r; const obra = o.avisos.slice(0, 30).map((a: any) => ({ clase: a.clase, ids: a.ids, texto: a.texto }));
+      const out = Object.assign({}, r, { obra }); if (out.todo_bien) delete out.todo_bien; return out; }
+    catch (e: any) { return Object.assign({}, r, { obra_aviso: 'No se pudo revisar la construcción: ' + e.message }); }
+  }
   async function revisarIds(ids: string[] | null): Promise<any> {
     try { const r = await espacio('revisar', ids ? { ids: sinN(ids) } : {}); return r.pendiente.length ? { pendiente: r.pendiente.map(conN), mas: r.mas_pendientes || undefined } : { todo_bien: true }; }
     catch (e: any) { return { aviso: 'No se pudo revisar: ' + e.message }; }
@@ -159,7 +166,7 @@
       if (lista.length) guardarPaso(lista, 'Asistente: alinear ' + lista.length + ' objetos');
       return { alineados: lista.length, cambios: r.cambios.map((c: any) => ({ ...c, id: 'n' + c.id })), revision: await revisarIds(e.ids || []) };
     },
-    async revisar_mapa(e) { return revisarIds(Array.isArray(e.ids) ? e.ids : null); },
+    async revisar_mapa(e) { const ids = Array.isArray(e.ids) ? e.ids : null; return conObra(await revisarIds(ids), ids); },
     /* mismos objetos y mismas reglas que a mano: pasa por A.guardar, que abre los huecos de las escaleras */
     async construir(e) {
       const lista: any[] = [], ids: string[] = [], errores: string[] = [], avisos: string[] = []; let k = 0;
@@ -258,7 +265,7 @@
       const idsMuros = muros.filter(Boolean).map((m) => m.id);
       const habs: string[] = idsMuros.length && A.detectarHabitaciones ? (A.detectarHabitaciones(true, { muros: idsMuros }) || []).map((h: string) => 'n' + h) : [];
       ids.push(...habs); creados.push(...ids);
-      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: await revisarIds(ids) };
+      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
     },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');

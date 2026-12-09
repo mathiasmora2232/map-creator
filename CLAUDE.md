@@ -92,6 +92,10 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
   `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
   `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
+- Revisor de la construcción (Construir → «Revisar construcción», `construccion/revisor_obra.ts`, `OORevisorObra`): huecos, bordes con
+  caída sin baranda, flotando y atravesado en Rust (`nucleo/src/revisor.rs` por el motor); pasos bloqueados (puertas, vanos, arcos)
+  con la misma colisión de Caminar (`A.pickRayo`, `todo: true`), diciendo qué bloquea. El asistente los recibe como `obra` en
+  `revisar_mapa` y al construir. Prueba: `node editor/pruebas/prueba_revisor_obra_nav.mjs <url>` (malo y bueno por regla).
 - El asistente construye con la herramienta `construir` (mismos objetos que a mano).
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
 - Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.

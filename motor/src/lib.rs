@@ -8,6 +8,7 @@
 //! - Terreno procedural (`procedural.rs`): relieve, erosión, zonas y vegetación.
 //! - Texturas que se repiten sin costura (`textura.rs`): grano y relieve del suelo, ondas del agua.
 //! - Exportar a FBX, OBJ y .unitypackage (`convertir`): el código está en `nucleo/`, compartido con el servidor.
+//! - Revisor de la construcción (`revisar`, `nucleo::revisor`): huecos, bordes con caída sin baranda, cosas flotando o atravesadas.
 
 pub mod glb;
 pub mod procedural;
@@ -16,7 +17,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -290,6 +291,103 @@ pub unsafe extern "C" fn convertido_len() -> usize {
 #[no_mangle]
 pub unsafe extern "C" fn convertido_soltar() {
     *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = Vec::new();
+}
+
+/// Avisos del último `revisar` (9 f64 por aviso, ver `nucleo::revisor::plano`).
+static mut ULTIMA_REVISION: Vec<f64> = Vec::new();
+
+/// Revisa la construcción. `piezas`: entrada plana de `nucleo::revisor::piezas_de`; `suelo`: `[x0, z0, paso, nx, nz, alturas…]` (o vacío).
+/// Devuelve el número de avisos, o −1 si las piezas no valen y −2 si el suelo no mide nx·nz.
+///
+/// # Safety
+/// Los punteros tienen que ser memoria válida del módulo (reservada con `reservar`); solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn revisar(
+    piezas: *const f64,
+    n_piezas: usize,
+    suelo: *const f64,
+    n_suelo: usize,
+) -> i32 {
+    let v = if n_piezas == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(piezas, n_piezas)
+    };
+    let s = if n_suelo == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(suelo, n_suelo)
+    };
+    match revisar_seguro(v, s) {
+        Ok(av) => {
+            let n = (av.len() / 9) as i32;
+            *core::ptr::addr_of_mut!(ULTIMA_REVISION) = av;
+            n
+        }
+        Err(e) => e,
+    }
+}
+
+fn revisar_seguro(v: &[f64], s: &[f64]) -> Result<Vec<f64>, i32> {
+    use nucleo::revisor;
+    let piezas = revisor::piezas_de(v).ok_or(-1)?;
+    let suelo = if s.len() >= 5 {
+        let (nx, nz) = (s[3] as usize, s[4] as usize);
+        if s.len() != 5 + nx * nz {
+            return Err(-2);
+        }
+        revisor::Suelo {
+            x0: s[0],
+            z0: s[1],
+            paso: s[2],
+            nx,
+            nz,
+            h: s[5..].iter().map(|&x| x as f32).collect(),
+        }
+    } else {
+        revisor::Suelo::default()
+    };
+    Ok(revisor::plano(&revisor::revisar(
+        &piezas,
+        &suelo,
+        &revisor::Reglas::default(),
+    )))
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn revision_ptr() -> *const f64 {
+    (*core::ptr::addr_of!(ULTIMA_REVISION)).as_ptr()
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.
+#[no_mangle]
+pub unsafe extern "C" fn revision_soltar() {
+    *core::ptr::addr_of_mut!(ULTIMA_REVISION) = Vec::new();
+}
+
+#[cfg(test)]
+mod pruebas_revisar {
+    use super::*;
+
+    #[test]
+    fn revisa_por_la_interfaz_y_rechaza_basura() {
+        let losa = [
+            2.0, 1.0, 2.8, 3.0, 4.0, 0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0,
+        ];
+        assert!(revisar_seguro(&losa, &[]).is_ok_and(|v| v.len() == 4 * 9));
+        // con el terreno a 2,6 m ya no hay caída
+        let mut s = vec![-10.0, -10.0, 1.0, 30.0, 30.0];
+        s.extend(std::iter::repeat_n(2.6, 900));
+        assert!(revisar_seguro(&losa, &s).is_ok_and(|v| v.is_empty()));
+        assert_eq!(revisar_seguro(&[2.0, 1.0], &[]), Err(-1));
+        assert_eq!(
+            revisar_seguro(&losa, &[0.0, 0.0, 1.0, 3.0, 3.0, 1.0]),
+            Err(-2)
+        );
+    }
 }
 
 #[cfg(test)]
