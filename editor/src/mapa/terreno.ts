@@ -50,7 +50,7 @@
   /* (procedural) superficie del agua: un plano a la altura del agua que cubre el terreno; donde el terreno está más alto lo tapa */
   /* (motor) detalle del suelo: grano que multiplica el color de cada zona y su relieve fino (mapa de normales), repetidos cada
      DETALLE_M metros; y ondas en el agua. Texturas del motor de Rust (textura.rs), una vez por sesión. Sin motor, sin detalle. */
-  const DETALLE_M = 6; let texSuelo = null, texAgua = null;
+  const DETALLE_M = 6; let texSuelo = null, texAgua = null; const usadas = new Set<number>();
   function texturasMotor(): boolean {
     if (texSuelo) return true;
     if (!window.OOMotor || !OOMotor.activo() || !OOMotor.textura) return false;
@@ -58,13 +58,56 @@
     const s = OOMotor.textura(512, 7, 'suelo'), a = OOMotor.textura(256, 11, 'agua'); if (!s || !a) return false;
     texSuelo = { color: crear(s, false), normal: crear(s, true) }; texAgua = crear(a, true); return true;
   }
+  /* (motor) mezcla por zonas: cada vértice lleva el peso de cuatro detalles (pasto, tierra, roca, arena) según lo pintado, y el
+     shader mezcla sus texturas de 1024 px (materiales_pro → texturaSuelo, en gris y teñidas con el color del vértice) con su relieve
+     y rugosidad, en metros del mundo. Lo demás (asfalto, baldosa, materiales propios…) sigue con el grano de siempre. */
+  const CLASE = { cesped: 0, bosque: 0, tierra: 1, roca: 2, grava: 2, arena: 3, nieve: 3 };
+  const DET = [{ p: 'cesped', esc: 2.2 }, { p: 'tierra', esc: 3.2 }, { p: 'roca', esc: 4.5 }, { p: 'arena', esc: 3.2 }];
+  const blanco = (() => { const t = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, T.RGBAFormat); t.needsUpdate = true; return t; })();
+  const plano = (() => { const t = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, T.RGBAFormat); t.needsUpdate = true; return t; })();
+  const uDet: any = { ooC0: { value: blanco }, ooC1: { value: blanco }, ooC2: { value: blanco }, ooC3: { value: blanco }, ooN0: { value: plano }, ooN1: { value: plano }, ooN2: { value: plano }, ooN3: { value: plano },
+    ooG: { value: blanco }, ooGN: { value: plano }, ooK: { value: new T.Vector4(1, 1, 1, 1) }, ooEsc: { value: new T.Vector4(...DET.map((d) => 1 / d.esc)) }, ooDet: { value: 1 / DETALLE_M }, ooRel: { value: 1 } };
+  const pedidas = new Set<number>(); let colaDet: any = null;
+  function pedirDetalle(c: number) {
+    if (pedidas.has(c) || !window.OOMatPro || !OOMatPro.texturaSuelo || !window.OOMotor || !OOMotor.activo()) return; pedidas.add(c);
+    const sig = () => { colaDet = null; for (const i of pedidas) { if (uDet['ooC' + i].value !== blanco) continue;
+      const t = OOMatPro.texturaSuelo(DET[i].p, A.AJ.calidad === 'baja' ? 512 : 1024, 3 + i); if (t) { uDet['ooC' + i].value = t.map; uDet['ooN' + i].value = t.normal; uDet.ooK.value.setComponent(i, t.k); A.marcar(); }
+      else uDet['ooC' + i].value = plano; /* no reintentar */
+      colaDet = setTimeout(sig, 30); return; } };   /* una textura por vuelta: el editor no se congela de golpe */
+    if (!colaDet) colaDet = setTimeout(sig, 0);
+  }
+  function shaderTerreno(m?) {
+    m.onBeforeCompile = (sh?) => {
+      Object.assign(sh.uniforms, uDet);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 ooPeso; varying vec4 vOoPeso; varying vec3 vOoPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOoPeso = ooPeso; vOoPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec4 vOoPeso; varying vec3 vOoPos;
+uniform sampler2D ooC0, ooC1, ooC2, ooC3, ooN0, ooN1, ooN2, ooN3, ooG, ooGN; uniform vec4 ooK, ooEsc; uniform float ooDet, ooRel;`)
+        .replace('#include <map_fragment>', `
+  vec4 ooW = clamp(vOoPeso, 0.0, 1.0); float ooR = 1.0 - clamp(ooW.x + ooW.y + ooW.z + ooW.w, 0.0, 1.0);
+  vec2 ooXZ = vOoPos.xz;
+  vec4 ooT0 = texture2D(ooC0, ooXZ * ooEsc.x), ooT1 = texture2D(ooC1, ooXZ * ooEsc.y), ooT2 = texture2D(ooC2, ooXZ * ooEsc.z), ooT3 = texture2D(ooC3, ooXZ * ooEsc.w), ooTG = texture2D(ooG, ooXZ * ooDet);
+  vec3 ooCol = ooW.x * ooT0.rgb * ooK.x + ooW.y * ooT1.rgb * ooK.y + ooW.z * ooT2.rgb * ooK.z + ooW.w * ooT3.rgb * ooK.w + ooR * ooTG.rgb * 1.12;
+  float ooRug = ooW.x * ooT0.a + ooW.y * ooT1.a + ooW.z * ooT2.a + ooW.w * ooT3.a + ooR * 0.96;
+  vec3 ooNor = ooW.x * (texture2D(ooN0, ooXZ * ooEsc.x).xyz * 2.0 - 1.0) + ooW.y * (texture2D(ooN1, ooXZ * ooEsc.y).xyz * 2.0 - 1.0) + ooW.z * (texture2D(ooN2, ooXZ * ooEsc.z).xyz * 2.0 - 1.0)
+    + ooW.w * (texture2D(ooN3, ooXZ * ooEsc.w).xyz * 2.0 - 1.0) + ooR * (texture2D(ooGN, ooXZ * ooDet).xyz * 2.0 - 1.0) * 0.45;
+  diffuseColor.rgb *= ooCol;`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(ooRug, 0.04, 1.0);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  { vec3 ooN = ooNor + vec3(0.0, 0.0, 0.001); ooN.xy *= ooRel; ooN = normalize(ooN);
+    vec3 ooTx = mat3(viewMatrix) * vec3(1.0, 0.0, 0.0); ooTx = normalize(ooTx - normal * dot(normal, ooTx)); vec3 ooBz = cross(ooTx, normal);
+    normal = normalize(ooTx * ooN.x + ooBz * ooN.y + normal * ooN.z); }`);
+    };
+    m.customProgramCacheKey = () => 'oo-terreno-1';
+  }
   function ponerDetalle() {
     if (!malla || !T0) return;
     const aplicar = () => {
-      if (!malla || !texturasMotor()) return; const m = malla.material, rx = (T0.nx - 1) * T0.paso / DETALLE_M, rz = (T0.nz - 1) * T0.paso / DETALLE_M;
-      m.map = texSuelo.color.clone(); m.map.repeat.set(rx, rz); m.map.needsUpdate = true;
-      m.normalMap = texSuelo.normal.clone(); m.normalMap.repeat.set(rx, rz); m.normalMap.needsUpdate = true; m.normalScale.set(0.45, 0.45);
-      m.needsUpdate = true; if (aguaMalla) ponerAgua(); A.marcar();
+      if (!malla || !texturasMotor()) return;
+      uDet.ooG.value = texSuelo.color; uDet.ooGN.value = texSuelo.normal; shaderTerreno(malla.material); malla.material.needsUpdate = true;
+      for (const c of usadas) pedirDetalle(c);
+      if (aguaMalla) ponerAgua(); A.marcar();
     };
     if (window.OOMotor) OOMotor.listo.then(aplicar);
   }
@@ -81,7 +124,7 @@
     quitarMalla(); if (!T0) return;
     const { nx, nz, paso } = T0, g = new T.PlaneGeometry((nx - 1) * paso, (nz - 1) * paso, nx - 1, nz - 1); g.rotateX(-Math.PI / 2);
     g.translate(T0.x0 + (nx - 1) * paso / 2, 0, T0.z0 + (nz - 1) * paso / 2);
-    g.setAttribute('color', new T.BufferAttribute(new Float32Array(nx * nz * 4), 4));
+    g.setAttribute('color', new T.BufferAttribute(new Float32Array(nx * nz * 4), 4)); g.setAttribute('ooPeso', new T.BufferAttribute(new Float32Array(nx * nz * 4), 4));
     malla = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, alphaTest: 0.5, clippingPlanes: [A.clip], polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     ponerDetalle();
     malla.name = 'terreno'; malla.receiveShadow = true; malla.castShadow = true; A.scene.add(malla);
@@ -89,12 +132,13 @@
   }
   const col = new T.Color();
   function refrescar(i0?, j0?, i1?, j1?) {
-    if (!malla) return; const { nx, alt, pin, paleta } = T0, pos = malla.geometry.attributes.position, c = malla.geometry.attributes.color;
+    if (!malla) return; const { nx, alt, pin, paleta } = T0, pos = malla.geometry.attributes.position, c = malla.geometry.attributes.color, w = malla.geometry.attributes.ooPeso;
     for (let j = Math.max(0, j0); j <= Math.min(T0.nz - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(nx - 1, i1); i++) {
       const k = j * nx + i; pos.setY(k, BASE_Y + alt[k]);
-      col.set(paletaColor(pin[k] === SIN ? 'cesped' : (paleta[pin[k]] || 'cesped'))); const n = ((i * 73856093) ^ (j * 19349663)) % 17 / 17 * 0.12 - 0.06; col.offsetHSL(0, 0, n); c.setXYZW(k, col.r, col.g, col.b, (pin[k] !== SIN || Math.abs(alt[k]) > 0.005) ? 1 : 0);
+      const mk = pin[k] === SIN ? 'cesped' : (paleta[pin[k]] || 'cesped'), cl = CLASE[mk]; w.setXYZW(k, +(cl === 0), +(cl === 1), +(cl === 2), +(cl === 3)); if (cl != null && !usadas.has(cl)) { usadas.add(cl); if (texSuelo) pedirDetalle(cl); }
+      col.set(paletaColor(mk)); const n = ((i * 73856093) ^ (j * 19349663)) % 17 / 17 * 0.12 - 0.06; col.offsetHSL(0, 0, n); c.setXYZW(k, col.r, col.g, col.b, (pin[k] !== SIN || Math.abs(alt[k]) > 0.005) ? 1 : 0);
     }
-    pos.needsUpdate = true; c.needsUpdate = true; malla.geometry.computeVertexNormals(); malla.geometry.computeBoundingSphere(); A.marcar();
+    pos.needsUpdate = true; c.needsUpdate = true; w.needsUpdate = true; malla.geometry.computeVertexNormals(); malla.geometry.computeBoundingSphere(); A.marcar();
   }
   function asegurar() { if (!T0) { T0 = nuevoTerreno(); docId = 'hm-' + A.mapa; construirMalla(); } }
   function alturaEn(x?, z?) { if (!T0) return 0; const fi = (x - T0.x0) / T0.paso, fj = (z - T0.z0) / T0.paso, i = Math.max(0, Math.min(T0.nx - 2, Math.floor(fi))), j = Math.max(0, Math.min(T0.nz - 2, Math.floor(fj))), u = Math.min(1, Math.max(0, fi - i)), v = Math.min(1, Math.max(0, fj - j)), a = T0.alt, nx = T0.nx; return (a[j * nx + i] * (1 - u) + a[j * nx + i + 1] * u) * (1 - v) + (a[(j + 1) * nx + i] * (1 - u) + a[(j + 1) * nx + i + 1] * u) * v; }
@@ -201,7 +245,7 @@
   const menuT = [{ h: 'terreno', modo: 'pintar', n: 'Pintar suelo (pincel)', ic: 'pintar' }, { h: 'terreno', modo: 'poligono', n: 'Pintar suelo (polígono)', ic: 'zona' }, { h: 'terreno', modo: 'subir', n: 'Subir (montañas, lomas)', ic: 'terreno' }, { h: 'terreno', modo: 'bajar', n: 'Bajar', ic: 'terreno' }, { h: 'terreno', modo: 'aplanar', n: 'Aplanar a una altura', ic: 'terreno' }, { h: 'terreno', modo: 'suavizar', n: 'Suavizar', ic: 'terreno' }, { h: 'terreno', modo: 'zanja', n: 'Zanja o hueco', ic: 'terreno' }, { h: 'terreno', modo: 'rampa', n: 'Rampa o talud', ic: 'terreno' }];
   menuT.forEach((it?) => E.agregarHerramienta('terreno', it));
   /* ---------- exportación ---------- */
-  function mallaExport() { if (!malla) return null; const m = new T.Mesh(malla.geometry.clone(), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, alphaTest: 0.5 })); m.name = 'Terreno'; m.userData = { oo_terreno: { x0: T0.x0, z0: T0.z0, paso: T0.paso, nx: T0.nx, nz: T0.nz, base_y: BASE_Y, paleta: T0.paleta, agua: T0.agua } };
+  function mallaExport() { if (!malla) return null; const gx = malla.geometry.clone(); gx.deleteAttribute("ooPeso"); const m = new T.Mesh(gx, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, alphaTest: 0.5 })); m.name = 'Terreno'; m.userData = { oo_terreno: { x0: T0.x0, z0: T0.z0, paso: T0.paso, nx: T0.nx, nz: T0.nz, base_y: BASE_Y, paleta: T0.paleta, agua: T0.agua } };
     if (T0.agua != null) { const w = new T.Mesh(geoAgua(), new T.MeshStandardMaterial({ color: MAT.agua.c, transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.1 })); w.name = 'Agua'; m.add(w); } return m; }
   function terrenoJSON() { if (!T0) return null; return { x0: T0.x0, z0: T0.z0, paso: T0.paso, nx: T0.nx, nz: T0.nz, base_y: BASE_Y, agua: T0.agua, orden: 'filas de z (sur creciente), cada fila de x (este creciente)', alturas: Array.from(T0.alt, (v: any) => Math.round(v * 100) / 100), paleta: T0.paleta, pintura: Array.from(T0.pin), pintura_sin: SIN, nota: 'pintura = índice en paleta; 255 = sin tocar (no se dibuja si además la altura es 0)' }; }
   function descargar(datos?, nombre?, tipo?) { const blob = datos instanceof Blob ? datos : new Blob([datos], { type: tipo || 'application/octet-stream' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }

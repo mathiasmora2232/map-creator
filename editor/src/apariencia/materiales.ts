@@ -27,6 +27,33 @@
     if (window.OOMatPro) OOMatPro.extender(mt, m); /* (2.1 pro f4) presets, texturas procedurales, mapeo en metros, relieve, suciedad y desgaste */
     mt.name = 'oo_' + String(m.nombre).replace(/\W+/g, '_'); mats.set(k, mt); return mt;
   }
+  /* ---------- suelos con el material del catálogo ----------
+     Un suelo (calle, piso de habitación, suelo pintado, plataforma) de tierra, césped, adoquín, madera, piedra… se dibuja con su textura
+     (relieve y rugosidad; del motor de Rust a 1024 px si carga, si no de texturas_proc.ts) en vez de un color plano, teñida con su
+     color y repetida en metros. Calidad «baja» en Ajustes: color plano como antes. Solo cambia la vista: lo guardado y lo exportado no. */
+  const AUTO = { tierra: { patron: 'tierra', escala: 3 }, cesped: { patron: 'cesped', escala: 2 }, adoquin: { patron: 'adoquin', escala: 2 }, madera: { patron: 'madera', escala: 1.6 },
+    piedra: { patron: 'piedra', escala: 3.2 }, concreto: { patron: 'hormigon', escala: 2.5, rugosidad: 0.9 }, asfalto: { patron: 'asfalto', escala: 3, rugosidad: 0.95 }, baldosa: { patron: 'baldosa', escala: 1.2, rugosidad: 0.55 },
+    arena: { patron: 'arena', escala: 3 }, grava: { patron: 'grava', escala: 1.4 }, marmol: { patron: 'marmol', escala: 2, rugosidad: 0.2 } };
+  const SUELOS = new Set(['calle', 'habitacion', 'plataforma', 'fundacion']);
+  const autoDe = (o?) => { if (!o || !SUELOS.has(A.tipoBase(o.tipo)) || !o.datos || !AUTO[o.datos.material] || A.AJ.calidad === 'baja') return null; return o.datos.material; };
+  const matsAuto = new Map<any, any>(), colaAuto: any[] = []; let tAuto: any = null;
+  /* La textura tarda (0,3-0,6 s la primera vez cada patrón): el material sale enseguida con su color y se completa después, uno por
+     vuelta, para que abrir un mapa con muchos suelos no congele el editor. */
+  function completarAuto() {
+    tAuto = null; const it = colaAuto.shift(); if (!it) return;
+    const { ph, m } = it, fin = OOMatPro.construirMaterial(m);
+    ph.copy(fin); ph.defines = Object.assign({}, fin.defines || {}); ph.onBeforeCompile = fin.onBeforeCompile; ph.customProgramCacheKey = fin.customProgramCacheKey; ph.userData = Object.assign({}, fin.userData, { compartido: true });
+    ph.clippingPlanes = [A.clip]; ph.needsUpdate = true; fin.dispose(); A.marcar();
+    if (colaAuto.length) tAuto = setTimeout(completarAuto, 40);
+  }
+  function materialAuto(mat?, color?) {
+    const k = mat + '|' + color; let mt = matsAuto.get(k); if (mt) return mt;
+    const a = AUTO[mat], m = { patron: a.patron, color: color || A.MATERIALES[mat].c, escala: a.escala, rugosidad: a.rugosidad == null ? 1 : a.rugosidad, mapeo: 'mundo', relieve: 1.2 };
+    mt = new T.MeshStandardMaterial({ color: m.color, roughness: 0.95 }); mt.userData.compartido = true;
+    if (window.OOMatPro) { colaAuto.push({ ph: mt, m }); if (!tAuto) tAuto = setTimeout(completarAuto, 0); }
+    mt.clippingPlanes = [A.clip]; mt.name = 'oo_suelo_' + mat; matsAuto.set(k, mt); if (matsAuto.size > 60) { const [k0, m0] = matsAuto.entries().next().value; matsAuto.delete(k0); m0.dispose(); }
+    return mt;
+  }
   /* ---------- objetos con dibujo propio ---------- */
   const grupo = new T.Group(); grupo.name = 'materialesPropios'; A.scene.add(grupo);
   let especiales = new Map<any, any>(); // clave → props
@@ -34,6 +61,7 @@
     const m = new Map<any, any>();
     const es = (pr?) => pr && (String(pr.material || '').startsWith('u:') || pr.proyecta_sombras === false || pr.recibe_sombras === false);
     for (const o of E.nuevos().values()) if (es(o.props)) m.set('n' + o.id, o.props); else if ((o.partes || []).some((p?) => p.mat)) m.set('n' + o.id, o.props || {}); /* piezas con material propio (p. ej. una cara de pared) */
+      else if (autoDe(o)) m.set('n' + o.id, Object.assign({}, o.props || {}, { auto: autoDe(o) }));
     const P = A.P; const cache = new Map<any, any>();
     for (let i = 0; i < A.N; i++) { const z = P[i]; if (!z.props) continue; let pr = cache.get(z.props); if (pr === undefined) { const d = A.efectivos().get(z.props); pr = d && d.props || null; cache.set(z.props, pr); } if (es(pr) && !z.real) m.set('p' + i, pr); }
     return m;
@@ -50,14 +78,18 @@
     for (const [k, pr] of especiales) {
       const mid = String(pr.material || '').startsWith('u:') ? pr.material.slice(2) : null;
       const sel = A.selSet.has(k);
+      const oa = pr.auto && k[0] === 'n' ? E.nuevos().get(k.slice(1)) : null, colA = oa ? String(oa.datos.color || '').toLowerCase() : '';
       for (const p of piezas(k)) {
         const pm = String(p.mat || '').startsWith('u:') ? p.mat.slice(2) : null;
-        let mt = pm ? material(pm, p.c) : mid ? material(mid, p.c) : null; if (!mt) mt = matColor(p.c, p.t);
+        let mt = pm ? material(pm, p.c) : mid ? material(mid, p.c) : null;
+        if (!mt && oa && String(p.c || '').toLowerCase() === colA) mt = materialAuto(pr.auto, oa.datos.color);   /* las rayas de una calle siguen siendo pintura */
+        if (!mt) mt = matColor(p.c, p.t);
         if (sel) { const m0 = mt; mt = mt.clone(); mt.onBeforeCompile = m0.onBeforeCompile; mt.customProgramCacheKey = m0.customProgramCacheKey; mt.emissive = new T.Color('#ff7a00'); mt.emissiveIntensity = 0.35; }
         const me = new T.Mesh(p.g, mt); me.matrixAutoUpdate = false; me.matrix.copy(p.m); me.castShadow = pr.proyecta_sombras !== false; me.receiveShadow = pr.recibe_sombras !== false; me.userData.key = k; grupo.add(me);
       }
       // suelos y techos de habitación (formas): se les cambia el material directamente
       if (k[0] === 'n' && mid) { const o = E.nuevos().get(k.slice(1)); for (const f of (o && o.formas) || []) { const mt = material(mid, '#' + f.material.color.getHexString()); if (mt) f.material = mt; f.castShadow = pr.proyecta_sombras !== false; f.receiveShadow = pr.recibe_sombras !== false; } }
+      else if (oa) for (const f of oa.formas || []) { if (f.material && f.material.isMeshLambertMaterial && !f.material.transparent) { f.material = materialAuto(pr.auto, oa.datos.color); f.receiveShadow = pr.recibe_sombras !== false; } }
     }
     A.marcar();
   }

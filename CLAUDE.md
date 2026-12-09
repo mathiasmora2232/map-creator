@@ -116,8 +116,21 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar`/`editar` de `plataforma.py` y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+- Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
+  Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
+  y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),
+  Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
+- Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y
+  aspillera): `catalogo/aberturas_pro.ts` (`OOAberturasPro`), que llena el vano entero que abre `huecoDe`. La IA las pone con `construir`
+  (`puertas[].hojas`, `ventanas`): las ventanas solo en muros exteriores y mirando afuera (`lado_exterior`/`datos_ventana` en
+  `plataforma.py` y su gemela `ladoExterior` en `asistente.ts`: si cambias una, cambia la otra). Casos en `prueba_espacio.py`.
+- Etiquetas de m²: se ocultan tras los muros (rayo con caché), no se montan entre sí y en Caminar solo sale el cuarto donde estás
+  (`dibujarEtiquetas` en `editor.ts`). Texturas de suelo: el motor (`generar_material` en `motor/src/textura.rs`) hace tierra, pasto,
+  roca, adoquín, madera, arena, grava, nieve y losas a 1024 px con normales y rugosidad en el alfa, en gris y teñidas por el material
+  (`texturaSuelo` en `materiales_pro.ts`); los suelos con material del catálogo las usan solos (`materialAuto` en `materiales.ts`, solo
+  la vista) y el terreno mezcla cuatro por zonas en su shader (`terreno.ts`). Prueba con capturas: `node editor/pruebas/prueba_visual.mjs <url>`.
 - Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).

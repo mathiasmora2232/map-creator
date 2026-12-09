@@ -17,11 +17,20 @@
     const l = [];
     for (const o of E.nuevos().values()) if (A.tipoBase(o.tipo) === 'luz' && A.visible && o.partes && o.partes.length) l.push(Object.assign({ k: 'n' + o.id }, luzDe(o)));
     if (verMapa && A.P) for (let i = 0; i < A.N; i++) { const z = A.P[i]; if (z.cat === 'luz' && !z.del) l.push({ k: 'p' + i, tipo: 'puntual', color: '#' + z.c.getHexString(), intensidad: 1, alcance: Math.max(2, +z.raw[0] || 8), sombras: false, encendida: true, pos: z.p.clone() }); }
-    return l.filter((x?) => x.encendida);
+    return l;
   }
+  /* Caminar (caminar_vivo.ts): encender o apagar luces mientras se pasea, sin guardarlo; `restablecer` las deja como están guardadas */
+  const alternadas = new Set<string>();
+  const encendidaF = (x?) => x.encendida !== alternadas.has(x.k);
+  function alternar(keys?: string[]) {
+    const todas = fuentes(), primera = todas.find((x?) => x.k === keys[0]), enc = primera ? !encendidaF(primera) : true;
+    for (const k of keys) { const f = todas.find((x?) => x.k === k); if (!f) continue; if (encendidaF(f) !== enc) { if (alternadas.has(k)) alternadas.delete(k); else alternadas.add(k); } }
+    actualizar(); return enc;
+  }
+  function restablecer() { if (!alternadas.size) return; alternadas.clear(); actualizar(); }
   let lista = [];
   function actualizar() {
-    lista = fuentes();
+    lista = fuentes().filter(encendidaF);
     const c = A.vista === 'planta' ? A.ctlP.target : A.vista === 'caminar' ? A.camP.position : A.ctl3.target;
     lista.sort((a?, b?) => a.pos.distanceToSquared(c) - b.pos.distanceToSquared(c));
     const usar = lista.slice(0, MAX); let sombras = 0;
@@ -72,5 +81,5 @@
   E.on('tab', (t?) => { if (t === 'luz') pintar(); });
   E.on('seleccion', () => { const p = document.querySelector('[data-panel="luz"]'); if (p && !p.hidden) pintar(); });
   E.on('recompute', () => { const p = document.querySelector('[data-panel="luz"]'); if (p && !p.hidden && !document.querySelector('#insLuz input:focus')) pintar(); });
-  window.OOLuces = { actualizar, lista: () => lista, pintar };
+  window.OOLuces = { actualizar, lista: () => lista, pintar, todas: () => fuentes(), alternar, restablecer, encendida: (k?) => { const f = fuentes().find((x?) => x.k === k); return !!f && encendidaF(f); } };
 })();
