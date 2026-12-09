@@ -1,6 +1,8 @@
 # Carpetas del asistente (sesiones estilo «Proyectos») — diseño
 
-Estado: **propuesta para revisar**; todavía no está programada. Se une con Juegos: ver `DISENO_JUEGOS.md` → «Carpetas: cómo se unen».
+Estado: **programado** (rama `juegos`; uso en `docs/JUEGOS.md`). Tablas `carpetas`, `carpeta_mapas`, `carpeta_assets`,
+`carpeta_adjuntos` (migración 018). Diferencia con lo de abajo: un cambio en las instrucciones manda el bloque entero actualizado
+una vez (no solo la diferencia). Se une con Juegos: ver `DISENO_JUEGOS.md` → «Carpetas: cómo se unen».
 
 ![Carpeta abierta](img/carpetas_boceto.png)
 ![Conversación dentro de una carpeta](img/carpetas_chat_boceto.png)

@@ -45,6 +45,7 @@ from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 from . import adjuntos as RADJ
 from . import asistente as AS
 from . import sesiones_asistente as SES
+from .. import juegos as JU
 
 log = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["asistente"])
@@ -511,9 +512,18 @@ async def _crear(request: Request, usuario, origen: str, pid=None):
             if bloques or eleccion is not None:
                 nuevo = [{"type": "tool_result", "tool_use_id": i, "content": texto_eleccion(propuestas[i], eleccion, bool(bloques), origen)} if i in propuestas
                          else {"type": "tool_result", "tool_use_id": i, "is_error": True, "content": INTERRUMPIDA} for i in pendientes]
-                if origen == "panel" and AS._contexto(f) != contexto:
-                    contexto = AS._contexto(f)
+                # de qué trata (panel) y el juego o la carpeta (los tres chats): solo cuando cambia, así el historial solo crece
+                bloque = await JU.bloque_contexto(con, await JU.carpeta_de_sesion(con, f, uid), uid, f["proyecto_id"], usuario)
+                ahora = "\n\n".join(x for x in (AS._contexto(f) if origen == "panel" else "", bloque) if x)
+                if ahora != contexto:
+                    contexto = ahora
                     nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + (contexto or "Esta conversación ya no es sobre nada en concreto.") + "</contexto>"})
+                if f["carpeta_id"] and f["carpeta_nombre"]:      # archivos de la carpeta que esta conversación aún no vio (una sola vez)
+                    refs = await JU.archivos_nuevos(con, f["carpeta_id"], f["carpeta_vistos"])
+                    if refs:
+                        nuevo += refs
+                        await con.execute("UPDATE asistente_sesiones SET carpeta_vistos = carpeta_vistos || $2::uuid[] WHERE id = $1",
+                                          sid, [parsear_uuid(r["id"]) for r in refs])
                 aviso = (json.loads(guardado["revisiones"]) or {}).get(str(len(mensajes)))
                 if aviso:
                     nuevo.append({"type": "text", "text": SES.INICIO_CONTEXTO + "Al terminar tu respuesta anterior, el revisor automático dijo: " + aviso + "</contexto>"})

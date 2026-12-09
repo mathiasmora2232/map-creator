@@ -313,6 +313,21 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
     A.pista('Unity: ' + base + '_unity.zip descargado (.glb, escena .json y LEEME).'); setTimeout(() => guia('unity', base + '_unity.zip descargado'), 800);
     return { glb: r, json: j, zip: z };
   }
+  /* ---------- Un nivel para «exportar el juego entero» (Panel → Juegos): los mismos archivos de cada formato, sin descargar nada.
+     Lo pide el panel abriendo el editor en un marco oculto (?exportar_juego=<formato>, ver nucleo/nube.ts). ---------- */
+  async function archivosNivel(formato?) {
+    const keys = todasLasClaves(), r = await glbDe(keys, { todo: true }); if (!r) throw new Error('No se pudo exportar el mapa a glTF.');
+    const glb = new Uint8Array(r.buf), out = [];
+    if (formato === 'godot') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel.tscn', datos: tscnDe(keys, 'nivel.glb', limpio(nombreMapa())).texto });
+    else if (formato === 'unity') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel_escena.json', datos: JSON.stringify(escenaJSON(keys, { todo: true }), null, 1) });
+    else if (formato in FORMATOS) {
+      if (!window.OOMotor || !(await OOMotor.listo) || !OOMotor.activo()) throw new Error('Para exportar en ' + FORMATOS[formato].txt + ' hace falta el motor (WebAssembly) y no cargó.');
+      const c = OOMotor.convertir(formato, glb, formato === 'obj' ? 'nivel' : limpio(nombreMapa()), true);
+      if (!c || 'error' in c) throw new Error('No se pudo convertir a ' + FORMATOS[formato].txt + (c && 'error' in c ? ': ' + c.error : ''));
+      out.push({ nombre: 'nivel' + FORMATOS[formato].ext, datos: c.datos });
+    } else out.push({ nombre: 'nivel.glb', datos: glb });
+    return { archivos: out, nPiezas: r.nPiezas };
+  }
   /* ---------- JSON «para el juego» («oo-cambios-juego», versión 1) ---------- */
   function cambiosJuego() {
     const docs = [...A.efectivos()].filter(([, d]) => d && d.mapa === A.mapa).sort((a?, b?) => String(a[1].creado || '').localeCompare(String(b[1].creado || '')));
@@ -420,5 +435,5 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   };
   ACC['exp-ayuda'] = (b?) => guia(b && b.dataset.motor);
   document.addEventListener('click', (e?) => { const b = e.target.closest('[data-a]'); if (!b || !ACC[b.dataset.a]) return; e.preventDefault(); ACC[b.dataset.a](b); });
-  window.OOExportar = { guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, exportarFormato, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
+  window.OOExportar = { guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, exportarFormato, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, archivosNivel, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
 })();

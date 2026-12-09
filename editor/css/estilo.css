@@ -562,3 +562,9 @@ details.zona input[type=color]{width:30px;height:26px}
 .menu-previa-ic{width:64px;height:64px;display:grid;place-items:center;border-radius:6px;background:rgba(127,127,127,.12);flex:none}
 .menu-previa-ic svg{width:30px;height:30px}
 .menu-previa p{margin:2px 0 0;font-size:12px;opacity:.85;line-height:1.35}
+.nube-juego{display:inline-flex;align-items:center;gap:2px;min-width:0;font-size:12px;color:var(--fg2);border:1px solid var(--line);border-radius:7px;padding:2px 3px}
+.nube-juego-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34ch;padding:0 4px}
+.nube-juego-t a{color:var(--fg);text-decoration:none;font-weight:600}.nube-juego-t a:hover{text-decoration:underline}
+.nube-juego-t b{color:var(--fg3,var(--fg2));font-weight:400}.nube-juego-t small{opacity:.7}
+.nube-nivel-ir{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--fg);text-decoration:none;font-size:15px;line-height:1}
+.nube-nivel-ir:hover{background:var(--hover)}.nube-nivel-ir.off{opacity:.25}
