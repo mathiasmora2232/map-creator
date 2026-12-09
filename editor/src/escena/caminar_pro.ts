@@ -296,10 +296,10 @@
   function ponerVel(v?) { st.vel = Math.max(0.5, Math.min(40, Math.round(v * 10) / 10)); guardarSt(); estadoHud(); A.pista('Velocidad: ' + A.fmt(st.vel, 1) + ' m/s'); }
   function ponerAtravesar(v?) { st.atravesar = v == null ? !st.atravesar : !!v; j.vy = 0; guardarSt(); estadoHud(); A.pista(st.atravesar ? 'Atravesar paredes: sí (vuelo libre; Espacio sube, C baja).' : 'Atravesar paredes: no (chocas con paredes y objetos).'); return st.atravesar; }
   function ponerTechos(v?) { st.techos = v == null ? !st.techos : !!v; if (!st.techos) quitarTecho(); else { j.tTecho = 0; revisarTecho(); } guardarSt(); estadoHud(); return st.techos; }
-  (function bucle() { requestAnimationFrame(bucle); if (!j.activo || !hud) return; const t = performance.now(); if (t - (hud.tMapa || 0) < 150) return; hud.tMapa = t; const src = document.getElementById('minimapa'); if (!src || !src.width) return; const g = hud.mm.getContext('2d');
-    /* recorte de ~140 m alrededor del jugador (misma escala que el minimapa del editor: 340 px para el lado mayor del mapa) */
+  (function bucle() { requestAnimationFrame(bucle); if (!j.activo || !hud) return; const t = performance.now(); if (t - (hud.tMapa || 0) < 150) return; hud.tMapa = t; const src = A.mmFondo && A.mmFondo.cv; if (!src) return;   /* el fondo sin la marca naranja de la cámara del editor */ const g = hud.mm.getContext('2d');
+    /* recorte de hasta ~140 m alrededor del jugador (misma escala que el minimapa del editor: 340 px para el lado mayor del mapa) */
     const L = A.limitesMapa, w = L.max.x - L.min.x, h = L.max.z - L.min.z, e = 340 / Math.max(w, h), ox = (340 - w * e) / 2, oz = (340 - h * e) / 2, p = camP.position;
-    const px = ox + (p.x - L.min.x) * e, pz = oz + (p.z - L.min.z) * e, s = 70 * e;
+    const px = ox + (p.x - L.min.x) * e, pz = oz + (p.z - L.min.z) * e, s = Math.min(70, Math.max(w, h) / 2 + 5) * e;   /* en un mapa chico, el mapa entero */
     g.fillStyle = '#5c7d45'; g.fillRect(0, 0, 200, 200); g.drawImage(src, px - s, pz - s, 2 * s, 2 * s, 0, 0, 200, 200);
     const f = new V3(); camP.getWorldDirection(f); const a = Math.atan2(f.z, f.x);
     g.save(); g.translate(100, 100); g.fillStyle = 'rgba(255,122,0,.35)'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 30, a - 0.5, a + 0.5); g.closePath(); g.fill();

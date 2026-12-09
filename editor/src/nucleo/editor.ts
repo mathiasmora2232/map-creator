@@ -1818,14 +1818,45 @@ let mmFondo = null, mmProg = 0;
 function programarMinimapa() { clearTimeout(mmProg); mmProg = setTimeout(minimapaFondo, 400); }
 function minimapaFondo() {
   if (!D || !AJ.minimapa) return;
-  const cv = document.createElement('canvas'); cv.width = cv.height = 340; const g = cv.getContext('2d');
-  const L = limitesMapa, w = L.max.x - L.min.x, h = L.max.z - L.min.z, esc2 = 340 / Math.max(w, h), ox = (340 - w * esc2) / 2, oz = (340 - h * esc2) / 2;
-  g.fillStyle = '#5c7d45'; g.fillRect(0, 0, 340, 340);
+  const N = 340, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  const L = limitesMapa, w = L.max.x - L.min.x, h = L.max.z - L.min.z, esc2 = N / Math.max(w, h), ox = (N - w * esc2) / 2, oz = (N - h * esc2) / 2;
+  g.fillStyle = '#5c7d45'; g.fillRect(0, 0, N, N);
+  if (!minimapaCenital(g, N, L, Math.max(w, h))) minimapaCajas(g, L, esc2, ox, oz);
+  mmFondo = { cv, esc: esc2, ox, oz }; sucio = true;
+}
+/* Foto cenital de la escena de verdad (texturas, materiales PBR, modelos GLB y lo de arriba tapa lo de abajo): cámara ortográfica
+   mirando hacia abajo con up = -Z, así x va a la derecha y el norte (-Z) arriba, sin espejo; igual que la vista Planta. Usa el mismo
+   renderer (no vuelve a subir la escena a la GPU) contra un render target. false si no se pudo: entonces se dibujan las cajas. */
+let mmRT = null, mmCam = null, mmSinGL = false;
+function minimapaCenital(g?, N?, L?, lado?) {
+  if (mmSinGL) return false;
+  const ocultos = [tc, grid3, grupoTextos, grupoFormas, grupoCalcos, grupoGuias, previa, marcas, contorno, cotas, medidasL, ejes, cielo, pivote].filter((o?) => o && o.visible);
+  const niebla = scene.fog, antes = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
+  try {
+    if (!mmRT) { mmRT = new THREE.WebGLRenderTarget(N, N); mmCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000); mmCam.up.set(0, 0, -1); }
+    mmRT.texture.encoding = renderer.outputEncoding;
+    const cx = (L.min.x + L.max.x) / 2, cz = (L.min.z + L.max.z) / 2;
+    Object.assign(mmCam, { left: -lado / 2, right: lado / 2, top: lado / 2, bottom: -lado / 2 }); mmCam.updateProjectionMatrix();
+    mmCam.position.set(cx, 3000, cz); mmCam.lookAt(cx, 0, cz); mmCam.updateMatrixWorld();
+    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null;
+    renderer.setRenderTarget(mmRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, mmCam);
+    const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(mmRT, 0, 0, N, N, px);
+    const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; const tg = tmp.getContext('2d'), img = tg.createImageData(N, N);
+    for (let y = 0; y < N; y++) img.data.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);    /* WebGL lee de abajo arriba */
+    tg.putImageData(img, 0, 0); g.drawImage(tmp, 0, 0);
+    return true;
+  } catch (e) { console.warn('minimapa: sin vista cenital, se dibujan las cajas', e); mmSinGL = true; return false; }
+  finally { ocultos.forEach((o?) => { o.visible = true; }); scene.fog = niebla; renderer.setRenderTarget(antes); renderer.setClearColor(color, alfa); }
+}
+/* respaldo sin WebGL: las cajas de las piezas, de la más baja a la más alta (lo de arriba tapa lo de abajo, como visto desde arriba) */
+function minimapaCajas(g?, L?, esc2?, ox?, oz?) {
+  const lista = [];
   for (const k of ['boxO', 'boxH', 'cylO', 'sph']) {
     const m = M[k]; if (!m) continue; const bb = m.bb, n = m.mesh.count, col = m.mesh.instanceColor.array;
-    for (let s = 0; s < n; s++) { const o = s * 6; if (bb[o] > bb[o + 3]) continue; if (bb[o + 4] - bb[o + 1] < 0.02 && bb[o + 4] < -0.5) continue; g.fillStyle = 'rgb(' + Math.round(col[s * 3] * 255) + ',' + Math.round(col[s * 3 + 1] * 255) + ',' + Math.round(col[s * 3 + 2] * 255) + ')'; g.fillRect(ox + (bb[o] - L.min.x) * esc2, oz + (bb[o + 2] - L.min.z) * esc2, Math.max(1, (bb[o + 3] - bb[o]) * esc2), Math.max(1, (bb[o + 5] - bb[o + 2]) * esc2)); }
+    for (let s = 0; s < n; s++) { const o = s * 6; if (bb[o] > bb[o + 3]) continue; if (bb[o + 4] - bb[o + 1] < 0.02 && bb[o + 4] < -0.5) continue; lista.push([bb[o + 4], bb[o], bb[o + 2], bb[o + 3], bb[o + 5], col[s * 3], col[s * 3 + 1], col[s * 3 + 2]]); }
   }
-  mmFondo = { cv, esc: esc2, ox, oz }; sucio = true;
+  lista.sort((a?, b?) => a[0] - b[0]);
+  for (const [, x0, z0, x1, z1, r, gg, b] of lista) { g.fillStyle = 'rgb(' + Math.round(r * 255) + ',' + Math.round(gg * 255) + ',' + Math.round(b * 255) + ')'; g.fillRect(ox + (x0 - L.min.x) * esc2, oz + (z0 - L.min.z) * esc2, Math.max(1, (x1 - x0) * esc2), Math.max(1, (z1 - z0) * esc2)); }
 }
 function dibujarMinimapa() {
   const el = $('#minimapa'); el.hidden = !AJ.minimapa; if (!AJ.minimapa || !mmFondo) return;
@@ -3205,7 +3236,7 @@ Object.assign(window.OOEditor, {
   api: {
     get P() { return P; }, get N() { return N; }, get D() { return D; }, get autos() { return autos; }, get sel() { return sel; }, get vista() { return vista; }, get herramienta() { return herramienta; },
     get cam() { return cam; }, get AJ() { return AJ; }, get capaActiva() { return capaActiva; }, get secOn() { return secOn; }, get secLock() { return secLock; }, get ocultos() { return ocultos; }, get verCol() { return verCol; }, get verLuces() { return verLuces; },
-    get limitesMapa() { return limitesMapa; }, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
+    get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
     camP, camO, ctl3, ctlP, scene, renderer, sol, hemi, cielo, cieloMat, grid3, clip, THREE, ICON, CATEGORIAS, ITEMS, OBJ, MATERIALES, MAT_MURO, MAT_SUELO, DEG,
     esc, fmt, fmtInt, r3, clon, ahora, svg, tipoBase, nombreTipo, nombreEntidades, autoActivo, autoDe: (k?) => autoDe.get(k), grupoDe: (k?) => grupoDe.get(k), expandirGrupos,
     efectivos, guardar, guardarCol, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,

@@ -211,7 +211,11 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
             a = assets.get(tipo[len("modelo:"):]) or {}
             d0, k0 = a.get("d0") or [1, 1, 1], a.get("escala") or 1
             datos = {"sx": d0[0] * k0, "sy": d0[1] * k0, "sz": d0[2] * k0, "color": "#ffffff"}
-        datos.update({"x": x, "y": float(o["y"]) if isinstance(o.get("y"), (int, float)) else m.altura(x, z), "z": z, "giroY": float(o.get("giro") or 0)})
+        suelo = m.altura(x, z)
+        y = float(o["y"]) if isinstance(o.get("y"), (int, float)) else suelo
+        if y < suelo - 0.01 and o.get("en_alto") is not True:      # una y por debajo del terreno (p. ej. y=0 en una loma) lo enterraría
+            y = suelo
+        datos.update({"x": x, "y": y, "z": z, "giroY": float(o.get("giro") or 0)})
         f = o.get("escala")
         if isinstance(f, (int, float)) and f > 0 and f != 1:
             for k in ("sx", "sy", "sz"):
@@ -424,6 +428,13 @@ async def editar(pid, cambios_: list[dict], usuario) -> dict:
     docs = await _docs_por_ids(pid, [str(c.get("id")) for c in cambios_])
     por_id = {d.get("id_objeto") or k: (k, d) for k, d in docs.items()}
     escritos, no = [], []
+    from . import espacio
+    mapas_ = {}
+
+    async def suelo(mapa, x, z):
+        if mapa not in mapas_:
+            mapas_[mapa] = await espacio.cargar(pid, mapa)
+        return mapas_[mapa].altura(x, z)
     for c in cambios_:
         k_d = por_id.get(str(c.get("id")))
         if not k_d:
@@ -431,9 +442,17 @@ async def editar(pid, cambios_: list[dict], usuario) -> dict:
             continue
         doc_id, d = k_d
         dd = dict(d.get("datos") or {})
+        x0, z0 = dd.get("x"), dd.get("z")
         for k, kd in (("x", "x"), ("y", "y"), ("z", "z"), ("giro", "giroY")):
             if isinstance(c.get(k), (int, float)):
                 dd[kd] = float(c[k])
+        libre = c.get("en_alto") if isinstance(c.get("en_alto"), bool) else bool((d.get("props") or {}).get("libre"))
+        if not libre and d.get("mapa") and all(isinstance(v, (int, float)) for v in (x0, z0, dd.get("x"), dd.get("z"), dd.get("y"))):
+            s1 = await suelo(d["mapa"], dd["x"], dd["z"])
+            if not isinstance(c.get("y"), (int, float)) and (dd["x"], dd["z"]) != (x0, z0):
+                dd["y"] = dd["y"] + s1 - await suelo(d["mapa"], x0, z0)     # al moverlo en planta sigue igual de alto sobre el terreno
+            if dd["y"] < s1 - 0.01:
+                dd["y"] = s1
         if isinstance(c.get("escala"), (int, float)) and c["escala"] > 0:
             for k in ("sx", "sy", "sz"):
                 if isinstance(dd.get(k), (int, float)):
