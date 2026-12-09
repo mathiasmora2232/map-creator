@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#dfe6ea;overflow:hidden}#t{position:fixed;left:18px;top:14px;font:600 22px system-ui;color:#1d2328;background:#ffffffd0;padding:8px 14px;border-radius:8px}#s{font:400 15px system-ui;display:block;margin-top:3px;color:#3b444b}</style>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script></head><body><div id="t"></div>
+<script type="module">
+import * as THREE from 'three'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PRESETS } from './presets.js';
+const q = new URLSearchParams(location.search), P = PRESETS[+q.get('p') || 0];
+document.getElementById('t').innerHTML = P.titulo + '<span id="s">' + P.sub + '</span>';
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.setSize(innerWidth, innerHeight);
+R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0; document.body.appendChild(R.domElement);
+const S = new THREE.Scene(); S.background = new THREE.Color('#dfe6ea'); S.environment = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.04).texture; S.environmentIntensity = 0.55;
+const sol = new THREE.DirectionalLight('#fff4e5', 2.4); sol.position.set(-6, 11, 7); sol.castShadow = true; sol.shadow.mapSize.set(4096, 4096); Object.assign(sol.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 }); sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.02; S.add(sol);
+const mats = {}; const mat = (m) => { const k = JSON.stringify(m); if (!mats[k]) mats[k] = new THREE.MeshPhysicalMaterial(Object.assign({ roughness: 0.6, metalness: 0 }, m)); return mats[k]; };
+const malla = (g, m) => { const x = new THREE.Mesh(g, mat(m)); x.castShadow = !m.transparent; x.receiveShadow = true; S.add(x); return x; };
+function pintar(lista) { for (const p of lista) {
+  if (p.t === 'caja') { const x = malla(new THREE.BoxGeometry(...p.s), p.mat); x.position.set(...p.c); x.rotation.y = p.rot || 0; }
+  else if (p.t === 'barra') { const a = new THREE.Vector3(...p.a), b = new THREE.Vector3(...p.b), L = a.distanceTo(b); if (L < 1e-4) continue;
+    const g = p.cuad ? new THREE.BoxGeometry(p.r, L, p.r) : new THREE.CylinderGeometry(p.r / 2, p.r / 2, L, 20); const x = malla(g, p.mat); x.position.copy(a).add(b).multiplyScalar(0.5); x.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); }
+  else if (p.t === 'bola') { const x = malla(new THREE.SphereGeometry(p.r, 20, 14), p.mat); x.position.set(...p.c); }
+  else if (p.t === 'prisma') { const sh = new THREE.Shape(p.pts.map(([s, y]) => new THREE.Vector2(s, y))); const g = new THREE.ExtrudeGeometry(sh, { depth: 2 * p.gros, bevelEnabled: false });
+    const u = p.u, X = new THREE.Vector3(u[0], 0, u[1]), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(-u[1], 0, u[0]);
+    const m = new THREE.Matrix4().makeBasis(X, Y, Z); m.setPosition(new THREE.Vector3(p.o[0], 0, p.o[1]).addScaledVector(Z, -p.gros)); g.applyMatrix4(m); malla(g, p.mat); }
+  else if (p.t === 'losa') { const sh = new THREE.Shape(p.poly.map(([x, z]) => new THREE.Vector2(x, -z))); const g = new THREE.ExtrudeGeometry(sh, { depth: p.y1 - p.y0, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, p.y0, 0); malla(g, p.mat); }
+} }
+pintar(P.piezas());
+const suelo = malla(new THREE.PlaneGeometry(80, 80), P.suelo || { color: '#cfc8bb', roughness: 0.9 }); suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.001;
+const cam = new THREE.PerspectiveCamera(P.fov || 38, innerWidth / innerHeight, 0.05, 200); cam.position.set(...P.cam); cam.lookAt(...P.mira);
+R.render(S, cam); window.listo = true;
+</script></body></html>
