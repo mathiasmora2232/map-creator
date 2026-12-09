@@ -342,6 +342,7 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
 
 FORMAS_TECHO = ("plano", "una_pendiente", "dos_aguas", "cuatro_aguas", "galpon", "industrial")
 FORMAS_ESCALERA = ("recta", "L", "U", "caracol")
+PRESETS_ESCALERA = ("madera", "flotante", "industrial", "concreto", "caracol", "castillo", "oficina", "jardin")
 
 
 def datos_losa(t: dict, techo: bool) -> dict:
@@ -379,38 +380,39 @@ def datos_losa(t: dict, techo: bool) -> dict:
     return d
 
 
+ESTILOS_BARANDA = ("ninguna", "barrotes", "madera", "vidrio", "cables", "tubo", "muro", "almenas", "pared")
+
+
 def datos_escalera(t: dict) -> dict:
-    """Escalera del editor a partir del pie (x, z), el rumbo en grados y lo que sube. Mismas cuentas que `normalizar` y `desfase`
-    (editor/src/construccion/escaleras.ts y escaleras_pro.ts)."""
-    px, pz, giro = float(t["x"]), float(t["z"]), float(t.get("giro") or 0)
-    alto = min(30.0, max(0.2, float(t.get("alto") or 2.8)))
-    forma = t.get("forma") if t.get("forma") in FORMAS_ESCALERA else "recta"
-    n = max(1, math.ceil(alto / 0.18 - 1e-6))
-    h = max(0.25, min(0.32, 0.63 - 2 * alto / n))
-    W = max(0.5, float(t.get("ancho") or 1.1))
-    s = 1 if t.get("lado") == "der" else -1
-    ox = oz = 0.0
-    if forma == "L":
-        n1 = max(1, math.ceil(n / 2))
-        L1, L2 = (n1 - 1) * h + W, (n - n1) * h
-        sx, sz, ox, oz = L1, W + L2, L1 / 2, s * L2 / 2
-    elif forma == "U" and n >= 3:
-        n1, g = math.ceil(n / 2), 0.1
-        x0, x1, zc = min(0.0, (2 * n1 - 1 - n) * h), (n1 - 1) * h + W, s * (W + g)
-        z0, z1 = min(-W / 2, zc - W / 2), max(W / 2, zc + W / 2)
-        sx, sz, ox, oz = x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2
-    elif forma == "caracol":
-        sx = sz = 2 * max(0.6, float(t.get("radio") or W))
-    else:
-        forma, sx, sz = "recta", n * h, W
-        ox = sx / 2
-    a = math.radians(giro)
-    d = {"forma": forma, "x": px + ox * math.cos(a) + oz * math.sin(a), "y": float(t.get("y") or 0), "z": pz - ox * math.sin(a) + oz * math.cos(a), "giroY": giro,
-         "alto": alto, "n": n, "ancho": W, "giro": "der" if s > 0 else "izq", "estilo": "maciza", "sx": sx, "sy": alto, "sz": sz, "origen": "base",
-         "barandas": t.get("barandas") if t.get("barandas") in ("ambas", "izq", "der", "ninguna") else "ninguna", "color": str(t.get("color") or "#b9b4aa")[:9]}
-    if forma == "caracol":
-        d["radio"] = sx / 2
-    return d
+    """Escalera nueva (`v: 2`, la de la herramienta del editor) a partir del pie (x, z), el rumbo en grados y lo que sube; o, con
+    `llegada` [x, z], terminando justo ahí (el borde del piso de arriba) y subiendo desde el pie hacia ella. Mismas cuentas que
+    editor/src/construccion/escalera_plan.ts (gemela en escalera_plan.py). El editor la dibuja con el preset y abre el hueco."""
+    from . import escalera_plan as ep
+    px, pz = float(t["x"]), float(t["z"])
+    preset = t.get("preset") if t.get("preset") in ep.PRESETS else "madera"
+    pr = ep.PRESETS[preset]
+    forma = t.get("forma") if t.get("forma") in FORMAS_ESCALERA else (pr["forma"] if pr["forma"] != "auto" else "recta")
+    d = {"v": 2, "preset": preset, "forma": forma, "giro": "der" if t.get("lado") == "der" else "izq", "y": float(t.get("y") or 0),
+         "giroY": float(t.get("giro") or 0), "alto": min(30.0, max(0.15, float(t.get("alto") or 2.8))),
+         "ancho": max(0.6, float(t.get("ancho") or pr["ancho"])), "estructura": pr["estructura"], "abierta": pr["abierta"],
+         "color": str(t.get("color") or pr["color"])[:9]}
+    baranda = {}
+    estilo = t.get("baranda") if t.get("baranda") in ESTILOS_BARANDA else None
+    lados = t.get("barandas") if t.get("barandas") in ("ninguna", "izq", "der", "ambas") else None
+    for lado in ("izq", "der"):
+        if lados and lados not in ("ambas", lado):
+            baranda[lado] = {"estilo": "ninguna"}
+        elif estilo:
+            baranda[lado] = {"estilo": estilo}
+    if baranda:
+        d["baranda"] = baranda
+    ll = t.get("llegada")
+    if isinstance(ll, (list, tuple)) and len(ll) == 2:
+        E = [float(ll[0]), float(ll[1])]
+        dx, dz = E[0] - px, E[1] - pz
+        L = math.hypot(dx, dz)
+        return ep.colocar(d, E, [dx / L, dz / L] if L > 0.05 else [1.0, 0.0])
+    return ep.con_pie(ep.normalizar(d), [px, pz])
 
 
 ESTILOS_PUERTA = ("metal_oficina", "madera", "paneles", "doble", "simple", "vidrio_aluminio", "vidrio", "bano_gris", "corrediza", "granero", "bolsillo",

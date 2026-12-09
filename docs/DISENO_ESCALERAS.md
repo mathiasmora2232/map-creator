@@ -1,6 +1,21 @@
 # Diseño: escaleras, barandas y balcones desde cero
 
-Estado: **diseño para revisar** (2026-12-09). No hay nada programado ni publicado; las capturas salen de un prototipo aparte del editor.
+Estado (2026-12-09): **escaleras programadas** (rama `construccion`). Balcones, examinadores y Caminar van en partes siguientes del mismo PR.
+
+Lo programado y dónde está:
+- Cálculo puro: `editor/src/construccion/escalera_plan.ts` (`OOEscaleraPlan`: presets, plan de tramos y descansos, normalizar, colocar,
+  pegarse a la pared y solucionador `proponer`). Gemela del servidor: `api/app/escalera_plan.py` (sin el solucionador, que necesita la escena).
+- Barandas como sistema: `editor/src/construccion/barandas_sistema.ts` (`OOBarandas.ruta` y `contorno`), las usan escaleras y balcones.
+- Dibujo, herramienta, asas e inspector: `editor/src/construccion/escalera_nueva.ts`. Objeto `escalera` con `v: 2`; las viejas se siguen
+  dibujando igual y su inspector ofrece «Pasar a la escalera nueva» (no se convierten solas: así ningún mapa cambia sin querer).
+- IA: `construir.escaleras[]` acepta `preset`, `llegada` [x, z], `forma: auto` y `baranda`; en el editor, con `llegada`, usa el solucionador.
+- Pruebas: `node editor/pruebas/prueba_escaleras.mjs` (reglas, colocar, solucionador y gemela) y
+  `node editor/pruebas/prueba_escaleras_nav.mjs <url>` (clics, tarjetas, hueco, asas, inspector, IA, subir y bajar caminando, capturas).
+- Cambio respecto al diseño: el solucionador va en TypeScript y no en Rust. El servidor Python no puede llamar al motor y la puerta Rust
+  está apagada; en el editor el motor WASM igual exigiría una copia en TypeScript de respaldo (regla de CLAUDE.md). Se pasará a `nucleo`
+  cuando la puerta conteste rutas.
+
+Lo de abajo es el diseño original.
 
 ## Qué está mal hoy
 

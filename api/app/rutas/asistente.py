@@ -77,6 +77,7 @@ pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usua
 
 N = {"type": "number"}
 PUNTOS = {"type": "array", "items": {"type": "array", "items": N}}
+PUNTO = {"type": "array", "items": N, "minItems": 2, "maxItems": 2}
 _LOSA = {"type": "object", "properties": {
     "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
     "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
@@ -128,9 +129,12 @@ HERRAMIENTAS = [
          "pisos": {"type": "array", "items": _LOSA},
          "techos": {"type": "array", "items": {"type": "object", "properties": {**_LOSA["properties"], "forma": {"type": "string", "enum": list(plataforma.FORMAS_TECHO)}, "inclinacion": N}}},
          "escaleras": {"type": "array", "items": {"type": "object", "properties": {
-             "x": {**N, "description": "pie"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
-             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA)}, "lado": {"type": "string", "enum": ["izq", "der"]},
-             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"]}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
+             "x": {**N, "description": "salida (pie)"}, "z": N, "y": N, "giro": {**N, "description": "grados: 0 sube hacia +X, 90 hacia −Z (sin llegada)"}, "alto": {**N, "description": "lo que sube, hasta el piso de arriba"},
+             "llegada": {**PUNTO, "description": "[x, z] del borde del piso de arriba: la escalera termina ahí, sube desde el pie hacia ella y, en el editor, prueba la forma que quepa sin chocar"},
+             "preset": {"type": "string", "enum": list(plataforma.PRESETS_ESCALERA), "description": "madera (casa), flotante (moderno), industrial (fábrica), concreto (exterior), caracol, castillo (medieval), oficina, jardin (deck)"},
+             "ancho": N, "forma": {"type": "string", "enum": list(plataforma.FORMAS_ESCALERA) + ["auto"], "description": "auto = la que quepa"}, "lado": {"type": "string", "enum": ["izq", "der"], "description": "hacia dónde gira la L o la U"},
+             "barandas": {"type": "string", "enum": ["ninguna", "izq", "der", "ambas"], "description": "lados con baranda (por defecto, los que no están contra una pared)"},
+             "baranda": {"type": "string", "enum": list(plataforma.ESTILOS_BARANDA), "description": "estilo (por defecto el del preset)"}, "color": {"type": "string"}}, "required": ["x", "z", "alto"]}}},
          "additionalProperties": False}},
     {"name": "pintar_vegetacion", "description": "Pinta vegetación en un círculo (un objeto «vegetación» con todas las plantas).",
      "input_schema": {"type": "object", "properties": {"x": N, "z": N, "radio": N,

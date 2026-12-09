@@ -1,0 +1,53 @@
+/* Arnés común de las pruebas en el navegador (Firefox sin ventana, WebDriver BiDi; sin dependencias).
+   import { abrir } from './navegador.mjs'; const N = await abrir(base, 'mc-algo-'); … await N.fin();
+   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), fin() } */
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900) {
+  const S = fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
+  const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-ff-')); const puerto = 9300 + Math.floor(Math.random() * 500);
+  fs.writeFileSync(perfil + '/user.js', 'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("datareporting.policy.dataSubmissionEnabled", false);\nuser_pref("webgl.force-enabled", true);\n');
+  const ff = spawn('firefox', ['--headless', '--remote-debugging-port', String(puerto), '--profile', perfil, '--width', String(ancho), '--height', String(alto), '--no-remote'], { stdio: 'ignore' });
+  const dormir = (ms) => new Promise(r => setTimeout(r, ms));
+  let ws; for (let i = 0; i < 60 && !ws; i++) { await dormir(500); try { const w = new WebSocket(`ws://127.0.0.1:${puerto}/session`); await new Promise((ok, mal) => { w.onopen = ok; w.onerror = mal; }); ws = w; } catch { } }
+  if (!ws) { console.log('no arrancó Firefox'); process.exit(1); }
+  let nPet = 0; const esperan = new Map(); const errs = [];
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && esperan.has(d.id)) { esperan.get(d.id)(d); esperan.delete(d.id); } else if (d.method === 'log.entryAdded' && d.params.level === 'error') errs.push(d.params.text); };
+  const cmd = (method, params = {}) => new Promise((ok, mal) => { const id = ++nPet; esperan.set(id, (d) => d.error ? mal(new Error(d.error + ': ' + d.message)) : ok(d.result)); ws.send(JSON.stringify({ id, method, params })); });
+  await cmd('session.new', { capabilities: {} }); await cmd('session.subscribe', { events: ['log.entryAdded'] });
+  const ctx = (await cmd('browsingContext.getTree', {})).contexts[0].context;
+  await cmd('browsingContext.setViewport', { context: ctx, viewport: { width: ancho, height: alto } });
+  const ir = (u) => cmd('browsingContext.navigate', { context: ctx, url: B + u, wait: 'complete' });
+  async function js(cuerpo) {
+    const r = await cmd('script.evaluate', { expression: `(async()=>{ ${cuerpo} })().then(v=>JSON.stringify(v===undefined?null:v))`, target: { context: ctx }, awaitPromise: true });
+    if (r.type === 'exception') throw new Error(r.exceptionDetails.text); return JSON.parse(r.result.value);
+  }
+  async function hasta(cuerpo, ms = 15000) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await js(cuerpo); if (v) return v; } catch { } await dormir(300); } return false; }
+  async function foto(f) { const r = await cmd('browsingContext.captureScreenshot', { context: ctx }); const ruta = path.isAbsolute(f) ? f : path.join(S, f); fs.writeFileSync(ruta + '.png', Buffer.from(r.data, 'base64')); return ruta + '.png'; }
+  let mal = 0; function ok(c, t) { console.log((c ? 'BIEN  ' : 'FALLA ') + t); if (!c) mal++; return !!c; }
+  const J = `const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t);return t?JSON.parse(t):null};`;
+  async function fin() { if (errs.length) console.log('errores de la página:\n  ' + errs.slice(0, 10).join('\n  ')); console.log('fallos=' + mal); try { await cmd('session.end'); } catch { } ff.kill(); fs.rmSync(perfil, { recursive: true, force: true }); process.exit(mal ? 1 : 0); }
+  async function cuentaYMapa(nombre = 'Prueba', plantilla = 'vacio') {
+    await ir('/entrar');
+    return await js(J + `await pe('/api/cuenta/registro','POST',{nombre:${JSON.stringify(nombre)},email:'p'+Date.now()+Math.random().toString(36).slice(2,6)+'@prueba.test',clave:'clave-segura-1'});
+      await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}).catch(()=>0);
+      return (await pe('/api/proyectos','POST',{nombre:'Mapa',plantilla:${JSON.stringify(plantilla)},ancho:60,largo:40})).id`);
+  }
+  async function abrirEditor(pid, mapa) {
+    if (!mapa) mapa = await js(J + `return (await pe('/api/proyectos/${pid}')).mapa_inicial`);
+    await ir('/editor/?p=' + pid + '&m=' + encodeURIComponent(mapa));
+    const okE = await hasta(`return !!(window.OOEditor&&OOEditor.api&&OOEditor.api.guardar&&window.OOAsistente)`, 40000); await dormir(2500);
+    await js(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Saltar')?.click(); return 1`); return okE;
+  }
+  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, errs, get mal() { return mal; } };
+}
+/* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
+export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {
+  const datos = await N.js(`const A=OOEditor.api, R=A.renderer, el=R.domElement;
+    if(!document.getElementById('oo-foto-css')){const s=document.createElement('style');s.id='oo-foto-css';document.head.appendChild(s);}
+    __editor.mirar(${JSON.stringify(t)}, ${JSON.stringify(pos)});
+    const w0=el.clientWidth, h0=el.clientHeight; R.setSize(${ancho}, ${alto}, false); A.camP.aspect=${ancho}/${alto}; A.camP.updateProjectionMatrix();
+    await new Promise(r=>setTimeout(r,250)); R.render(A.scene, A.camP); const url=el.toDataURL('image/png');
+    R.setSize(w0, h0, false); A.camP.aspect=w0/h0; A.camP.updateProjectionMatrix(); A.marcar && A.marcar(); return url;`);
+  const fs = await import('node:fs'), path = await import('node:path');
+  const ruta = path.isAbsolute(nombre) ? nombre : path.join(N.S, nombre); fs.writeFileSync(ruta + '.png', Buffer.from(datos.split(',')[1], 'base64')); return ruta + '.png';
+}

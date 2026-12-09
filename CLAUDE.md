@@ -82,8 +82,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 - Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
   recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
-- El asistente construye con la herramienta `construir` (mismos objetos que a mano). En el servidor, `datos_escalera` de `plataforma.py`
-  repite las cuentas de `escaleras.ts`: si cambias una, cambia la otra.
+- Escalera nueva (`escalera` con `v: 2`, `docs/DISENO_ESCALERAS.md`): cuentas en `construccion/escalera_plan.ts` (presets, tramos ≤ 16,
+  contrahuella ≤ 18 cm, solucionador que nunca deja una escalera imposible), barandas en `barandas_sistema.ts` (`OOBarandas`, también para
+  balcones), dibujo/herramienta/asas en `escalera_nueva.ts`. Las viejas (sin `v`) siguen en `escaleras.ts` y módulos `escaleras_*.ts`.
+  Gemela del servidor: `api/app/escalera_plan.py` (`datos_escalera` de `plataforma.py`): si cambias una, cambia la otra;
+  `node editor/pruebas/prueba_escaleras.mjs` las compara. En el navegador: `node editor/pruebas/prueba_escaleras_nav.mjs <url>`.
+- El asistente construye con la herramienta `construir` (mismos objetos que a mano).
 - Cuentas sin navegador en `nucleo/menu.ts`; prueba: `node editor/pruebas/prueba_construir.mjs`.
 - Puertas que se mueven (garaje enrollable/seccional/basculante, corrediza, granero, bolsillo) y trampillas: `construccion/puertas_auto.ts`.
   No giran como las normales: `catalogo.ts` dibuja cada estado con `o.aperturaViva` y se reescriben solo sus piezas (`A.animarNuevo`); el
