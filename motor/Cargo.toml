@@ -8,8 +8,9 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# Sin dependencias: compila sin internet y el .wasm queda pequeño.
+# Solo el núcleo propio (sin dependencias de fuera): compila sin internet y el .wasm queda pequeño.
 [dependencies]
+nucleo = { path = "../nucleo" }
 
 [profile.release]
 opt-level = 3

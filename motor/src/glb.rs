@@ -475,8 +475,13 @@ pub fn crear(paquete: &[u8]) -> Result<Vec<u8>, Fallo> {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub(crate) mod pruebas {
     use super::*;
+
+    /// El GLB del paquete de prueba (para las pruebas de `convertir`).
+    pub fn glb_de_prueba() -> Vec<u8> {
+        crear(&paquete()).unwrap_or_default()
+    }
 
     /// Un paquete con un triángulo indexado, un grupo raíz con un hijo malla y una luz.
     fn paquete() -> Vec<u8> {

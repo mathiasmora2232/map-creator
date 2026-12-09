@@ -134,6 +134,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Reglas para todo el Rust: `cargo fmt`, `clippy --all-targets -- -D warnings`, sin `unwrap`/`expect` fuera de las pruebas
   (`[lints.clippy]`), y `cargo test`.
 
+- `nucleo/`: cálculo puro sin dependencias que comparten el motor (WASM) y el servidor. Hoy: exportar a FBX 7.4, OBJ y .unitypackage
+  (`nucleo::convertir`; el script de Unity que va dentro está en `nucleo/src/unity/`). Probar a mano: `cargo run --example exportar --
+  mapa.glb carpeta`. Prueba en el navegador: `node editor/pruebas/prueba_exportar.mjs <url>`. Detalles en `nucleo/README.md`.
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el

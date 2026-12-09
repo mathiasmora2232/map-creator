@@ -21,7 +21,7 @@ function compilar() {
   }
   const motor = hay('podman') ? 'podman' : hay('docker') ? 'docker' : null;
   if (!motor) return null;
-  execFileSync(motor, ['run', '--rm', '-v', join(raiz, 'motor') + ':/motor:Z', '-w', '/motor', 'docker.io/library/rust:1-alpine',
+  execFileSync(motor, ['run', '--rm', '-v', join(raiz, 'motor') + ':/r/motor:Z', '-v', join(raiz, 'nucleo') + ':/r/nucleo:Z', '-w', '/r/motor', 'docker.io/library/rust:1-alpine',
     'sh', '-c', 'rustup target add wasm32-unknown-unknown >/dev/null 2>&1 && cargo ' + ARGS.join(' ')], { stdio: 'inherit' });
   return motor + ' (rust:1-alpine)';
 }

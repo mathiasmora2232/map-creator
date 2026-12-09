@@ -8,8 +8,12 @@
 >   `-D warnings`, sin `unwrap`/`expect` fuera de las pruebas, `cargo test`), imagen (`servidor/Dockerfile`) y servicio `puerta` en el
 >   compose con el perfil `rust` (apagado). Las pruebas de Python y la del navegador pasan a través de la puerta. Encenderla en
 >   producción (apuntar el túnel a la puerta) es un paso aparte, con su sí.
-> - **Fase 1 — en curso:** crate `nucleo` (sin dependencias, se usa desde el motor WASM y desde el servidor). Primero las exportaciones
->   nuevas: FBX binario 7.4, OBJ+MTL y .unitypackage.
+> - **Fase 1 — en curso:** crate `nucleo` (sin dependencias, se usa desde el motor WASM y desde el servidor).
+>   - Hecho: exportar a FBX binario 7.4, OBJ+MTL (ZIP) y .unitypackage desde el GLB del editor (`nucleo::convertir`, en el motor:
+>     `convertir`, interfaz 5), con DEFLATE propio. Probado: `cargo test` (vuelve a leer FBX, ZIP, tar.gz), Blender 4 y assimp abren el
+>     FBX y el OBJ de un mapa real (12 000 objetos), y `editor/pruebas/prueba_exportar.mjs` exporta desde el menú.
+>     Unity no se pudo probar en un contenedor: necesita una licencia con cuenta de Unity (ver `nucleo/README.md`).
+>   - Falta: mallas de las piezas, espacio/revisor y escaleras.
 
 ## Qué se quiere
 
