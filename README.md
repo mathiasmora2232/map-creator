@@ -153,6 +153,12 @@ node sitio/pruebas/prueba_juegos_panel.mjs http://127.0.0.1:8000  # juegos, carp
 python -I editor/local/pruebas/prueba_migrar_refs.py       # modo local: migración de referencias
 ```
 
+## Versiones y Novedades
+
+La versión sale de `CHANGELOG.md` y se ve en el panel (pie del menú y Ayuda → Novedades), en la portada y en `/api/salud`.
+Antes de publicar: `npm run novedades` arma el borrador de la versión nueva desde los PRs fusionados; revísalo y quita la marca
+«borrador». Detalles en [docs/VERSIONES.md](docs/VERSIONES.md).
+
 ## Pasar los datos del modo local a la web
 
 ```bash

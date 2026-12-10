@@ -2,13 +2,14 @@
 
     uvicorn app.main:app --reload            (desde api/, con DATABASE_URL apuntando a Postgres)
 """
+import json
 import logging
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -19,7 +20,8 @@ from .rutas import acceso, adjuntos, admin, asistente, biblioteca, cuenta, edito
 from . import personajes as personajes_base
 from . import mcp_servidor, oauth
 from . import permisos
-from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, verificado
+from . import novedades
+from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, usuario_sesion, verificado
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -150,7 +152,16 @@ app.mount("/mcp", mcp_servidor.app)
 async def salud():
     async with db.pool.acquire() as con:
         await con.fetchval("SELECT 1")
-    return {"ok": True}
+    return {"ok": True, **novedades.actual()}
+
+
+@app.get("/api/novedades")
+async def ver_novedades(usuario=Depends(usuario_sesion)):
+    """Versión actual, historial para la página Novedades y la última que vio esta persona (preferencias.novedades_vista;
+    se marca con PATCH /api/cuenta/yo como cualquier preferencia)."""
+    async with db.pool.acquire() as con:
+        prefs = json.loads(await con.fetchval("SELECT preferencias FROM usuarios WHERE id = $1", usuario["id"]) or "{}")
+    return {**novedades.actual(), "vista": prefs.get("novedades_vista"), "versiones": novedades.versiones()}
 
 
 # ───────────────────────── Sitio ─────────────────────────
