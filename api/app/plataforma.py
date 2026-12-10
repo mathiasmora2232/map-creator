@@ -760,6 +760,8 @@ async def editar(pid, cambios_: list[dict], usuario) -> dict:
             nuevo["props"] = dict(nuevo.get("props") or {}, nombre=str(c["nombre"])[:80])
         if isinstance(c.get("en_alto"), bool):
             nuevo["props"] = dict(nuevo.get("props") or {}, libre=c["en_alto"])
+        if isinstance(c.get("animacion"), str) and c["animacion"]:   # personajes: qué animación hace esta copia (= editar_objetos del editor)
+            nuevo["props"] = dict(nuevo.get("props") or {}, animacion=c["animacion"][:20])
         escritos.append((doc_id, nuevo))
     if escritos:
         await escribir(pid, {"cambios": escritos}, usuario["id"])

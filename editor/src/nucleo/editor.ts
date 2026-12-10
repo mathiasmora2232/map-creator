@@ -2330,7 +2330,7 @@ async function borrarSel() {
 function cambiarCampoSel(k?, v?) {
   if (!sel.length) return;
   /* (editor v2) propiedades, escala por factor y giro de varias cosas a la vez */
-  if (k.startsWith('p_')) { const m = { p_nombre: 'nombre', p_etiqueta: 'etiqueta', p_colision: 'colision', p_recibe: 'recibe_sombras', p_proyecta: 'proyecta_sombras' }[k]; if (m) guardarProps({ [m]: typeof v === 'string' ? v.trim() : v }); return; }
+  if (k.startsWith('p_')) { const m = { p_nombre: 'nombre', p_etiqueta: 'etiqueta', p_colision: 'colision', p_recibe: 'recibe_sombras', p_proyecta: 'proyecta_sombras', p_animacion: 'animacion' }[k]; if (m) guardarProps({ [m]: typeof v === 'string' ? v.trim() : v }); return; }
   if (k === 'escX' || k === 'escY' || k === 'escZ') {
     const act = escalaActual(); if (!act || !(v > 0.001)) return; const eje = k[3].toLowerCase(), f = v / (act[eje] || 1);
     escalarSel(escUniforme ? new V3(f, f, f) : new V3(eje === 'x' ? f : 1, eje === 'y' ? f : 1, eje === 'z' ? f : 1)); renderPanel(); return;
@@ -2523,8 +2523,16 @@ function htmlProps(defCol?) {
     <span>Etiqueta</span><input type="text" data-k="p_etiqueta" value="${esc(pr.etiqueta || '')}" placeholder="(Opcional)">
     <span>Colisión</span><label class="chk"><input type="checkbox" data-k="p_colision" ${v('colision', defCol) ? 'checked' : ''}></label>
     <span>Recibe sombras</span><label class="chk"><input type="checkbox" data-k="p_recibe" ${v('recibe_sombras', true) ? 'checked' : ''}></label>
-    <span>Proyecta sombras</span><label class="chk"><input type="checkbox" data-k="p_proyecta" ${v('proyecta_sombras', true) ? 'checked' : ''}></label>
+    <span>Proyecta sombras</span><label class="chk"><input type="checkbox" data-k="p_proyecta" ${v('proyecta_sombras', true) ? 'checked' : ''}></label>${htmlAnimacion(obj, pr)}
   </div></details>`;
+}
+/* Personajes (asset con «animaciones»): qué animación hace esta copia (props.animacion; sin ella, la del asset). La dibuja importar.ts. */
+const NOMBRE_ANIM = { quieto: 'Quieto', caminar: 'Caminar', correr: 'Correr', sentarse: 'Sentado', saludar: 'Saludar' };
+function htmlAnimacion(obj?, pr?) {
+  if (!obj || obj.tipo !== 'nuevo' || !String(obj.o.tipo).startsWith('modelo:')) return '';
+  const d = efectivos('assets').get(String(obj.o.tipo).slice(7)); if (!d || !Array.isArray(d.animaciones) || !d.animaciones.length) return '';
+  const actual = pr.animacion || d.animacion || d.animaciones[0];
+  return `<span>Animación</span><select data-k="p_animacion" aria-label="Animación">${d.animaciones.map((a?) => `<option value="${esc(a)}"${a === actual ? ' selected' : ''}>${esc(NOMBRE_ANIM[a] || a)}</option>`).join('')}</select>`;
 }
 function htmlCabecera(icono?, tipoTxt?, capaHtml?) {
   const obj = objetivoProps(), pr = leerProps(obj);

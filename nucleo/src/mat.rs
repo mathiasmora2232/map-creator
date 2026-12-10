@@ -17,6 +17,35 @@ pub fn mul(a: &M4, b: &M4) -> M4 {
     r
 }
 
+/// Inversa de una matriz afín (rotación, escala y traslación; sin proyección). Si no tiene inversa, la identidad.
+pub fn inversa_afin(m: &M4) -> M4 {
+    let a = |f: usize, c: usize| m[c * 4 + f];
+    let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(2, 1) * a(1, 2))
+        - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
+        + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+    if det.abs() < 1e-15 {
+        return IDENTIDAD;
+    }
+    let i = 1.0 / det;
+    let mut r = [0.0; 16];
+    let mut put = |f: usize, c: usize, v: f64| r[c * 4 + f] = v;
+    put(0, 0, (a(1, 1) * a(2, 2) - a(2, 1) * a(1, 2)) * i);
+    put(0, 1, (a(0, 2) * a(2, 1) - a(0, 1) * a(2, 2)) * i);
+    put(0, 2, (a(0, 1) * a(1, 2) - a(0, 2) * a(1, 1)) * i);
+    put(1, 0, (a(1, 2) * a(2, 0) - a(1, 0) * a(2, 2)) * i);
+    put(1, 1, (a(0, 0) * a(2, 2) - a(0, 2) * a(2, 0)) * i);
+    put(1, 2, (a(1, 0) * a(0, 2) - a(0, 0) * a(1, 2)) * i);
+    put(2, 0, (a(1, 0) * a(2, 1) - a(2, 0) * a(1, 1)) * i);
+    put(2, 1, (a(2, 0) * a(0, 1) - a(0, 0) * a(2, 1)) * i);
+    put(2, 2, (a(0, 0) * a(1, 1) - a(1, 0) * a(0, 1)) * i);
+    put(3, 3, 1.0);
+    let t = [m[12], m[13], m[14]];
+    for f in 0..3 {
+        r[12 + f] = -(r[f] * t[0] + r[4 + f] * t[1] + r[8 + f] * t[2]);
+    }
+    r
+}
+
 /// Matriz de traslación · rotación (cuaternión x, y, z, w) · escala.
 pub fn trs(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> M4 {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();

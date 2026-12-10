@@ -1,0 +1,34 @@
+{
+ "nombre": "Oficinista",
+ "descripcion": "Mujer con camisa, falda y zapatos; para oficinas y ciudad.",
+ "parametros": {
+  "cuerpo": {
+   "sexo": 0.95,
+   "altura_m": 1.66,
+   "edad": 32,
+   "musculo": 0.3,
+   "grasa": 0.3
+  },
+  "colores": {
+   "piel": "#e8bf9f",
+   "ojos": "#3d6b8f",
+   "pelo": "#6b4a2e"
+  },
+  "pelo": "coleta",
+  "ropa": [
+   {
+    "pieza": "camisa",
+    "color": "#e8e4dc"
+   },
+   {
+    "pieza": "falda",
+    "color": "#2e2e3a"
+   },
+   {
+    "pieza": "zapatos"
+   }
+  ],
+  "animacion": "quieto"
+ },
+ "mini": "data:image/webp;base64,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"
+}

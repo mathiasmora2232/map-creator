@@ -37,6 +37,7 @@ Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El m
 | Mapa | `buscar_catalogo`, `listar_objetos`, `colocar_objetos`, `crear_paredes`, `editar_objetos`, `borrar_objetos`, `generar_terreno` |
 | Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa`, `analizar_mapa` (exactas, calculadas en el servidor; `analizar_mapa` da los datos para proponer mejoras) |
 | Versiones | `guardar_version`, `listar_versiones`, `restaurar_version` (guarda antes una automática) |
+| Personajes | `crear_personaje`, `leer_personaje`, `cambiar_personaje` (versión nueva, con historial), `buscar_personajes`, `historial_personaje`, `volver_personaje`, `personaje_a_proyecto` (pide el modelo armado). Solo parámetros; nunca publican. Permisos de la sección «personajes» |
 | Intercambio | `exportar_proyecto` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_proyecto` |
 | Juegos | `ver_juego` (lista o detalle: niveles en orden con su objetivo, recursos y personajes), `crear_juego` (agrupa mapas como niveles), `cambiar_juego` (textos, añadir y reordenar niveles, textos de cada nivel), `anadir_al_juego` (assets como recursos). Ninguna publica. |
 | Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |

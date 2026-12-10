@@ -26,6 +26,8 @@ const PAGINAS = {
   invitacion: 'sitio/src/paginas/invitacion.ts',
   panel: 'sitio/src/panel/index.ts',
   creador: 'sitio/src/creador/index.ts',
+  personajes: 'sitio/src/personajes/index.ts',
+  personajes_motor: 'sitio/src/personajes/trabajador.ts',
   recorrido: 'sitio/src/recorrido.ts'
 };
 
