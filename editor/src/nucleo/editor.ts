@@ -724,6 +724,8 @@ function guardar(lista?, opt?) {
   if (opt && opt.unir && deshacer.length) deshacer[deshacer.length - 1].push(...entrada);
   else { entrada.etiqueta = (opt && opt.etiqueta) || (window.OOProductividad ? OOProductividad.etiquetaAuto(entrada) : ''); /* (2.1 pro f5) nombre automático del paso */ entrada.t = Date.now(); deshacer.push(entrada); if (deshacer.length > 500) deshacer.splice(0, deshacer.length - 500); } /* (2.1 pro) historial con nombre y tope */
   rehacer = [];
+  /* historial del servidor: el nombre del paso viaja con la escritura (local.ts → X-OO-Paso) y agrupa el lote */
+  window.OOPaso = (deshacer.length && deshacer[deshacer.length - 1].etiqueta) || '';
   escribir(entrada.map((e?) => ({ id: e.id, data: e.despues })));
 }
 /* (2.1 pro f3) actualización selectiva: si el paso solo toca objetos nuevos (documentos «agregar»), se rehacen esos objetos y las paredes

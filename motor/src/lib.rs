@@ -19,7 +19,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {

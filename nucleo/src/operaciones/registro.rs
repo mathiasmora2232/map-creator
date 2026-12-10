@@ -48,7 +48,7 @@ pub const REGISTRO: &[(&str, &str, &str, &str)] = &[
     (
         "forma",
         "vertices",
-        "Cambia la forma de un suelo, techo plano o plataforma por una paramétrica del mismo tamaño y centro: rectangulo (ancho, fondo en m), poligono (lados 3-64), estrella (puntas 3-32, interno % del radio), triangulo, redondear (radio en m, segmentos 2-12).",
+        "Cambia la forma de un suelo, techo plano o plataforma por una paramétrica del mismo tamaño y centro: rectangulo (ancho, fondo en m), poligono (lados 3-64), estrella (puntas 3-32, interno = proporción del radio: 0.05-0.95, o en % 5-95), triangulo, redondear (radio en m, segmentos 2-12).",
         r#"{"type":"object","properties":{"id":{"type":"string"},"forma":{"type":"string","enum":["rectangulo","poligono","estrella","triangulo","redondear"]},"ancho":{"type":"number"},"fondo":{"type":"number"},"lados":{"type":"integer"},"puntas":{"type":"integer"},"interno":{"type":"number"},"radio":{"type":"number"},"segmentos":{"type":"integer"}},"required":["id","forma"]}"#,
     ),
     (
@@ -128,6 +128,53 @@ pub const REGISTRO: &[(&str, &str, &str, &str)] = &[
         "piezas",
         "Lleva una copia (con sus cambios locales) a la pieza original como versión nueva (solo si la pieza es tuya). Las demás copias podrán actualizarse.",
         r#"{"type":"object","properties":{"ins":{"type":"string"},"id":{"type":"string"}}}"#,
+    ),    (
+        "espejo",
+        "transformar",
+        "Refleja objetos: eje x (izquierda ↔ derecha) o z (delante ↔ atrás) sobre el plano en esa coordenada (por defecto, el centro de la selección). copiar=true deja el original y refleja una copia (devuelve sus ids). Suelos y techos reflejan sus puntos; los modelos se reflejan en sitio y giro.",
+        r#"{"type":"object","properties":{"ids":{"type":["array","string"],"items":{"type":"string"},"description":"ids o «$N»"},"eje":{"type":"string","enum":["x","z"]},"plano":{"type":"number","description":"m"},"copiar":{"type":"boolean"}},"required":["ids","eje"]}"#,
+    ),
+    (
+        "duplicar_circulo",
+        "organizar",
+        "Duplica objetos repartidos en círculo alrededor de centro [x, z]: copias (1-64, sin el original) a lo largo de angulo grados (360 = vuelta entera, por defecto). girar=false las deja con el giro del original. Devuelve los ids nuevos.",
+        r#"{"type":"object","properties":{"ids":{"type":["array","string"],"items":{"type":"string"}},"centro":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"copias":{"type":"integer","minimum":1,"maximum":64},"angulo":{"type":"number"},"girar":{"type":"boolean"}},"required":["ids","centro"]}"#,
+    ),
+    (
+        "restar",
+        "vertices",
+        "Resta un hueco (booleana). A un suelo o techo: puntos [[x, z], …] del mundo, o x, z con ancho y fondo (giro) o con radio; queda dentro de la superficie; vidrio=true en un techo pone claraboya. A un muro: u (m desde el centro de la pared a lo largo) o x, z, con ancho, alto y alfeizar (altura desde la base): crea un objeto hueco unido a la pared y devuelve su id.",
+        r#"{"type":"object","properties":{"id":{"type":"string"},"puntos":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"x":{"type":"number"},"z":{"type":"number"},"ancho":{"type":"number"},"fondo":{"type":"number"},"giro":{"type":"number"},"radio":{"type":"number"},"vidrio":{"type":"boolean"},"u":{"type":"number"},"alto":{"type":"number"},"alfeizar":{"type":"number"}},"required":["id"]}"#,
+    ),
+    (
+        "inclinar",
+        "transformar",
+        "Inclina objetos: x y z en grados (giro sobre esos ejes, «+5» suma; hasta 89). Muros, suelos, techos, puertas, ventanas, luces y escaleras solo giran en planta: se saltan con aviso.",
+        r#"{"type":"object","properties":{"ids":{"type":["array","string"],"items":{"type":"string"}},"x":{"type":["number","string"]},"z":{"type":["number","string"]}},"required":["ids"]}"#,
+    ),
+    (
+        "deformar",
+        "vertices",
+        "Deformar caja: mueve una esquina (0-7; índice = x + 2·y + 4·z, 0 = izquierda, abajo, atrás) de cualquier objeto (muro, torre, modelo…) a x, y, z del mundo (número o «+n») o dx, dy, dz; el objeto se deforma entero siguiendo sus 8 esquinas, también en altura. esquinas: las 8 a la vez. quitar=true lo deja recto. Devuelve las 8 esquinas en el mundo.",
+        r#"{"type":"object","properties":{"id":{"type":"string"},"esquina":{"type":"integer","minimum":0,"maximum":7},"x":{"type":["number","string"]},"y":{"type":["number","string"]},"z":{"type":["number","string"]},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"esquinas":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"minItems":8,"maxItems":8},"quitar":{"type":"boolean"}},"required":["id"]}"#,
+    ),
+    (
+        "seleccionar",
+        "organizar",
+        "No cambia nada: devuelve los ids que cumplen todos los filtros. nombre (palabras, sin tildes; también el nombre del asset), tipo (parte del tipo), material, color (#rrggbb), capa, tamano_min / tamano_max [x, y, z] m (0 = sin límite), cerca [x, z] con radio. ids: buscar solo entre esos. Las siguientes operaciones lo usan con \"ids\": \"$N\".",
+        r#"{"type":"object","properties":{"nombre":{"type":"string"},"tipo":{"type":"string"},"material":{"type":"string"},"color":{"type":"string"},"capa":{"type":"string"},"tamano_min":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"tamano_max":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"cerca":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"radio":{"type":"number"},"ids":{"type":["array","string"],"items":{"type":"string"}}}}"#,
+    ),
+    (
+        "alinear",
+        "organizar",
+        "Alinea objetos en el eje x, y o z por su caja: modo min, centro o max. Por defecto con el extremo de la selección (min: el más bajo; centro: el centro de todo); referencia = id que no se mueve; a = coordenada exacta (m).",
+        r#"{"type":"object","properties":{"ids":{"type":["array","string"],"items":{"type":"string"}},"eje":{"type":"string","enum":["x","y","z"]},"modo":{"type":"string","enum":["min","centro","max"]},"referencia":{"type":"string"},"a":{"type":"number"}},"required":["ids","eje"]}"#,
+    ),
+    (
+        "distribuir",
+        "organizar",
+        "Reparte objetos a lo largo del eje x, y o z con el mismo hueco entre sus cajas (el primero y el último quedan quietos; al menos 3). separacion (m): hueco fijo desde el primero. Devuelve el hueco.",
+        r#"{"type":"object","properties":{"ids":{"type":["array","string"],"items":{"type":"string"}},"eje":{"type":"string","enum":["x","y","z"]},"separacion":{"type":"number"}},"required":["ids","eje"]}"#,
     ),
 ];
 

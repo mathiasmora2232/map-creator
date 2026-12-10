@@ -209,6 +209,16 @@ Parámetros: **mapa**, ids, dry_run, submapa.
 {"mapa": "<id del mapa>", "dry_run": false}
 ```
 
+### `marcar_intencional` ✏️
+
+Marca avisos de revisar_mapa como intencionales (no vuelven a salir; se guarda en el objeto y se deshace con deshacer) o, con desmarcar=true, los vuelve a mostrar.
+
+Parámetros: **mapa**, **avisos**, desmarcar, dry_run, submapa.
+
+```json
+{"mapa": "<id del mapa>", "avisos": [{"clase": "se_meten", "id": "n-mapa-abc1", "con": "n-mapa-abc2"}]}
+```
+
 ### `renderizar_mapa` 👁️
 
 Imagen PNG del mapa visto desde arriba (norte arriba, este a la derecha): terreno, suelo base, huella de cada objeto coloreada por su altura y etiquetas de lo grande.
@@ -263,12 +273,12 @@ Parámetros: **mapa**, **cambios**, dry_run, si_version, submapa.
 
 ### `editar_vertices` ✏️
 
-Edita los puntos de un suelo, techo o plataforma (una plataforma rectangular pasa sola a polígono).
+Edita los vértices de cualquier objeto, todo o nada.
 
 Parámetros: **mapa**, **cambios**, dry_run, si_version, submapa.
 
 ```json
-{"mapa": "<id del mapa>", "cambios": [{"id": "n-mapa-abc1", "accion": "insertar", "arista": 0, "t": 0.5}, {"id": "n-mapa-abc1", "accion": "mover", "indice": 1, "dz": -2}]}
+{"mapa": "<id del mapa>", "cambios": [{"id": "n-mapa-abc1", "accion": "insertar", "arista": 0, "t": 0.5}, {"id": "n-mapa-abc2", "accion": "deformar", "esquina": 7, "y": "+1"}]}
 ```
 
 ### `alinear_objetos` ✏️
@@ -351,6 +361,16 @@ Parámetros: **mapa**, **capa**, destino, dry_run.
 {"mapa": "<id del mapa>", "capa": "Mobiliario", "destino": "General"}
 ```
 
+### `ordenar_mapa` ✏️
+
+Ordena un mapa en capas y grupos: cada objeto a la capa de su tipo (Murallas: muros, torres, suelos, techos, puertas, ventanas y escaleras; Interiores: lo que está dentro de un edificio; Decoración; Luces; Terreno: vegetación, rocas, caminos y agua; crea las que falten) y agrupa cada torre o edificio con sus piezas y lo de dentro, y cada tramo de muralla con sus puertas.
+
+Parámetros: **mapa**, forzar, agrupar, ids, dry_run, submapa.
+
+```json
+{"mapa": "<id del mapa>", "dry_run": true}
+```
+
 ### `generar_terreno` ✏️
 
 Pide terreno procedural alrededor del mapa: estilo 'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' y opcionales semilla, margen (m), altura (m), escala (m), rugosidad (0-1), erosion (0-1), nivelAgua (m, negativo), humedad (-1 a 1), nieve (m), densidad (plantas/100 m²), rio, anchoRio, transicion.
@@ -380,7 +400,7 @@ Aplica una lista de operaciones del motor (ver listar_operaciones) a los objetos
 Parámetros: **mapa**, **operaciones**, dry_run, si_version, submapa.
 
 ```json
-{"mapa": "<id del mapa>", "operaciones": [{"op": "mover", "ids": ["a"], "dx": 2}, {"op": "girar", "ids": ["a"], "grados": 45}]}
+{"mapa": "<id del mapa>", "operaciones": [{"op": "seleccionar", "nombre": "farola"}, {"op": "duplicar_circulo", "ids": "$0", "centro": [0, 0], "copias": 5}]}
 ```
 
 ### `deshacer` ✏️

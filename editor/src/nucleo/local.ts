@@ -70,8 +70,11 @@
   const avisos = new Set<any>(); let tAvisos = null;
   const rnd = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   async function pedir(metodo?, col?, id?, datos?) {
+    /* historial del servidor: qué paso de Deshacer es (window.OOPaso, lo pone A.guardar) y si escribe el asistente (window.OOVia) */
+    const h = { 'Content-Type': 'application/json' }; const w = window as any;
+    if (w.OOVia) h['X-OO-Via'] = String(w.OOVia); if (w.OOPaso) h['X-OO-Paso'] = encodeURIComponent(String(w.OOPaso).slice(0, 80));
     const r = await fetch('/api/db/' + col + (id ? '/' + encodeURIComponent(id) : ''), {
-      method: metodo, headers: { 'Content-Type': 'application/json' }, body: datos === undefined ? undefined : JSON.stringify(datos)
+      method: metodo, headers: h, body: datos === undefined ? undefined : JSON.stringify(datos)
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw { code: j.code || 'unavailable', message: j.error || ('Error ' + r.status) };

@@ -8,7 +8,7 @@
    (motor de operaciones del mapa, el mismo del MCP), registro() → [{ nombre, familia, descripcion, esquema }] | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 9;
+  const VERSION_INTERFAZ = 10;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);

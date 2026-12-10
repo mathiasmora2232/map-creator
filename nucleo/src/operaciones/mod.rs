@@ -14,6 +14,7 @@
 
 pub mod calc;
 pub mod geo;
+mod mas;
 pub mod paridad;
 pub mod piezas;
 pub mod registro;
@@ -53,6 +54,8 @@ struct Estado {
     /// contenido nuevo de piezas («aplicar al original»)
     piezas_nuevas: Vec<(String, Vec<Obj>)>,
     avisos: Vec<String>,
+    /// nombres que el motor no ve en los datos (los modelos importados: el nombre de su asset), para `seleccionar`
+    nombres: Vec<(String, String)>,
 }
 
 type R<T> = Result<T, String>;
@@ -137,6 +140,13 @@ impl Estado {
                 .collect(),
             piezas_nuevas: Vec::new(),
             avisos: Vec::new(),
+            nombres: match v.de("nombres") {
+                Valor::Objeto(l) => l
+                    .iter()
+                    .filter_map(|(k, x)| x.texto().map(|t| (k.clone(), t.to_string())))
+                    .collect(),
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -924,7 +934,7 @@ fn rehacer_copia(e: &mut Estado, ins: &str, p: &Pieza) -> R<Vec<String>> {
     let base = e.nuevo_id()?;
     let viejos: Vec<String> = objs.iter().map(|x| x.id.clone()).collect();
     e.objetos.retain(|d| !viejos.contains(&d.o.id));
-    let nuevos = piezas::colocar(
+    let mut nuevos = piezas::colocar(
         &p.id,
         p.version,
         &p.objetos,
@@ -932,6 +942,39 @@ fn rehacer_copia(e: &mut Estado, ins: &str, p: &Pieza) -> R<Vec<String>> {
         &base,
         ins,
     );
+    // en el lugar: cada objeto nuevo toma el id del que ya había en la copia para ese mismo objeto de la pieza (por «po»; si la pieza
+    // renombró sus objetos al aplicar una copia, o la copia es de antes de «po», por su posición «…p<j>» y después por tipo). Así no se rompen si_version, el historial ni lo que apunte a ese id.
+    let mut usados: Vec<String> = Vec::new();
+    let mut mapa: Vec<(String, String)> = Vec::new();
+    for (j, nv) in nuevos.iter().enumerate() {
+        let po = texto(piezas::enlace(nv), "po");
+        let previo = objs
+            .iter()
+            .find(|v| {
+                !usados.contains(&v.id) && !po.is_empty() && texto(piezas::enlace(v), "po") == po
+            })
+            .or_else(|| {
+                objs.iter().find(|v| {
+                    !usados.contains(&v.id)
+                        && v.id.ends_with(&format!("p{}", j))
+                        && v.tipo == nv.tipo
+                })
+            })
+            .or_else(|| {
+                objs.iter()
+                    .find(|v| !usados.contains(&v.id) && v.tipo == nv.tipo)
+            });
+        if let Some(v) = previo {
+            usados.push(v.id.clone());
+            mapa.push((nv.id.clone(), v.id.clone()));
+        }
+    }
+    for nv in nuevos.iter_mut() {
+        nv.datos = piezas::cambiar_ids(&nv.datos, &mapa);
+        if let Some((_, viejo)) = mapa.iter().find(|(a, _)| *a == nv.id) {
+            nv.id = viejo.clone();
+        }
+    }
     let ids: Vec<String> = nuevos.iter().map(|x| x.id.clone()).collect();
     poner_copia(e, nuevos, &capa);
     let grupo = grupo_copia(e, &p.nombre, &p.id, &ids, &capa);
@@ -1058,8 +1101,14 @@ fn op_aplicar_copia(e: &mut Estado, op: &Valor) -> R<Valor> {
     }
     e.piezas_nuevas.retain(|(k, _)| *k != pid);
     e.piezas_nuevas.push((pid.clone(), contenido));
+    // el resto del lote trabaja ya con la pieza nueva (versión y contenido): un actualizar_copias detrás pone esto, no lo de antes
     if let Some(pz) = e.piezas.iter_mut().find(|x| x.id == pid) {
         pz.version = v;
+        pz.objetos = e
+            .piezas_nuevas
+            .last()
+            .map(|(_, c)| c.clone())
+            .unwrap_or_default();
     }
     let mut r = valor::obj();
     poner(&mut r, "pieza", txt(&pid));
@@ -1092,6 +1141,14 @@ fn ejecutar(e: &mut Estado, op: &Valor) -> R<Valor> {
         "revertir_copia" => op_revertir_copia(e, op),
         "desvincular_copia" => op_desvincular_copia(e, op),
         "aplicar_copia" => op_aplicar_copia(e, op),
+        "espejo" => mas::op_espejo(e, op),
+        "duplicar_circulo" => mas::op_duplicar_circulo(e, op),
+        "restar" => mas::op_restar(e, op),
+        "inclinar" => mas::op_inclinar(e, op),
+        "deformar" => mas::op_deformar(e, op),
+        "seleccionar" => mas::op_seleccionar(e, op),
+        "alinear" => mas::op_alinear(e, op),
+        "distribuir" => mas::op_distribuir(e, op),
         "" => Err("falta «op» (el nombre de la operación; ver listar_operaciones)".into()),
         otro => Err(format!(
             "operación «{}» desconocida (ver listar_operaciones)",
@@ -1158,6 +1215,48 @@ fn error(i: usize, op: &str, m: &str) -> String {
     s
 }
 
+/// `"ids": "$N"` = los ids que devolvió la operación N de esta misma llamada (desde 0); `"$"` = la anterior. Así se encadena
+/// `seleccionar` (o lo que crea un duplicado) con lo que viene después.
+fn con_referencias(op: &Valor, resultados: &[Valor]) -> R<Valor> {
+    let Some(t) = op.de("ids").texto().filter(|t| t.starts_with('$')) else {
+        return Ok(op.clone());
+    };
+    let k = if t == "$" {
+        resultados
+            .len()
+            .checked_sub(1)
+            .ok_or("«$» es el resultado de la operación anterior y esta es la primera")?
+    } else {
+        t[1..].parse::<usize>().map_err(|_| {
+            format!(
+                "ids «{}»: usa «$N» (N = número de una operación anterior, desde 0) o «$»",
+                t
+            )
+        })?
+    };
+    let r = resultados.get(k).ok_or_else(|| {
+        format!(
+            "ids «{}»: la operación {} todavía no se hizo (solo vale una anterior)",
+            t, k
+        )
+    })?;
+    let ids: Vec<Valor> = r
+        .lista()
+        .iter()
+        .filter(|x| x.texto().is_some())
+        .cloned()
+        .collect();
+    if ids.is_empty() {
+        return Err(format!(
+            "ids «{}»: la operación {} no devolvió ningún objeto",
+            t, k
+        ));
+    }
+    let mut o = op.clone();
+    poner(&mut o, "ids", Valor::Lista(ids));
+    Ok(o)
+}
+
 /// Máximo de operaciones por llamada.
 pub const MAX_OPERACIONES: usize = 500;
 
@@ -1188,6 +1287,11 @@ pub fn aplicar_json(entrada: &[u8]) -> String {
     let mut e = antes.clone();
     let mut resultados = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
+        let op = match con_referencias(op, &resultados) {
+            Ok(o) => o,
+            Err(m) => return error(i, &texto(op, "op"), &m),
+        };
+        let op = &op;
         match ejecutar(&mut e, op) {
             Ok(r) => resultados.push(r),
             Err(m) => return error(i, &texto(op, "op"), &m),
