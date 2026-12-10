@@ -227,6 +227,7 @@ def herramienta(**opciones):
                 r = await f(*a, **k)
             finally:
                 OPS.contexto.reset(tok)
+            r = _limpiar_numeros(r)
             if dry:
                 return {"ensayo": True, "no_se_guardo_nada": True, "cambiaria": OPS.resumen_cambios((ctx or {}).get("cambios", [])),
                         "respuesta": r}
@@ -253,7 +254,20 @@ def herramienta(**opciones):
 
 
 # Las que se pueden ensayar de verdad: todo lo que escriben pasa por plataforma.escribir o el motor (lo junta OPS.contexto sin escribir).
-_ENSAYO_REAL = frozenset(("colocar_asset", "crear_objeto", "construir", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa",
+def _limpiar_numeros(v, hondo: int = 0):
+    """Quita el ruido de coma flotante de las respuestas (-16.762999999999998 → -16.763; auditoría 2). 6 decimales: no cambia medidas."""
+    if hondo > 40:
+        return v
+    if isinstance(v, float):
+        return round(v, 6) if math.isfinite(v) else v
+    if isinstance(v, dict):
+        return {k: _limpiar_numeros(x, hondo + 1) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_limpiar_numeros(x, hondo + 1) for x in v]
+    return v
+
+
+_ENSAYO_REAL = frozenset(("deshacer", "colocar_asset", "crear_objeto", "construir", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa",
                           "revertir_instancia", "desvincular_instancia", "aplicar_override_a_prefab", "generar_terreno"))
 
 
@@ -780,14 +794,22 @@ async def ordenar_mapa(mapa: str, forzar: bool = False, agrupar: bool = True, id
 
 
 @herramienta(description="Imagen PNG del mapa visto desde arriba (norte arriba, este a la derecha): terreno, suelo base, huella de cada objeto "
-                      "coloreada por su altura y etiquetas de lo grande. Con x, z y radio (m), solo esa zona. px = lado mayor de la imagen.",
+                      "coloreada por su altura y etiquetas de lo grande. Con x, z y radio (m), solo esa zona. px = lado mayor de la imagen. Las capas "
+                      "ocultas no salen (capas_ocultas=true las dibuja).",
           annotations=LEER)
 async def renderizar_mapa(mapa: str, x: float | None = None, z: float | None = None, radio: float | None = None, px: int = 900,
-                          etiquetas: bool = True, submapa: str = "") -> list:
+                          etiquetas: bool = True, capas_ocultas: bool = False, submapa: str = "") -> list:
     import asyncio
     from . import vista_planta
     u, pid, p, rol, m = await _mapa(mapa, submapa)
     em = await espacio.cargar(pid, m)
+    # las capas ocultas no se dibujan, como en el editor (auditoría 2); con capas_ocultas=true, todo
+    async with db.pool.acquire() as con:
+        capas = await plataforma.leer_col(con, pid, "capas")
+    ocultas = {v for k, c in capas.items() if isinstance(c, dict) and c.get("mapa") in (None, m) and c.get("visible") is False
+               for v in (k, c.get("id"), c.get("nombre")) if v}
+    if ocultas and not capas_ocultas:
+        em.objetos = {i: o for i, o in em.objetos.items() if (em.docs.get(i, ("", {}))[1].get("capa") or "General") not in ocultas}
     zona = (float(x), float(z), max(1.0, float(radio))) if x is not None and z is not None and radio else None
     png = await asyncio.to_thread(vista_planta.planta, em, px, zona, etiquetas)
     return [Image(data=png, format="png"), json.dumps(vista_planta.leyenda(em, zona), ensure_ascii=False)]
@@ -891,11 +913,16 @@ async def crear_objeto(mapa: str, tipo: Literal["suelo", "techo", "plataforma", 
                        alto: float | None = None, tipo_pared: str | None = None, submapa: str = "") -> dict:
     u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=True)
     ids: list[str]
+    # auditoría 2, medio 13: medidas imposibles se rechazan (antes un ancho de −3 o un fondo de 0 pasaban el dry_run como «todo bien»)
+    medidas = [("grosor", grosor), ("alto", alto)] + ([("ancho", ancho), ("fondo", fondo)] if tipo != "pared" and not puntos else [])
+    malas = ["%s = %s" % (k, v) for k, v in medidas if v is not None and not (math.isfinite(v) and v > 0)]
+    if malas:
+        raise ToolError("Medidas no válidas (%s): tienen que ser mayores que 0, en metros. No se creó nada." % ", ".join(malas))
     if tipo == "pared":
         if None in (x1, z1, x2, z2):
             raise ToolError("Una pared necesita x1, z1, x2 y z2.")
         tramo = {"x1": x1, "z1": z1, "x2": x2, "z2": z2, **{k: v for k, v in (("alto", alto), ("grosor", grosor), ("y", y), ("color", color),
-                                                                               ("tipo", tipo_pared)) if v is not None}}
+                                                                               ("tipo", tipo_pared), ("nombre", nombre)) if v is not None}}
         r = await _llamar(plataforma.paredes, pid, m, [tramo], u)
         ids = r["ids"]
     elif tipo == "plataforma":
@@ -924,7 +951,7 @@ async def crear_objeto(mapa: str, tipo: Literal["suelo", "techo", "plataforma", 
 
 
 @herramienta(description="Construye lo compuesto, cada cosa editable por separado. paredes: rectas de (x1, z1) a (x2, z2); opcional alto (m, 2.6), "
-                      "grosor (m, 0.15), y (base), color (#rrggbb), tipo (bajo = medio muro de 1 m con albardilla, tabique, bloque, exterior, malla, "
+                      "grosor (m, 0.15), y (base), color (#rrggbb), nombre, tipo (bajo = medio muro de 1 m con albardilla, tabique, bloque, exterior, malla, "
                       "reja); encadena las esquinas para una habitación cerrada (los extremos a < 30 cm se juntan solos). Donde una escalera llega a un "
                       "piso o techo se abre solo el hueco: no lo imites con piezas. piso/techo: x, z (centro), ancho, fondo, o puntos [[x, z], …]; y "
                       "(techo: altura de los aleros), grosor, color, nombre; techo.forma: plano, una_pendiente, dos_aguas, cuatro_aguas, galpon, "
@@ -978,6 +1005,8 @@ def _ops_de_cambio(c: dict, i: str, d: dict, em) -> list[dict]:
     dd, pr = d.get("datos") or {}, d.get("props") or {}
     ops: list[dict] = []
     f = c.get("escala")
+    if f is not None and not (isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0):
+        raise ToolError("escala = %r: tiene que ser un número mayor que 0 (1 = igual)." % (f,))
     if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0 and f != 1:
         ops.append({"op": "escalar", "ids": [i], "factores": [f, f, f], "ancla": [0, -1, 0]})
     tam = c.get("tamano")
@@ -1202,9 +1231,9 @@ async def deshacer(mapa: str, lote: int | None = None) -> dict:
     if lote is None:
         lotes = [x for x in await OPS.historial(pid, None, 50) if not x["deshecho"]]
         if not lotes:
-            raise ToolError("No hay cambios del MCP o del asistente que deshacer en este mapa.")
+            raise ToolError("No hay cambios que deshacer en este mapa.")
         lote = lotes[0]["id"]
-    return await _llamar(OPS.deshacer, pid, lote, u)
+    return await _llamar(OPS.deshacer, pid, lote, u, OPS.en_ensayo())
 
 
 @herramienta(description="Pide terreno procedural alrededor del mapa: estilo 'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' y opcionales "
@@ -1236,6 +1265,19 @@ async def guardar_version(mapa: str, nombre: str, submapa: str = "") -> dict:
 async def ver_historial(mapa: str = "", asset: str = "", limite: int = 30, submapa: str = "") -> dict:
     u = await _usuario()
     if asset:
+        es_pieza = False
+        try:
+            pz = await PZ.obtener(u, asset)
+            es_pieza = True
+        except Exception:       # noqa: BLE001 — no es una pieza (o no la ves): se mira como asset de la biblioteca
+            pz = None
+        if es_pieza and pz:
+            # auditoría 2: con una pieza propia decía «no existe o no es público». Las piezas no guardan versiones viejas: su versión de
+            # ahora y cuántas copias tiene (actualizar_copias las pone al día)
+            return {"asset": asset, "clase": "pieza", "version": pz["version"], "actualizado": pz["actualizado"], "copias": pz["copias"],
+                    "versiones": [{"version": pz["version"], "nombre": pz["nombre"], "creado": pz["actualizado"], "actual": True}],
+                    "nota": "Las piezas no guardan sus versiones anteriores; cada cambio sube la versión y sus copias se ponen al día con "
+                            "editar_asset(actualizar_copias=true)."}
         _comprobar(u, [("assets", _V)])
         h = await _llamar(BIB.historial_trabajo, asset, u)
         return {"asset": asset, "versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h]}
@@ -1372,16 +1414,36 @@ async def ver_asset(asset: str) -> dict:
     _comprobar(u, [(("biblioteca", "assets"), _V)])
     a = await _llamar(BIB.obtener, asset, u)
     out = {"clase": "modelo", **{k: a.get(k) for k in ("id", "nombre", "descripcion", "categoria", "subcategoria", "uso", "apoyo", "estilo",
-                                                       "materiales", "etiquetas", "tamano_m", "estado", "publicado", "biblioteca", "mio", "version")}}
+                                                       "materiales", "etiquetas", "tamano_m", "estado", "publicado", "biblioteca", "mio")}}
+    # auditoría 2: «version 0» y «version_historial 1» confundían. Son dos cosas: la última publicada (fija, 0 = nunca) y la de trabajo
+    out["version_publicada"] = a.get("version") or 0
     if a.get("con_piezas"):
         pz = await _llamar(BIB.piezas_de, asset, u)
         out["piezas"] = pz["piezas"]
         if a["mio"]:
             h = await _llamar(BIB.historial_trabajo, asset, u)
-            out["version_historial"] = h[0]["version"] if h else None
+            out["version_trabajo"] = h[0]["version"] if h else None
+    aviso = _aviso_descripcion(out.get("descripcion"), out.get("tamano_m"))
+    if aviso:
+        out["aviso"] = aviso
     if a["mio"]:
         out.update(_enlaces_asset(a["id"]))
     return out
+
+
+def _aviso_descripcion(texto, tam) -> str | None:
+    """La descripción dice una altura («de 1,6 m») que no cuadra con lo que mide (auditoría 2: un brasero «de 1,6 m» medía 1,345)."""
+    if not texto or not isinstance(tam, list) or len(tam) < 3:
+        return None
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(m|cm)\b", str(texto))
+    if not m:
+        return None
+    dicho = float(m.group(1).replace(",", ".")) / (100 if m.group(2) == "cm" else 1)
+    alto, mayor = float(tam[1] or 0), max(float(v or 0) for v in tam)
+    if dicho <= 0 or any(abs(v - dicho) <= max(0.1, 0.1 * dicho) for v in (alto, mayor)):
+        return None
+    return "La descripción dice %s y el modelo mide %.2f m de alto (%.2f m lo más grande): corrige una de las dos con editar_asset." % (
+        m.group(0), alto, mayor)
 
 
 @herramienta(description="Imagen PNG de un asset: la vista del modelo (los de piezas se dibujan ahora; los GLB subidos, su miniatura) o, en una pieza "

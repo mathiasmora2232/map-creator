@@ -642,6 +642,19 @@ fn op_borrar(e: &mut Estado, op: &Valor) -> R<Valor> {
         }
     }
     for (gid, g) in cambios {
+        if g.is_none() {
+            // auditoría 2 (medio 15): un grupo que se queda con uno o ningún miembro se deshace, pero avisando
+            let nombre = e
+                .grupos
+                .iter()
+                .find(|(k, _)| *k == gid)
+                .and_then(|(_, g)| g.de("nombre").texto().map(str::to_string))
+                .unwrap_or_else(|| gid.clone());
+            e.avisos.push(format!(
+                "el grupo «{}» se deshizo: le quedaba menos de 2 objetos",
+                nombre
+            ));
+        }
         e.poner_grupo(&gid, g);
     }
     Ok(Valor::Lista(fuera.iter().map(|x| txt(x)).collect()))

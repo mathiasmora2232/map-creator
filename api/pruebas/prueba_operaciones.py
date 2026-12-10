@@ -69,7 +69,7 @@ async def main():
         ops = [{"op": "mover", "ids": [ids[1]], "dx": 1} for _ in range(15)]
         ops[9] = {"op": "mover_vertice", "id": ids[1], "indice": 0, "x": 1}
         r = await m.llamar("aplicar_operaciones", mapa=pid, operaciones=ops)
-        comprobar("Operación 9" in r.get("_error", "") and "No se aplicó nada" in r["_error"], "escenario 4: dice cuál falló", r)
+        comprobar("Operación 10 de " in r.get("_error", "") and "No se aplicó nada" in r["_error"], "escenario 4: dice cuál falló", r)
         comprobar(objetos(await m.llamar("listar_objetos", mapa=pid)) == foto, "…y no se aplicó ninguna")
 
         # ── escenario 2: suelo rectangular → polígono de 5 puntos moviendo el nuevo
