@@ -43,3 +43,9 @@ form?.addEventListener('submit', async (e) => {
     decir(ex instanceof Error ? ex.message : String(ex), 'err');
   } finally { boton.disabled = false; }
 });
+
+/* Versión en el pie (la misma de /api/salud, que sale de CHANGELOG.md y del commit del despliegue) */
+fetch('/api/salud').then(r => r.ok ? r.json() : null).then((s: { version?: string; commit?: string } | null) => {
+  const pie = $('#versionPie');
+  if (pie && s && s.version) { pie.textContent = ` · versión ${s.version}${s.commit ? ' (' + s.commit + ')' : ''}`; }
+}).catch(() => { /* sin versión: no pasa nada */ });

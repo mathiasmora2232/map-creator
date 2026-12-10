@@ -46,6 +46,8 @@ COPY api/texturas ./texturas
 COPY api/personajes ./personajes
 COPY api/componentes.json ./componentes.json
 COPY sitio /srv/sitio
+# Versión y Novedades (api/app/novedades.py la busca en /srv/CHANGELOG.md); el commit llega en OO_COMMIT al desplegar
+COPY CHANGELOG.md /srv/CHANGELOG.md
 COPY --from=web /web/sitio/js /srv/sitio/js
 # Solo lo que sirve el navegador: el modo local (editor/local: servidor.py, datos_usuario…) no entra en la imagen.
 COPY editor/index.html /srv/editor/index.html

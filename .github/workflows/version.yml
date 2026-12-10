@@ -1,0 +1,26 @@
+name: Versión
+
+# Cada PR a production tiene que subir la versión de CHANGELOG.md, sin borradores pendientes (guía: docs/VERSIONES.md).
+on:
+  pull_request:
+    branches: [production]
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md, scripts/novedades.mjs]
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Formato de CHANGELOG.md
+        if: github.event_name == 'push'
+        run: node scripts/novedades.mjs comprobar
+      - name: La versión sube respecto a production
+        if: github.event_name == 'pull_request'
+        run: node scripts/novedades.mjs comprobar --base origin/${{ github.base_ref }}

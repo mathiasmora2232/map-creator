@@ -1,5 +1,5 @@
 /* Map Creator: panel del usuario (/app). Vistas por hash: #inicio, #asistente, #juegos, #mapas, #compartidos, #favoritos, #plantillas, #papelera,
-   #atajos, #cuenta y #admin (solo administradores). Este módulo elige la vista, reparte los clics y arranca el panel. */
+   #atajos, #novedades, #cuenta y #admin (solo administradores). Este módulo elige la vista, reparte los clics y arranca el panel. */
 import { api, aviso, esc } from '../comun';
 import { $, $$ } from '../dom';
 import type { Plantilla, Sesion } from '../tipos';
@@ -26,8 +26,9 @@ import { clicAssets, vistaAssets } from './vistas/assets';
 import { clicPiezas, vistaPiezas } from './vistas/piezas';
 import { clicConexiones } from './vistas/conexiones';
 import { vistaPersonajes } from './vistas/personajes';
+import { cargarNovedades, vistaNovedades } from './vistas/novedades';
 
-const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', personajes: 'Personajes', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
+const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', personajes: 'Personajes', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', novedades: 'Novedades', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
   let vista = (location.hash || '#inicio').slice(1).split('?')[0];
@@ -46,6 +47,7 @@ async function mostrar(): Promise<void> {
     else if (vista === 'juegos') await vistaJuegos();
     else if (vista === 'papelera') await vistaPapelera();
     else if (vista === 'atajos') vistaAtajos();
+    else if (vista === 'novedades') await vistaNovedades();
     else if (vista === 'cuenta') vistaCuenta();
     else if (vista === 'admin') await vistaAdmin();
     else vistaInicio();
@@ -126,6 +128,7 @@ addEventListener('hashchange', mostrar);
   try { const [, , pl] = await Promise.all([cargarYo(), cargarProyectos(), api<Plantilla[]>('/api/plantillas')]); ponerPlantillas(pl); }
   catch (ex: any) { principal.innerHTML = `<div class="vacio"><h3>No se pudo conectar</h3><p>${esc(ex.message)}</p></div>`; return; }
   await mostrar();
+  cargarNovedades();
   importarChats().then(n => { if (n) { aviso(n === 1 ? 'Tu conversación con la IA quedó guardada en tu cuenta.' : 'Tus ' + n + ' conversaciones con la IA quedaron guardadas en tu cuenta.'); refrescarLista(); } });
   if (!pref('recorrido_panel') && !pref('sin_recorridos')) setTimeout(recorridoPanel, 400);
 })();

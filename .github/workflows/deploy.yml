@@ -56,6 +56,10 @@ jobs:
             export OO_URL_PUBLICA="${OO_URL_PUBLICA:-https://map-creator.stellarcodestudio.com}"
             echo "OO_URL_PUBLICA=$OO_URL_PUBLICA"
 
+            # Versión: el número sale de CHANGELOG.md (lo lee la app) y el commit corto de este despliegue
+            export OO_COMMIT="$(echo "$DEPLOY_SHA" | cut -c1-7)"
+            echo "Versión $(sed -n 's/^## \[\([0-9.]*\)\] - .*/\1/p' CHANGELOG.md | head -1) ($OO_COMMIT)"
+
             # Mismo nombre de proyecto Docker que el stack del panel: reutiliza sus volúmenes (la base no se pierde)
             COMPOSE="docker compose -p map-creator -f docker-compose.yml -f override.yaml"
             $COMPOSE build
@@ -91,3 +95,19 @@ jobs:
             done
             $COMPOSE logs --tail=100
             exit 1
+
+      # Reporta la versión a StellarCode cuando su API de versiones exista: basta con definir la variable
+      # STELLARCODE_VERSIONES_URL y el secreto STELLARCODE_TOKEN en GitHub. Sin ellos, avisa y sigue (no rompe el despliegue).
+      - name: Código para reportar la versión
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/novedades.mjs
+      - name: Reportar versión a StellarCode
+        continue-on-error: true
+        env:
+          STELLARCODE_VERSIONES_URL: ${{ vars.STELLARCODE_VERSIONES_URL }}
+          STELLARCODE_TOKEN: ${{ secrets.STELLARCODE_TOKEN }}
+          OO_COMMIT: ${{ github.sha }}
+        run: node scripts/novedades.mjs reportar

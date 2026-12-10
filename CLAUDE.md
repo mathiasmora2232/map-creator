@@ -312,6 +312,15 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   `?exportar_juego=<formato>`; `nucleo/nube.ts` llama a `OOExportar.archivosNivel` y manda los archivos con `postMessage`; el zip se
   arma en el panel (`sitio/src/zip.ts`). Uso: `docs/JUEGOS.md`. Pruebas: `prueba_juegos.py` y `node sitio/pruebas/prueba_juegos_panel.mjs <url>`.
 
+## Versiones y Novedades
+
+- La versión sale de `CHANGELOG.md` (Keep a Changelog en español, secciones Agregado/Cambiado/Arreglado/Eliminado/Seguridad, textos
+  para usuarios). La leen `api/app/novedades.py` (`/api/salud`, `/api/novedades`) y su gemela `leer` de `scripts/novedades.mjs`: si
+  cambias una, cambia la otra (`prueba_novedades.py` las compara). Panel: `sitio/src/panel/vistas/novedades.ts` (página, aviso, punto rojo,
+  versión del pie). Guía y flujo de publicación en `docs/VERSIONES.md`.
+- Antes de cada PR a `production`: `npm run novedades` (borrador desde los PRs de `main` que faltan), revisarlo y quitar la marca
+  «borrador». El flujo `version.yml` frena el PR si la versión no sube. El reporte a StellarCode está preparado en `deploy.yml`.
+
 ## Producción
 
 - Stack `map-creator` en el VPS, publicado en https://map-creator.stellarcodestudio.com (Cloudflare Tunnel).
