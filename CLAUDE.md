@@ -192,7 +192,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 - Portada (`sitio/index.html`, `sitio/css/landing.css` propia y ligera, `sitio/src/paginas/landing.ts` sin `comun.ts`): capturas y video
   reales en `sitio/img/landing/` (datos de prueba, nunca de usuarios). «Pedir acceso» → `POST /api/acceso` (`api/app/rutas/acceso.py`,
-  tabla de la migración 020, pestaña Administración → Solicitudes). Si el registro está abierto, los botones pasan a «Crear cuenta».
+  tabla de la migración 020, pestaña Administración → Solicitudes). Los botones dicen siempre «Pedir acceso» (acceso por invitación), aunque el registro esté abierto.
   Prueba: `node sitio/pruebas/prueba_landing.mjs <url> [carpeta]` (escritorio, laptop 125 %, tableta y móvil, claro y oscuro) y
   `api/pruebas/prueba_acceso.py`.
 - Miniaturas reales de los mapas: el editor saca una vista 3/4 (`capturaMiniatura` en `editor.ts`: sin corte de planta ni ayudas,

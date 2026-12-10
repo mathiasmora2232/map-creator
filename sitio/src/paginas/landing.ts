@@ -1,6 +1,6 @@
 /* Portada (/): pequeña y sin depender de comun.ts (carga rápido).
    - Tema claro/oscuro (el mismo «mc-tema» que el panel).
-   - Botones «Pedir acceso»: si el registro está abierto pasan a «Crear cuenta» (/registro); si está cerrado (lo normal), llevan al formulario.
+   - Botones «Pedir acceso»: el acceso es por invitación, así que siempre llevan al formulario (también con el registro abierto).
    - Formulario «Pedir acceso» → POST /api/acceso (pública; el servidor frena repeticiones y robots).
    - El video del hero se para si la persona pidió menos movimiento. */
 const $ = <T extends Element = HTMLElement>(s: string): T | null => document.querySelector<T>(s);
@@ -19,13 +19,6 @@ $('[data-a=tema]')?.addEventListener('click', () => {
 const video = $<HTMLVideoElement>('.hero-video');
 if (video && matchMedia('(prefers-reduced-motion: reduce)').matches) { video.removeAttribute('autoplay'); video.pause(); }
 
-fetch('/api/config', { cache: 'no-store' }).then(r => r.json()).then((c: { registro_abierto?: boolean }) => {
-  if (!c.registro_abierto) return;
-  $$('[data-cta]').forEach(a => { (a as HTMLAnchorElement).href = '/registro'; a.textContent = 'Crear cuenta'; });
-  const t = $('[data-acceso-tit]'), p = $('[data-acceso-txt]');
-  if (t) t.textContent = 'Crea tu cuenta.';
-  if (p) p.innerHTML = 'El registro está abierto en este servidor: <a href="/registro">crea tu cuenta</a> en un minuto. Si prefieres, déjanos tus datos y te escribimos.';
-}).catch(() => { /* sin config: se queda «Pedir acceso» */ });
 
 $$('[data-copiar]').forEach(b => b.addEventListener('click', () => {
   const el = $(b.dataset.copiar || ''); if (!el) return;

@@ -1,5 +1,5 @@
 /* Portada (/): se ve bien en escritorio, laptop al 125 % y móvil, en tema claro y oscuro; sin scroll horizontal; todas las imágenes y el
-   video cargan; los botones llevan a «Pedir acceso» o a «Crear cuenta» según /api/config; el formulario envía la solicitud; Entrar y
+   video cargan; los botones llevan a «Pedir acceso» (siempre); el formulario envía la solicitud; Entrar y
    Registro siguen funcionando. Deja capturas de página entera.
    Contra un servidor de PRUEBA:  node sitio/pruebas/prueba_landing.mjs http://127.0.0.1:8000 [carpeta] */
 import fs from 'node:fs'; import path from 'node:path';
@@ -44,11 +44,11 @@ const rend = await N.js(`const lcp = await new Promise(r => { let v = 0; new Per
 console.log('rendimiento', JSON.stringify(rend));
 N.ok(rend.lcp > 0 && rend.lcp < 2500, `LCP en local por debajo de 2,5 s (${rend.lcp} ms)`);
 N.ok(rend.recursos < 700, `la primera carga sin el video pesa poco (${rend.recursos} KB; JS ${rend.js} KB, CSS ${rend.css} KB)`, rend.imagenesArriba);
-/* los botones de la cabecera y del hero según el registro */
-const cfg = await N.js(`return await (await fetch('/api/config')).json()`);
+/* los botones de la cabecera y del hero: siempre «Pedir acceso» al formulario (acceso por invitación), aunque el registro esté abierto */
 const cta = await N.js(`return [...document.querySelectorAll('[data-cta]')].map(a=>[a.textContent.trim(), a.getAttribute('href')])`);
-N.ok(cta.every(([t, h]) => cfg.registro_abierto ? (t === 'Crear cuenta' && h === '/registro') : (t === 'Pedir acceso' && h === '#acceso')),
-  `los botones dicen «${cfg.registro_abierto ? 'Crear cuenta' : 'Pedir acceso'}» (registro ${cfg.registro_abierto ? 'abierto' : 'cerrado'})`, cta);
+N.ok(cta.length >= 2 && cta.every(([t, h]) => t === 'Pedir acceso' && h === '#acceso'), 'los botones dicen «Pedir acceso» y llevan al formulario', cta);
+N.ok(!(await N.js(`return document.body.innerText.includes('Crear cuenta')`)), 'no aparece «Crear cuenta» en la portada');
+N.ok(await N.js(`return [...document.querySelectorAll('a[href="/entrar"]')].map(a=>a.textContent.trim()).join('|')`).then(t => /Entrar/.test(t) && /Ya tengo cuenta/.test(t)), 'quedan «Entrar» y «Ya tengo cuenta»');
 /* el tema se cambia con el botón */
 const t0 = await N.js(`return getComputedStyle(document.body).backgroundColor`);
 await N.js(`document.querySelector('[data-a=tema]').click(); return 1`); await N.dormir(200);
