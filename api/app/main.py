@@ -58,8 +58,12 @@ async def cabeceras_y_origen(request: Request, siguiente):
     - los .js y .css de /sitio se revalidan siempre (con ?v= cambian de URL en cada despliegue y sin él no se quedan viejos)."""
     if request.scope["path"] == "/mcp":   # el servidor MCP vive en /mcp/: los clientes suelen llamar sin la barra final
         request.scope["path"] = "/mcp/"
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.scope["path"] not in ("/oauth/token", "/oauth/register", "/oauth/revoke"):
-        origen = request.headers.get("origin")   # (token, registro y revocar los llaman otras webs y clientes: llevan su propia comprobación)
+    # /mcp/ no entra con cookies, solo con «Authorization: Bearer» (lo exige el SDK), así que el CSRF no aplica: claude.ai llama desde su
+    # servidor con «Origin: https://claude.ai» y esta defensa lo cortaba con 403 «permission_denied». Token, registro y revocar de OAuth
+    # los llaman otras webs y clientes y llevan su propia comprobación.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.scope["path"].startswith("/mcp/") \
+            and request.scope["path"] not in ("/oauth/token", "/oauth/register", "/oauth/revoke"):
+        origen = request.headers.get("origin")
         if origen and urlparse(origen).netloc != request.headers.get("host"):
             return JSONResponse({"error": "Origen no permitido", "code": "permission_denied"}, 403)
     # enlaces del MCP: salen del origen por el que entró la petición (si no hay OO_URL_PUBLICA)
