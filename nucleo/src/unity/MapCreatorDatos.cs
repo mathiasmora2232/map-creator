@@ -2,7 +2,7 @@
 //   var d = GetComponent<MapCreator.MapCreatorDatos>();
 //   if (d.juego.rol == "enemigo") vida = d.juego.vida;          // datos de juego ya en campos
 //   JsonUtility.FromJson<TuClase>(d.json);                      // todo lo del editor (comportamientos, propiedades…)
-// posicion y giroY están en ejes de Unity; d.json (oo_doc.datos) sigue en los del editor (x de Unity = −x del editor).
+// posicion y giroY están en ejes de Unity; d.json (oo_doc.datos) sigue en los del editor (x de Unity = x del editor, z de Unity = −z del editor).
 // Utilizables (armas, vehículos, herramientas, llaves, consumibles, recogibles):
 //   var u = GetComponent<MapCreator.MapCreatorUtilizable>();
 //   if (u != null && u.datos.clase == "arma") { dano = u.datos.dano; boca = u.disparo; }   // marcadores Agarre, Disparo, Asiento_1…

@@ -96,5 +96,44 @@ else {
   });
   ok(!dif.length, 'la gemela de Python (escalera_plan.py) da lo mismo en ' + casos.length + ' casos', dif.slice(0, 3));
 }
+/* 6. llegada: la última huella toca el borde del piso de arriba y queda a su nivel (informe de Unity, punto 9: hueco de 13 cm en la
+   escalera de la Capilla). Galería: losa a 2,8 m que empieza 13 cm más allá de donde termina la escalera. */
+{
+  const d0 = P.colocar({ v: 2, preset: 'castillo', forma: 'recta', y: 0, alto: 2.8, ancho: 1.2 }, [5, 0], [1, 0]);
+  const gal = (x0, y) => ({ id: 'galeria', y, pts: [[x0, -3], [x0 + 4, -3], [x0 + 4, 3], [x0, 3]] });
+  const r = P.llegada(d0, [gal(5.13, 2.8)]);
+  ok(r && Math.abs(r.hueco - 0.13) < 0.011 && r.desnivel === 0, 've el hueco de 13 cm hasta el borde de la galería', r && [r.hueco, r.desnivel]);
+  ok(r && P.llegada(r.datos, [gal(5.13, 2.8)]) === null, 'recolocada, la escalera llega al borde (no queda hueco)');
+  ok(P.llegada(d0, [gal(5, 2.8)]) === null && P.llegada(d0, [gal(4.9, 2.8)]) === null, 'si ya llega (o la losa la tapa) no cambia nada');
+  const rv = P.llegada(d0, [gal(5, 2.93)]);
+  ok(rv && rv.hueco === 0 && Math.abs(rv.desnivel - 0.13) < 1e-6 && Math.abs(rv.datos.alto - 2.93) < 1e-6 && P.llegada(rv.datos, [gal(5, 2.93)]) === null,
+    'el último peldaño 13 cm por debajo de la galería: sube el alto hasta el piso', rv && [rv.hueco, rv.desnivel, rv.datos.alto]);
+  ok(rv && rv.datos.contrahuella <= 0.18 + 1e-6, 'recolocada, sigue cumpliendo la contrahuella máxima', rv && rv.datos.contrahuella);
+  ok(P.llegada(d0, [gal(5.8, 2.8)]) === null && P.llegada(d0, [gal(5.1, 4)]) === null, 'un piso a más de 60 cm (en planta o en altura) no es su llegada');
+  /* gemela */
+  const casosL = [];
+  for (let i = 0; i < 80; i++) {
+    const d = P.colocar({ v: 2, preset: presets[i % presets.length], forma: formas[i % 4], giro: i % 3 ? 'izq' : 'der', y: +(azar() * 2).toFixed(2), alto: +(1 + azar() * 4).toFixed(2), ancho: +(0.8 + azar()).toFixed(2) },
+      [+(azar() * 10).toFixed(2), +(azar() * 10).toFixed(2)], [Math.cos(i * 0.7), Math.sin(i * 0.7)]);
+    const P2 = P.plan(d), pie = P.pieDe(d), g = d.giroY * Math.PI / 180, tl = P2.forma === 'caracol' ? [-Math.sin(P2.angFin), P2.s * Math.cos(P2.angFin)] : P2.uFin;
+    const dir = [tl[0] * Math.cos(g) + tl[1] * Math.sin(g), -tl[0] * Math.sin(g) + tl[1] * Math.cos(g)], F = P.aMundo(d, pie, P2.fin), gap = +(azar() * 0.5).toFixed(2), b = F.map((v, k) => v + dir[k] * gap);
+    const pts = [[-1, -2], [3, -2], [3, 2], [-1, 2]].map(([a, c]) => [b[0] + dir[0] * (a + 1) - dir[1] * c, b[1] + dir[1] * (a + 1) + dir[0] * c]);
+    casosL.push({ op: 'llegada', d, pisos: [{ id: 'p', y: d.y + d.alto + +(azar() * 0.8 - 0.4).toFixed(2), pts }] });
+  }
+  const pyL = spawnSync('python3', [raiz + '../api/app/escalera_plan.py'], { input: JSON.stringify(casosL), encoding: 'utf8' });
+  if (pyL.status !== 0) ok(false, 'la gemela de Python corre (llegada)', pyL.stderr);
+  else {
+    const rL = JSON.parse(pyL.stdout), difL = [];
+    let hechos = 0;
+    casosL.forEach((k, i) => {
+      const t = P.llegada(JSON.parse(JSON.stringify(k.d)), k.pisos), q = rL[i];
+      if (!t || !q) { if (!!t !== !!q) difL.push([i, t, q]); return; }
+      hechos++;
+      for (const c of ['hueco', 'desnivel']) if (Math.abs(t[c] - q[c]) > 0.0015) { difL.push([i, c, t[c], q[c]]); return; }
+      for (const c of ['x', 'z', 'giroY', 'alto', 'n']) if (Math.abs(t.datos[c] - q.datos[c]) > 0.0015) { difL.push([i, c, t.datos[c], q.datos[c]]); return; }
+    });
+    ok(!difL.length && hechos > 20, 'llegada: la gemela de Python da lo mismo en ' + casosL.length + ' casos (' + hechos + ' con hueco o desnivel)', difL.slice(0, 3));
+  }
+}
 console.log(mal ? mal + ' fallos' : 'todo bien');
 process.exit(mal ? 1 : 0);

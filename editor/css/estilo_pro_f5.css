@@ -44,6 +44,8 @@ body.oo-limpia #centro{grid-template-rows:minmax(0,1fr)!important}
 #insJuego .uf-punto, #insJuego .uf-lista{display:flex;flex-direction:column;gap:4px}
 #insJuego .uf-xyz{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 #insJuego .uf-xyz input[type=number]{width:0;flex:1 1 52px;min-width:48px}
+#insJuego .aviso-ladera{border:1px solid #e0a030;background:rgba(224,160,48,.12);border-radius:6px;padding:8px 10px;margin:0 0 10px}
+#insJuego .aviso-ladera p{margin:0 0 6px}
 #insJuego .uf-xyz label{display:flex;align-items:center;gap:2px;font-size:11px;color:var(--fg2)}
 #insJuego .uf-xyz .bi{flex:none}
 #insJuego .uf-lista>button{align-self:flex-start}

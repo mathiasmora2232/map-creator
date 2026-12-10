@@ -200,8 +200,25 @@
     if (Array.isArray(pedido.obst)) env.obst.push(...pedido.obst);
     return PL.proponer(Object.assign({}, pedido, { datos: Object.assign(datosPedido(pedido.preset, pedido.deHerramienta), pedido.datos || {}) }), env);
   }
+  /* pisos a los que puede llegar una escalera: losas de habitaciones, fundaciones, techos planos y balcones (planta exacta y cara de arriba) */
+  function pisosLlegada(excluir?: string | null) {
+    const out: any[] = [];
+    if (!window.OOAnclajes) return out;
+    for (const o of nv().values()) {
+      if (o.id === excluir) continue; const b = tb(o.tipo), d = o.datos;
+      if (!(b === 'habitacion' || b === 'fundacion' || b === 'balcon' || (b === 'techo' && (!d.forma || d.forma === 'plano')))) continue;
+      const hu = OOAnclajes.huella(o.tipo, d); if (!hu || hu.length < 3) continue;
+      /* cara de arriba donde se pisa (la misma de revisor_obra.ts y de pisos_llegada en espacio.py) */
+      const y = b === 'techo' ? (+d.y || 0) + (d.grosor != null && isFinite(+d.grosor) ? +d.grosor : 0.15) : b === 'balcon' ? (+d.y || 0) + (+d.grosor || 0.2) : OOAnclajes.tope(o.tipo, d);
+      out.push({ id: o.id, pts: hu, y, nombre: (o.props && o.props.nombre) || A.nombreTipo(o.tipo) });
+    }
+    return out;
+  }
   function crear(datos: any, etiqueta?: string) {
-    const d = PL.normalizar(Object.assign({ giroY: 0, v: 2, preset: 'madera' }, datos)); if (d.pie) { PL.conPie(d, d.pie); delete d.pie; }
+    let d = PL.normalizar(Object.assign({ giroY: 0, v: 2, preset: 'madera' }, datos)); if (d.pie) { PL.conPie(d, d.pie); delete d.pie; }
+    /* el solucionador cierra el hueco con el borde del piso de llegada (y lo pone a su nivel) */
+    const r = PL.llegada(d, pisosLlegada());
+    if (r) { d = r.datos; A.pista('La escalera se ajustó para llegar al borde del piso' + (r.hueco ? ' (había ' + Math.round(r.hueco * 100) + ' cm de hueco)' : '') + (Math.abs(r.desnivel) > 0.02 ? ' y a su altura (' + (r.desnivel > 0 ? '+' : '') + Math.round(r.desnivel * 100) + ' cm)' : '') + '.'); }
     return A.crearNuevo('escalera', d, { props: { nombre: 'Escalera' } }, { etiqueta: etiqueta || 'Crear escalera' });
   }
 
@@ -360,5 +377,5 @@
     return out;
   });
 
-  window.OOEscaleraNueva = { maneja, caja: caja_, desfase, partes, huellas, crear, proponer, entorno, borde, deVieja, barandaDe, rutaLado };
+  window.OOEscaleraNueva = { pisosLlegada, maneja, caja: caja_, desfase, partes, huellas, crear, proponer, entorno, borde, deVieja, barandaDe, rutaLado };
 })();

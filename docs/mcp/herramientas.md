@@ -219,6 +219,16 @@ Parámetros: **mapa**, **avisos**, desmarcar, dry_run, submapa.
 {"mapa": "<id del mapa>", "avisos": [{"clase": "se_meten", "id": "n-mapa-abc1", "con": "n-mapa-abc2"}]}
 ```
 
+### `bajar_a_caminable` ✏️
+
+Baja al punto caminable más cercano los objetos de juego (llaves, cofres, enemigos, jefes, objetivos, utilizables) que están en una ladera de más de 40° del terreno, donde no se llega caminando.
+
+Parámetros: **mapa**, ids, dry_run, submapa.
+
+```json
+{"mapa": "<id del mapa>", "ids": ["n-mapa-llave3"], "dry_run": true}
+```
+
 ### `renderizar_mapa` 👁️
 
 Imagen PNG del mapa visto desde arriba (norte arriba, este a la derecha): terreno, suelo base, huella de cada objeto coloreada por su altura y etiquetas de lo grande.

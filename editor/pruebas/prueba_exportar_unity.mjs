@@ -104,13 +104,13 @@ while (q + 512 <= tar.length && tar[q]) { const n = tar.subarray(q, q + 100).toS
 const rutas = T.filter((e) => e.n.endsWith('/pathname')).map((e) => e.d.toString());
 const M = JSON.parse(T.find((e) => e.n.endsWith('/asset') && e.d.subarray(0, 11).toString() === '{"version":').d.toString());
 fs.writeFileSync(path.join(S, 'mapcreator.json'), JSON.stringify(M, null, 1));
-ok(M.version === 2 && /−x/.test(M.ejes), 'manifiesto versión 2 con los ejes explicados');
+ok(M.version === 2 && /−z/.test(M.ejes), 'manifiesto versión 2 con los ejes explicados');
 const mt = M.materiales.find((m) => m.terreno);
 ok(mt && mt.nombre === 'Terreno' && /Texturas\/Terreno\.png$/.test(mt.textura) && rutas.some((r) => /Texturas\/Terreno\.png$/.test(r)), 'terreno con su textura horneada (' + (mt && mt.textura) + ')');
 ok(M.materiales.filter((m) => m.textura).length >= 3, 'materiales con textura: ' + M.materiales.filter((m) => m.textura).map((m) => m.nombre).join(', '));
 const O = (n) => M.objetos.find((o) => o.nombre_completo === n);
 const ent = O('Arco de entrada al cementerio'), dArco = JSON.parse(ent.datos).oo_doc.datos;
-ok(ent.posicion[0] === -dArco.x && ent.posicion[2] === dArco.z, 'posición en ejes de Unity: x = −x del editor (' + ent.posicion + ')');
+ok(ent.posicion[0] === dArco.x && ent.posicion[2] === -dArco.z, 'posición en ejes de Unity: x = x del editor, z = −z (el FBX va girado, sin espejo) (' + ent.posicion + ')');
 const zo = O('E2 Zombi – patrulla – vida 120');
 ok(zo && zo.con_juego && zo.juego.rol === "enemigo" && zo.juego.vida === 120 && zo.juego.comportamiento === "patrulla" && zo.juego.clase === "zombi", 'datos de juego del zombi en campos: ' + JSON.stringify(zo && zo.juego));
 const pa = O('Balcón → Galería de la Capilla (abierta)'), pc = O('Capilla → Mazmorra (necesita LLAVE 7)');
@@ -126,4 +126,12 @@ ok(M.ambiente && M.ambiente.hay && M.ambiente.direccion.length === 3, 'ambiente:
 ok(M.prefabs_objetos === false, 'sin un prefab por objeto salvo que se pida');
 const cs = T.find((e) => e.n.endsWith('/asset') && e.d.includes('class MapCreatorImportador'));
 ok(cs && /BarraVida/.test(cs.d.toString()) && /solo_colision/.test(cs.d.toString()) && /Ambiente\(/.test(cs.d.toString()), 'el importador apaga las barras de vida, usa las rampas y pone el ambiente');
+const fbx = T.find((e) => e.n.endsWith('/asset') && e.d.subarray(0, 18).toString() === 'Kaydara FBX Binary');
+ok(fbx && fbx.d.includes('BarraVida'), 'el FBX del paquete lleva la barra de vida en su propio nodo «BarraVida»');
+/* la llave en la ladera: aviso en la pestaña Juego y «Bajar al punto caminable más cercano» */
+const lad = await js(`const o=[...OOEditor.nuevos().values()].find(o=>o.props&&o.props.nombre==='LLAVE 3'); const L=OOLaderas.enLadera(o);
+  OOEditor.api.seleccionar(['n'+o.id]); const caja=document.createElement('div'); caja.innerHTML=OOLaderas.avisoHtml(o); document.body.appendChild(caja); const b=caja.querySelector('[data-bajar-caminable]');
+  const x0=o.datos.x, z0=o.datos.z; if(b) b.click(); await new Promise(r=>setTimeout(r,600)); caja.remove();
+  const o2=OOEditor.nuevos().get(o.id); return {g:L&&L.pendiente, boton:!!b, movido:Math.hypot(o2.datos.x-x0,o2.datos.z-z0), despues:OOLaderas.enLadera(o2)}`);
+ok(extra.ladera.g <= 40 || (lad.boton && lad.movido > 0.3 && !lad.despues), 'la llave en la ladera: botón «Bajar al punto caminable» y queda en sitio caminable ' + JSON.stringify(lad));
 await N.fin();

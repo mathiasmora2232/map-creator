@@ -35,6 +35,12 @@ async def vida(_app):
     except Exception:
         logging.getLogger("biblioteca").exception("no se pudo sincronizar la biblioteca del sistema")
     try:
+        n = await biblioteca.separar_barras_guardadas()
+        if n:
+            logging.getLogger("biblioteca").info("biblioteca: barra de vida separada en %d modelos guardados", n)
+    except Exception:
+        logging.getLogger("biblioteca").exception("no se pudo separar la barra de vida de los modelos guardados")
+    try:
         await personajes_base.sincronizar_base()
     except Exception:
         logging.getLogger("personajes").exception("no se pudieron cargar los personajes de la base")

@@ -155,6 +155,42 @@ def ficha_limpia(d: dict) -> dict:
     return out
 
 
+async def separar_barras_guardadas() -> int:
+    """Los modelos de piezas guardados antes de separar la barra de vida (informe de Unity, punto 7) la tienen fundida en la malla del
+    cuerpo. Se arreglan al arrancar con `modelos.separar_barra_glb` (solo parte los índices: el modelo se ve igual): el archivo de
+    trabajo de cada asset que habla de barra de vida y las copias que los proyectos tienen de él (o de cualquier modelo con ese nombre).
+    Las versiones publicadas no se tocan: una versión fija nunca cambia. Devuelve cuántos archivos cambió; si ya están, ninguno."""
+    async with db.pool.acquire() as con:
+        assets = await con.fetch("SELECT id, nombre, archivo, piezas::text AS piezas FROM biblioteca_assets WHERE piezas IS NOT NULL")
+        fijos = {r["archivo"] for r in await con.fetch("SELECT archivo FROM asset_versiones")}
+        copias = await con.fetch(
+            "SELECT d.datos->>'nombre' AS nombre, d.datos->>'biblioteca' AS biblioteca, a.ruta FROM documentos d "
+            "JOIN archivos a ON a.proyecto_id = d.proyecto_id AND a.id::text = split_part(d.datos->>'archivo', '/', 2) "
+            "WHERE d.coleccion = 'assets' AND d.datos->>'tipo' = 'modelo'")
+    con_barra = {str(a["id"]) for a in assets if modelos.es_barra_vida(a["nombre"]) or modelos.es_barra_vida(a["piezas"])}
+    rutas = [a["archivo"] for a in assets if str(a["id"]) in con_barra and a["archivo"] not in fijos]
+    rutas += [c["ruta"] for c in copias if c["biblioteca"] in con_barra or modelos.es_barra_vida(c["nombre"])]
+
+    def arreglar(rutas_) -> int:
+        n = 0
+        for rel in dict.fromkeys(rutas_):
+            f = config.DIR_ARCHIVOS / rel
+            try:
+                bruto = f.read_bytes()
+            except OSError:
+                continue
+            if b'"BarraVida"' in bruto:
+                continue
+            nuevo = modelos.separar_barra_glb(bruto)
+            if nuevo:
+                tmp = f.with_suffix(".tmp")
+                tmp.write_bytes(nuevo)
+                tmp.replace(f)
+                n += 1
+        return n
+    return await asyncio.to_thread(arreglar, rutas)
+
+
 async def sincronizar_sistema() -> int:
     """Carga los .glb de la carpeta de la biblioteca (autor del sistema). Devuelve cuántos hay."""
     origen = Path(config.DIR_BIBLIOTECA)

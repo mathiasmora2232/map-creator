@@ -118,6 +118,35 @@ async def main():
         comprobar("hundido" in txt or "apoyado" in txt, "el revisor ve el zombi enterrado (%s)" % txt[:300])
         comprobar(yz is not None and abs(yz - loma(9, 0)) < 0.15, "…y lo sube al terreno solo (%s)" % yz)
 
+        # objetos de juego en una ladera de 60° (informe de Unity, punto 8): aviso al colocar y bajar_a_caminable
+        p2 = await m.llamar("crear_mapa", nombre="Acantilado", ancho=60, largo=40)
+        pid2, mapa2 = p2["id"], p2["mapa_interno"]
+        cuesta = lambda x, z: 0 if x < 5 else min(5, x - 5) * 1.732  # noqa: E731
+        n = 61
+        a2 = [round(cuesta(-30 + i, -30 + j) * 100) for j in range(n) for i in range(n)]
+        st, _ = ana.j("PUT", "/api/db/terreno/hm-" + mapa2, {"x0": -30, "z0": -30, "paso": 1, "nx": n, "nz": n, "agua": -1, "mapa": mapa2,
+                                                            "alturas": base64.b64encode(struct.pack("<%dh" % len(a2), *a2)).decode()}, cab={"X-OO-Proyecto": pid2})
+        comprobar(st == 200, "guarda un terreno con una cuesta de 60° (%s)" % st)
+        r = await m.llamar("colocar_asset", mapa=pid2, objetos=[{"tipo": "caja_madera", "x": 7.5, "z": 0, "nombre": "LLAVE 3"},
+                                                                {"tipo": "caja_madera", "x": -5, "z": 0, "nombre": "Cofre del patio"}])
+        comprobar("ladera" in json.dumps(r, ensure_ascii=False) and "LLAVE 3" in json.dumps(r, ensure_ascii=False),
+                  "al colocar la llave en la cuesta avisa de la ladera (%s)" % str(r.get("revision"))[:300])
+        llave = r["ids"][0]
+        e = await m.llamar("bajar_a_caminable", mapa=pid2, dry_run=True)
+        comprobar(len(e.get("movidos", [])) == 1 and e["movidos"][0]["id"] == llave, "dry_run: movería solo la llave (%s)" % str(e)[:300])
+        v = await m.llamar("listar_objetos", mapa=pid2)
+        comprobar(abs(next(o["x"] for o in v["objetos"] if o["id"] == llave) - 7.5) < 0.01, "dry_run no mueve nada")
+        e = await m.llamar("bajar_a_caminable", mapa=pid2)
+        v = await m.llamar("listar_objetos", mapa=pid2)
+        o = next(o for o in v["objetos"] if o["id"] == llave)
+        comprobar((o["x"] <= 4.5 or o["x"] >= 10.5) and abs(o["y"] - cuesta(o["x"], o["z"])) < 0.1,
+                  "bajar_a_caminable la deja fuera de la cuesta y apoyada en el terreno (%s, %s)" % (o["x"], o["y"]))
+        rv = await m.llamar("revisar_mapa", mapa=pid2)
+        comprobar("ladera" not in json.dumps(rv, ensure_ascii=False), "después, revisar_mapa ya no avisa de laderas")
+        e = await m.llamar("deshacer", mapa=pid2)
+        v = await m.llamar("listar_objetos", mapa=pid2)
+        comprobar(abs(next(o["x"] for o in v["objetos"] if o["id"] == llave) - 7.5) < 0.01, "deshacer la devuelve (%s)" % str(e)[:200])
+
     print("\nfallos=%d" % cliente.fallos)
     sys.exit(1 if cliente.fallos else 0)
 

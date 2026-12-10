@@ -83,6 +83,7 @@
     }
     const u = utilizableDe(o), propio = o.props && o.props.utilizable, cat = catalogoDe(o), as = assetDe(o);
     const origen = !u ? '' : propio ? 'cambiado en este objeto' : as ? 'del asset' : cat ? 'del catálogo' : '';
+    h += window.OOLaderas ? OOLaderas.avisoHtml(o) : '';
     h += `<h2>${svg('mano')} Uso en el juego <small>${esc(A.nombreEntidades(A.sel))}</small></h2>
       <label class="campo ancho"><span>Es</span><select data-ut-clase><option value="">Prop (decoración, sin comportamiento)</option>${Object.entries(TABLA.utilizables).map(([k, c]: any) => `<option value="${k}"${u && u.clase === k ? ' selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>`;
     if (u) {

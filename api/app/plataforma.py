@@ -786,9 +786,26 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             id_s = nuevo_id(mapa) + "s" + str(j) + str(k)
             docs.append((id_s, doc_nuevo(mapa, id_s, tipo_s, ds, usuario["nombre"], {"ia": True, "nombre": "Salida al balcón"})))
             ids.append(id_s)
+    if any(d.get("tipo") == "escalera" for _, d in docs):
+        await _escaleras_hasta_el_piso(pid, mapa, docs)
     if docs:
         await escribir(pid, {"cambios": docs}, usuario["id"])
     return {"creados": len(ids), "ids": ids, **({"errores": errores} if errores else {})}
+
+
+CAMPOS_LLEGADA = ("x", "z", "giroY", "alto", "n", "contrahuella", "huella", "sx", "sy", "sz")
+
+
+async def _escaleras_hasta_el_piso(pid, mapa: str, docs: list) -> None:
+    """El solucionador de escaleras (escalera_plan.llegada): cada escalera nueva termina en el borde del piso de arriba y a su nivel,
+    con los pisos que ya hay y los que se crean en la misma llamada (informe de Unity del 2026-12-10, punto 9)."""
+    from . import espacio
+    em = await espacio.cargar(pid, mapa, {d.get("id_objeto") or k: d for k, d in docs})
+    for j, (k, d) in enumerate(docs):
+        o = em.objetos.get(d.get("id_objeto") or k) if d.get("tipo") == "escalera" else None
+        r = espacio.llegada_escalera(em, o) if o else None
+        if r:
+            docs[j] = (k, dict(d, datos=dict(d["datos"], **{c: r["datos"][c] for c in CAMPOS_LLEGADA if c in r["datos"]})))
 
 
 async def _docs_por_ids(pid, ids: list[str]) -> dict:
