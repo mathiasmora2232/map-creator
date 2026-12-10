@@ -103,7 +103,8 @@
   let arr: any = null;      // arrastre en curso
   let ultima: any = null;   // última asa usada (para escribir la medida)
   let tecleo = '';
-  const activaCaja = () => !pm && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
+  const paredesPts = () => !!(window.OOParedesPuntos && OOParedesPuntos.activo());
+  const activaCaja = () => !pm && !paredesPts() && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
 
   function cajaSel(keys = A.sel): any {
     if (!keys.length) return null;
@@ -484,7 +485,7 @@
     escalar, exacto, /** caja de la selección: mn y mx en sus ejes (los del objeto si es uno) y, para comparar entre cambios, mundo = mn/mx + origen si no está girado */
     cajaSel: () => { const c = cajaSel(); if (!c) return null; const g = Math.abs(c.q.w) > 0.99999; return { mn: c.mn.toArray().map(r3), mx: c.mx.toArray().map(r3), o: c.O.toArray().map(r3), mundo: g ? { mn: c.mn.clone().add(c.O).toArray().map(r3), mx: c.mx.clone().add(c.O).toArray().map(r3) } : null }; }, refrescar: programar,
     /** el gizmo de escalar lo lleva la caja (editor.ts no engancha el suyo) */
-    tomaGizmo: () => activaCaja() || !!pm, tapaAsas: () => !!pm || activaCaja(),
+    tomaGizmo: () => activaCaja() || !!pm || paredesPts(), tapaAsas: () => !!pm || activaCaja() || paredesPts(),
     convertir, convertible, entrarPuntos, salirPuntos, puntos: () => { const o = objPm(); return o ? ptsMundo(o).map(p => p.map(r3)) : null; }, moverPunto, insertarPunto, quitarPunto, forma,
     elegirPunto: (i: number) => { if (pm) { pm.sel = i; pintarPuntos(); pintarPanel(); } },
     entrarGrupo, salirGrupo, get grupoAbierto() { return gAb ? gAb.gid : null; }, dentroDeGrupo: (k: string) => !!gAb && gAb.miembros.has(k),

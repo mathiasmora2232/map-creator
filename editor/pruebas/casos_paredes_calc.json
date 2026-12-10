@@ -1,0 +1,636 @@
+[
+ {
+  "nombre": "mover extremo final 4 m más lejos",
+  "entrada": {
+   "calc": "pared_mover_extremo",
+   "id": "w1",
+   "datos": {
+    "x": 5,
+    "y": 0,
+    "z": 0,
+    "giroY": 0,
+    "sx": 10,
+    "sy": 2.6,
+    "sz": 0.2
+   },
+   "cual": 1,
+   "p": [
+    14,
+    0
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 14,
+      "sy": 2.6,
+      "sz": 0.2,
+      "x1": 0,
+      "z1": 0,
+      "x2": 14,
+      "z2": 0
+     }
+    }
+   ],
+   "aberturas": [],
+   "avisos": []
+  }
+ },
+ {
+  "nombre": "mover extremo inicial: gira la pared",
+  "entrada": {
+   "calc": "pared_mover_extremo",
+   "id": "w1",
+   "datos": {
+    "x": 5,
+    "y": 0,
+    "z": 0,
+    "giroY": 0,
+    "sx": 10,
+    "sy": 2.6,
+    "sz": 0.2
+   },
+   "cual": 0,
+   "p": [
+    2,
+    -6
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 6,
+      "y": 0,
+      "z": -3,
+      "giroY": -36.87,
+      "sx": 10,
+      "sy": 2.6,
+      "sz": 0.2,
+      "x1": 2,
+      "z1": -6,
+      "x2": 10,
+      "z2": 0
+     }
+    }
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 4.4,
+      "y": 0,
+      "z": -4.2,
+      "giroY": -36.87,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ],
+   "avisos": []
+  }
+ },
+ {
+  "nombre": "partir recta en el centro",
+  "entrada": {
+   "calc": "pared_partir",
+   "id": "w1",
+   "datos": {
+    "x": 5,
+    "y": 0,
+    "z": 0,
+    "giroY": 0,
+    "sx": 10,
+    "sy": 2.6,
+    "sz": 0.2
+   },
+   "u": 5,
+   "ids": [
+    "w2"
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 2.5,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 5,
+      "sy": 2.6,
+      "sz": 0.2,
+      "x1": 0,
+      "z1": 0,
+      "x2": 5,
+      "z2": 0
+     }
+    },
+    {
+     "id": "w2",
+     "datos": {
+      "x": 7.5,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 5,
+      "sy": 2.6,
+      "sz": 0.2,
+      "x1": 5,
+      "z1": 0,
+      "x2": 10,
+      "z2": 0
+     }
+    }
+   ],
+   "aberturas": [
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w2",
+      "muro_alto": 2.6,
+      "soporte": {
+       "tipo": "pared",
+       "id": "w2"
+      }
+     }
+    }
+   ],
+   "avisos": [],
+   "largos": [
+    5,
+    5
+   ]
+  }
+ },
+ {
+  "nombre": "curvar 2 m hacia la normal",
+  "entrada": {
+   "calc": "pared_curvar",
+   "id": "w1",
+   "datos": {
+    "x": 5,
+    "y": 0,
+    "z": 0,
+    "giroY": 0,
+    "sx": 10,
+    "sy": 2.6,
+    "sz": 0.2
+   },
+   "p": [
+    5,
+    2
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 5,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 10,
+      "sy": 2.6,
+      "sz": 0.2,
+      "curva": 2,
+      "x1": 0,
+      "z1": 0,
+      "x2": 10,
+      "z2": 0
+     }
+    }
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 2.827,
+      "y": 0,
+      "z": 1.667,
+      "giroY": -17.441,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7.173,
+      "y": 0,
+      "z": 1.667,
+      "giroY": 17.441,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ],
+   "avisos": [],
+   "flecha": 2,
+   "radio": 7.25,
+   "largo": 11.035
+  }
+ },
+ {
+  "nombre": "partir curva por la mitad del arco",
+  "entrada": {
+   "calc": "pared_partir",
+   "id": "w1",
+   "datos": {
+    "x": 5,
+    "y": 0,
+    "z": 0,
+    "giroY": 0,
+    "sx": 10,
+    "sy": 2.6,
+    "sz": 0.2,
+    "curva": 2
+   },
+   "u": 5.517342468129291,
+   "ids": [
+    "w2"
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 2.827,
+      "y": 0,
+      "z": 1.667,
+      "giroY": -17.441,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7.173,
+      "y": 0,
+      "z": 1.667,
+      "giroY": 17.441,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 2.5,
+      "y": 0,
+      "z": 1,
+      "giroY": -21.801,
+      "sx": 5.385,
+      "sy": 2.6,
+      "sz": 0.2,
+      "curva": 0.519,
+      "x1": 0,
+      "z1": 0,
+      "x2": 5,
+      "z2": 2
+     }
+    },
+    {
+     "id": "w2",
+     "datos": {
+      "x": 7.5,
+      "y": 0,
+      "z": 1,
+      "giroY": 21.801,
+      "sx": 5.385,
+      "sy": 2.6,
+      "sz": 0.2,
+      "curva": 0.519,
+      "x1": 5,
+      "z1": 2,
+      "x2": 10,
+      "z2": 0
+     }
+    }
+   ],
+   "aberturas": [
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7.173,
+      "y": 0,
+      "z": 1.667,
+      "giroY": 17.441,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w2",
+      "muro_alto": 2.6,
+      "soporte": {
+       "tipo": "pared",
+       "id": "w2"
+      }
+     }
+    }
+   ],
+   "avisos": [],
+   "largos": [
+    5.517,
+    5.517
+   ]
+  }
+ },
+ {
+  "nombre": "quitar el punto entre dos paredes",
+  "entrada": {
+   "calc": "pared_quitar_punto",
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 2.5,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 5,
+      "sy": 2.6,
+      "sz": 0.2
+     }
+    },
+    {
+     "id": "w2",
+     "datos": {
+      "x": 7.5,
+      "y": 0,
+      "z": 0.5,
+      "giroY": -11.31,
+      "sx": 5.099,
+      "sy": 2.6,
+      "sz": 0.2
+     }
+    }
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "giroY": 0,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7.5,
+      "y": 0,
+      "z": 0.5,
+      "giroY": -11.31,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w2",
+      "muro_alto": 2.6
+     }
+    }
+   ]
+  },
+  "salida": {
+   "ok": true,
+   "paredes": [
+    {
+     "id": "w1",
+     "datos": {
+      "x": 5,
+      "y": 0,
+      "z": 0.5,
+      "giroY": -5.711,
+      "sx": 10.05,
+      "sy": 2.6,
+      "sz": 0.2,
+      "x1": 0,
+      "z1": 0,
+      "x2": 10,
+      "z2": 1
+     }
+    }
+   ],
+   "quitar": [
+    "w2"
+   ],
+   "aberturas": [
+    {
+     "id": "dp",
+     "tipo": "puerta",
+     "datos": {
+      "x": 2.97,
+      "y": 0,
+      "z": 0.297,
+      "giroY": -5.711,
+      "sx": 0.9,
+      "sy": 2.1,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6
+     }
+    },
+    {
+     "id": "dv",
+     "tipo": "ventana",
+     "datos": {
+      "x": 7.475,
+      "y": 0,
+      "z": 0.748,
+      "giroY": -5.711,
+      "sx": 1.2,
+      "sy": 1.2,
+      "alfeizar": 0.9,
+      "sz": 0.2,
+      "muro": "w1",
+      "muro_alto": 2.6,
+      "soporte": {
+       "tipo": "pared",
+       "id": "w1"
+      }
+     }
+    }
+   ],
+   "avisos": [],
+   "punto": [
+    5,
+    0
+   ]
+  }
+ }
+]

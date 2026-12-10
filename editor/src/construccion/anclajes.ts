@@ -82,6 +82,7 @@
   function medioAncho(b?, x?) { return b === 'hueco' ? Math.max(0.05, +x.sx || 1) / 2 : (+x.sx || 0.9) / 2 + MARCO; }
   /* pega una abertura a la línea de su pared, dentro de su largo y de su alto */
   function pegarAPared(x?, W?, b?, avisos?) {
+    if (window.OOParedesCalc) { const r = OOParedesCalc.pegar(W, b, x); Object.assign(x, r.datos); avisos.push(...r.avisos); return; } /* paredes_calc.ts: también sobre el arco de una pared curva */
     const { ux, uz, L } = ejePared(W);
     let u = ((+x.x || 0) - W.x) * ux + ((+x.z || 0) - W.z) * uz; const lim = L / 2 - medioAncho(b, x) - 0.02;
     if (lim < 0) {
@@ -97,6 +98,7 @@
   }
   /* nueva posición de algo anclado a la pared Wo → Wn: conserva la distancia al extremo que no se movió (o al centro si se movió entera) */
   function nuevoEnPared(Wo?, Wn?, x?, b?, avisos?) {
+    if (window.OOParedesCalc && ABERTURAS.includes(b)) { const r = OOParedesCalc.reubicar(Wo, Wn, b, x); Object.assign(x, r.datos); avisos.push(...r.avisos); return; }
     const o = ejePared(Wo), n = ejePared(Wn);
     const dx = (+x.x || 0) - Wo.x, dz = (+x.z || 0) - Wo.z, u = dx * o.ux + dz * o.uz, w = -dx * o.uz + dz * o.ux;
     const sO = [Wo.x - o.ux * o.L / 2, Wo.z - o.uz * o.L / 2], eO = [Wo.x + o.ux * o.L / 2, Wo.z + o.uz * o.L / 2];
