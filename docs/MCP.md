@@ -8,7 +8,9 @@ guardar versiones, exportar e importar proyectos y usar la biblioteca. Cada herr
 
 ### claude.ai (conector con OAuth)
 
-En claude.ai: **Ajustes → Conectores → Añadir conector personalizado**, con la dirección `https://map-creator.stellarcodestudio.com/mcp`.
+El botón **Conectar con Claude** de Cuenta → Conexiones abre claude.ai con el conector ya rellenado
+(`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Map%20Creator&connectorUrl=<url>`). A mano:
+**Ajustes → Conectores → Añadir conector personalizado**, con la dirección `https://map-creator.stellarcodestudio.com/mcp`.
 claude.ai abre Map Creator, entras con tu cuenta (el registro sigue cerrado: solo cuentas que ya existen) y aceptas la pantalla de permiso,
 que dice qué podrá hacer la app con tus permisos de ahora. No hace falta token. En **Cuenta → Conexiones** ves las apps conectadas
 (cuándo se usaron) y las quitas al momento.
@@ -46,6 +48,50 @@ claude mcp add --transport http map-creator https://map-creator.stellarcodestudi
 
 Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El mismo token sirve para la API REST
 (`Authorization: Bearer mc_…`), pero no para crear más tokens.
+
+### Otros clientes: ChatGPT, Codex y Gemini
+
+Mismo servidor y misma dirección; los tres hablan MCP por HTTP «streamable». Comprobado con la documentación de cada uno el 2026-12-10;
+la prueba `api/pruebas/prueba_mcp_clientes.py` simula el flujo de cada uno (sin red externa).
+
+| Cliente | Cómo entra | Vuelta de OAuth | Notas |
+|---|---|---|---|
+| ChatGPT (web) | OAuth (registro dinámico, PKCE S256, `resource`, refresco) | `https://chatgpt.com/connector_platform_oauth_redirect` (la fija, porque anunciamos `iss`) | Business, Enterprise y Edu. No acepta token Bearer. Registra un cliente por conexión desde IPs de OpenAI. Pide confirmar lo que no es `readOnlyHint`. |
+| Codex (CLI y extensión) | OAuth con `codex mcp login`, o token con `bearer_token_env_var` | `http://127.0.0.1:<puerto>/callback` | `~/.codex/config.toml`, lo comparten CLI y extensión. |
+| Gemini CLI | OAuth con `/mcp auth`, o token en `headers` | `http://localhost:<puerto>/oauth/callback` (puerto nuevo en cada entrada) | `httpUrl` (no `url`, que es SSE). Comprueba `iss`. Oculta las variables con TOKEN en el nombre: el token va escrito. Pasa las imágenes al modelo. |
+| Gemini (web) | OAuth (registro dinámico) | la suya (https) | Settings → Connected Apps → Custom apps. Solo cuentas personales en EE. UU., en inglés. |
+
+```bash
+# ChatGPT: chatgpt.com/plugins → + → Add custom MCP server → la dirección, autenticación OAuth
+# Codex
+codex mcp add map-creator --url https://map-creator.stellarcodestudio.com/mcp
+codex mcp login map-creator
+# Gemini CLI
+gemini mcp add --transport http map-creator https://map-creator.stellarcodestudio.com/mcp   # y dentro: /mcp auth map-creator
+```
+
+```toml
+# Codex con token (~/.codex/config.toml)
+[mcp_servers.map-creator]
+url = "https://map-creator.stellarcodestudio.com/mcp"
+bearer_token_env_var = "MAP_CREATOR_TOKEN"
+```
+
+```json
+{ "mcpServers": { "map-creator": { "httpUrl": "https://map-creator.stellarcodestudio.com/mcp",
+  "headers": { "Authorization": "Bearer mc_…" } } } }
+```
+
+Lo que se ajustó para ellos (`oauth.py`, `mcp_servidor.py`):
+- Se anuncia `authorization_response_iss_parameter_supported` (la vuelta ya llevaba `iss`).
+- Las vueltas a la propia máquina valen con cualquier puerto (RFC 8252), no así las https.
+- `resource` es opcional (RFC 8707): Codex puede no mandarlo.
+- `offline_access` se acepta y se ignora: el refresco se da siempre.
+- Las vueltas a chatgpt.com, claude.ai y Google tienen su propio cupo de registros por IP (500/h), aparte del de las demás (20/h).
+- Los esquemas de las herramientas salen sin `anyOf` con `null` (`esquema_compatible`): un opcional `X | None` se publica como `X` fuera de
+  `required`. Pydantic sigue validando y aceptando `null`.
+
+No existe enlace para precargar el conector en ChatGPT, Codex ni Gemini: por eso el panel copia la dirección o el comando.
 
 ## Herramientas
 

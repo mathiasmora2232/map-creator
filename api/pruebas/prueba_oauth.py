@@ -164,8 +164,8 @@ async def main():
     comprobar(st == 302 and qs(loc).get("error") == "invalid_request", "sin PKCE vuelve con invalid_request")
     st, loc, _ = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(params(cid, reto, resource="https://otro.example/mcp")))
     comprobar(st == 302 and qs(loc).get("error") == "invalid_target", "un resource que no es este MCP: invalid_target")
-    st, loc, _ = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(params(cid, reto, resource=None)))
-    comprobar(st == 302 and qs(loc).get("error") == "invalid_target", "sin resource: invalid_target")
+    st, loc, cuerpo = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(params(cid, reto, resource=None)))
+    comprobar(st == 200 and "quiere usar tu Map Creator" in cuerpo, "sin resource (RFC 8707 lo deja opcional): pantalla de permiso para este MCP")
 
     st, loc, pagina = autorizar(ana, cid, reto, decision="cancelar")
     comprobar("Claude de prueba quiere usar tu Map Creator" in pagina and "Nunca publica" in pagina, "la pantalla de permiso dice quién y qué podrá hacer")

@@ -61,6 +61,13 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   se ejecutan sin escribir, el resto solo comprueba) y todo lo que escribe una llamada va a un lote (`operaciones.contexto`). Escenarios
   del encargo: `prueba_mcp_completo.py`; `docs/mcp/herramientas.md` lo genera `gen_herramientas_md.py` (correrlo si cambias herramientas). Las
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
+- Cuenta → Conexiones (`sitio/src/panel/vistas/conexiones.ts`): «Conectar con Claude» abre
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Map%20Creator&connectorUrl=<OO_URL_PUBLICA>/mcp` (el diálogo
+  sale rellenado; mismo enlace que Saldo Vivo) y el comando de Claude Code va sin token (OAuth con `/mcp`); además ChatGPT, Codex y Gemini
+  con su configuración exacta y botón Copiar. Prueba: `node sitio/pruebas/prueba_conexiones_nav.mjs <url>`.
+- ChatGPT, Codex y Gemini CLI (docs/MCP.md → «Otros clientes»): `iss` anunciado, vueltas loopback con cualquier puerto, `resource`
+  opcional, cupo de registros aparte para chatgpt.com/claude.ai/Google y esquemas sin `anyOf`/`null` (`esquema_compatible` en
+  `mcp_servidor.py`: una herramienta nueva sale así sola). Prueba: `api/pruebas/prueba_mcp_clientes.py` (como `prueba_oauth.py`).
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
 - Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las
@@ -227,7 +234,8 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Enlaces de invitación: el token va también cifrado (`api/app/cifrado.py`, AES-GCM, clave `OO_CLAVE_SERVIDOR` o
   `<OO_DIR_ARCHIVOS>/.clave_servidor`) para volver a mostrarlo; se sigue buscando por `token_hash`. Los de registro llevan `cuenta_rol` y
   `cuenta_permisos` (migración 024), que aplica `registro` en `cuenta.py`; nunca «admin». Pruebas: `prueba_enlaces_registro.py` y
-  `node sitio/pruebas/prueba_admin_enlaces_nav.mjs <url> [capturas]`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
+  `node sitio/pruebas/prueba_admin_enlaces_nav.mjs <url> [capturas]`.
+- Pruebas de sesiones y administración: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
 ## Portada, miniaturas y pantallas

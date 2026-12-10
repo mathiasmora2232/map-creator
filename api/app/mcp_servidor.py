@@ -1777,5 +1777,28 @@ async def editar_juego(juego: str, titulo: str | None = None, subtitulo: str | N
         raise ToolError(_msg(e))
 
 
+def esquema_compatible(s):
+    """Esquema de una herramienta que pasa los validadores estrictos (ChatGPT, Gemini): un opcional `X | None` sale como X sin el
+    `anyOf` con `null` ni `default: null` (sigue opcional porque no está en `required`; los argumentos los valida pydantic aparte y
+    `null` se sigue aceptando). Nada más cambia."""
+    if isinstance(s, list):
+        return [esquema_compatible(x) for x in s]
+    if not isinstance(s, dict):
+        return s
+    s = {k: esquema_compatible(v) for k, v in s.items()}
+    variantes = s.get("anyOf")
+    if isinstance(variantes, list):
+        sin_null = [v for v in variantes if not (isinstance(v, dict) and v.get("type") == "null")]
+        if len(sin_null) == 1 and len(sin_null) < len(variantes) and isinstance(sin_null[0], dict):
+            resto = {k: v for k, v in s.items() if k != "anyOf" and not (k == "default" and v is None)}
+            s = {**sin_null[0], **resto}
+    elif "default" in s and s["default"] is None:
+        del s["default"]
+    return s
+
+
+for _t in mcp._tool_manager.list_tools():
+    _t.parameters = esquema_compatible(_t.parameters)
+
 app = mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
                               transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
