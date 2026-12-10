@@ -29,10 +29,12 @@ from . import config, db, espacio, oauth, permisos, personajes as PJ, plataforma
 from . import operaciones as OPS
 from . import piezas as PZ
 from . import ordenar as ORD
+from . import publicaciones as PUBL
+from . import publicar as PUB
 from .rutas import biblioteca as BIB
 from .seguridad import auditar, exigir_rol, parsear_uuid, usuario_de_token
 
-INSTRUCCIONES_MODELO = """Un modelo 3D con piezas se guarda en Mis assets, siempre privado (publicar lo decide la persona). Piezas en metros, con la base del modelo
+INSTRUCCIONES_MODELO = """Un modelo 3D con piezas se guarda en Mis assets, siempre privado (publicar lo decide la persona: publicar_assets). Piezas en metros, con la base del modelo
 en y = 0: cada pieza tiene forma, centro [x, y, z] (el centro de la pieza, así que una caja de alto 1 apoyada en el suelo va en y = 0.5),
 tamano [ancho X, alto Y, fondo Z], giro [rx, ry, rz] en grados, y material o color #rrggbb, rugosidad, metal, opacidad, brillo (luces).
 Formas (los puntos van de 0 a 1 dentro del tamaño de la pieza):
@@ -81,7 +83,9 @@ Flujo típico: listar_mapas o crear_mapa → ver_mapa (límites, capas y qué ha
 listar_assets → colocar_asset / construir / crear_objeto → editar_objetos → guardar_version antes de cambios grandes. Las escrituras son todo o
 nada y quedan en el historial (ver_historial, deshacer); dry_run=true dice qué cambiaría sin tocar nada y si_version {id: v} evita pisar
 cambios de otra persona. Lo borrado va a la papelera (restaurar_papelera). El terreno procedural (generar_terreno) y las exportaciones 3D los
-calcula el editor del navegador: quedan pedidos y se hacen al abrir el mapa (enlace `editor` de ver_mapa). Nada se publica desde aquí.
+calcula el editor del navegador: quedan pedidos y se hacen al abrir el mapa (enlace `editor` de ver_mapa). Publicar (compartir con quien tiene cuenta) solo con publicar_assets y solo si el token tiene el
+permiso «Publicar», que la persona activa en la web (Cuenta → Conexiones); nunca por tu cuenta: pruébalo antes con dry_run=true y publica
+solo lo que la persona pidió.
 
 """ + plataforma.INSTRUCCIONES_ESPACIO + "\n\n" + INSTRUCCIONES_MODELO
 
@@ -94,11 +98,13 @@ class Verificador:
     async def verify_token(self, token: str) -> AccessToken | None:
         if token.startswith("mco_"):
             f = await oauth.usuario_de_acceso(token)
-            return AccessToken(token=token, client_id="oauth", scopes=[oauth.SCOPE], subject=str(f["id"]), claims={"app": f["app"]}) if f else None
+            return AccessToken(token=token, client_id="oauth", scopes=[oauth.SCOPE], subject=str(f["id"]),
+                               claims={"app": f["app"], "publicar": bool(f["token_publicar"])}) if f else None
         if not token.startswith("mc_"):
             return None
         u = await usuario_de_token(token)
-        return AccessToken(token=token, client_id="map-creator", scopes=[oauth.SCOPE], subject=str(u["id"])) if u else None
+        return AccessToken(token=token, client_id="map-creator", scopes=[oauth.SCOPE], subject=str(u["id"]),
+                           claims={"publicar": bool(u["token_publicar"])}) if u else None
 
 
 # Dirección absoluta solo para quien la tiene configurada. Nunca se inventa una (localhost): sin OO_URL_PUBLICA los enlaces salen del origen
@@ -172,6 +178,7 @@ PERMISOS_HERRAMIENTAS: dict[str, list] = {
     "crear_asset": [("assets", _ED)],
     "crear_asset_desde_seleccion": [(("assets", "piezas"), _ED), ("mapas", _V)],
     "editar_asset": [(("assets", "piezas"), _ED)],
+    "publicar_assets": [(("assets", "piezas", "personajes"), "publicar")],   # y cada id, el nivel de su sección (publicar.py)
     "aplicar_override_a_prefab": [("piezas", _ED), ("mapas", _ED)],
     **{h: [("piezas", _V), ("mapas", _ED)] for h in ("revertir_instancia", "desvincular_instancia")},
     # personajes
@@ -1407,12 +1414,14 @@ async def ver_historial(mapa: str = "", asset: str = "", limite: int = 30, subma
             # auditoría 2: con una pieza propia decía «no existe o no es público». Las piezas no guardan versiones viejas: su versión de
             # ahora y cuántas copias tiene (actualizar_copias las pone al día)
             return {"asset": asset, "clase": "pieza", "version": pz["version"], "actualizado": pz["actualizado"], "copias": pz["copias"],
+                    "publicaciones": await PUBL.de(parsear_uuid(pz["id"])) if pz.get("mia") else [],
                     "versiones": [{"version": pz["version"], "nombre": pz["nombre"], "creado": pz["actualizado"], "actual": True}],
                     "nota": "Las piezas no guardan sus versiones anteriores; cada cambio sube la versión y sus copias se ponen al día con "
                             "editar_asset(actualizar_copias=true)."}
         _comprobar(u, [("assets", _V)])
         h = await _llamar(BIB.historial_trabajo, asset, u)
-        return {"asset": asset, "versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h]}
+        return {"asset": asset, "versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h],
+                "publicaciones": await PUBL.de(parsear_uuid(asset))}
     if not mapa:
         raise ToolError("Pasa mapa o asset.")
     _comprobar(u, [("mapas", _V)])
@@ -1469,7 +1478,40 @@ async def importar_mapa(exportacion_json: str, nombre: str | None = None) -> dic
 
 # ───────────── assets y piezas ─────────────
 
-NO_PUBLICAR = "Nada se publica desde el asistente: queda guardado y privado. Para compartirlo, la persona usa Publicar en «Mis assets» (ve antes cómo lo verán los demás)."
+NO_PUBLICAR = ("Se guarda siempre privado. Para publicarlo, llama después a publicar_assets (o editar_asset con publicar=true): necesita el "
+               "permiso «Publicar» del token, que la persona activa en Cuenta → Conexiones.")
+AVISO_PERMISO = ("Este token no tiene el permiso «Publicar» (viene apagado). La persona lo activa en la web: Cuenta → Conexiones, en este "
+                 "token o en la app conectada. Despublicar y dry_run no lo necesitan.")
+CHAT_NO_PUBLICA = "Desde el chat de la web no se publica: usa Publicar en Mis assets, Piezas o Personajes."
+
+
+def _token_publica() -> bool:
+    """¿La llamada puede publicar? Solo un token (personal u OAuth) con el permiso «Publicar» encendido; el chat del panel, nunca."""
+    if usuario_sesion.get():
+        return False
+    t = get_access_token()
+    return bool(t is not None and t.claims and t.claims.get("publicar"))
+
+
+async def _publicar_ids(u, ids: list[str], publico: bool, actualizar_publica: bool | None, ensayo: bool) -> dict:
+    if not ids:
+        raise ToolError("Pasa al menos un id (de listar_assets o buscar_personajes).")
+    if len(ids) > 50:
+        raise ToolError("Como mucho 50 ids por llamada.")
+    puede = _token_publica()
+    if publico and not ensayo and not puede:
+        raise ToolError(CHAT_NO_PUBLICA if usuario_sesion.get() else AVISO_PERMISO)
+    res = await PUB.lote(u, ids, publico, actualizar_publica, ensayo)
+    resumen: dict[str, int] = {}
+    for r in res:
+        resumen[r["estado"]] = resumen.get(r["estado"], 0) + 1
+    out: dict[str, Any] = {"resultados": res, "resumen": resumen}
+    if ensayo:
+        out.update(dry_run=True, no_se_guardo_nada=True)
+        if publico and not puede:
+            out["permiso_publicar"] = False
+            out["aviso_permiso"] = CHAT_NO_PUBLICA if usuario_sesion.get() else AVISO_PERMISO
+    return out
 
 
 def _enlaces_asset(aid: str) -> dict:
@@ -1512,13 +1554,16 @@ async def listar_assets(texto: str = "", clase: Literal["todas", "modelo", "piez
         lista = await BIB.buscar(u, texto, categoria, False, n + 1, bib, estado, uso, cm)
         out["modelos"] = [{"id": a["id"], "nombre": a["nombre"], "categoria": a["categoria"], "tamano_m": a.get("tamano_m"), "de": a["biblioteca"],
                            "con_piezas": a.get("con_piezas"), "estado": a.get("estado"), "publicado": a.get("publicado"),
+                           "publicacion": "publicado" if a.get("publicado") else "privado",
+                           "publicado_en": a.get("publicado_en") if a.get("publicado") else None,
                            **({"utilizable": a["utilizable"]["clase"]} if a.get("utilizable") else {})} for a in lista[:n]]
         sig[0] = str(cm + n) if len(lista) > n else ""
     if clase in ("todas", "pieza") and permisos.puede(u, "piezas", _V) and cp >= 0 and de != "sistema" and not uso:
         lista = await _llamar(PZ.lista, u, texto, categoria, {"": "todas", "mios": "mias", "publicados": "publicadas"}.get(de, "todas"), 500)
         trozo = lista[cp:cp + n]
         out["piezas"] = [{"id": x["id"], "nombre": x["nombre"], "categoria": x["categoria"], "tamano_m": x.get("tamano"), "origen": x["origen"],
-                          "version": x["version"], "mia": x["mia"], "publicada": x["publicada"]} for x in trozo]
+                          "version": x["version"], "mia": x["mia"], "publicada": x["publicada"],
+                          "publicacion": "publicado" if x["publicada"] else "privado", "publicado_en": x.get("publicado_en")} for x in trozo]
         sig[1] = str(cp + n) if cp + n < len(lista) else ""
     if not out:
         raise ToolError(_msg(permisos.denegado("piezas" if clase == "pieza" else "assets", _V)))
@@ -1542,6 +1587,9 @@ async def ver_asset(asset: str) -> dict:
                                      "WHERE d.coleccion = 'cambios' AND d.datos->'props'->'pieza'->>'id' = $1 GROUP BY d.proyecto_id, p.nombre LIMIT 50",
                                      x["id"], u["id"])
         x.pop("miniatura", None)
+        x["publicacion"] = "publicado" if x["publicada"] else "privado"
+        if x["mia"]:
+            x["publicaciones"] = await PUBL.de(parsear_uuid(x["id"]), 10)
         return {"clase": "pieza", **x, "copias": [{"mapa": str(c["proyecto_id"]), "nombre": c["nombre"], "copias": c["n"]} for c in copias]}
     if clase != "modelo":
         raise ToolError("Ese asset no existe o no lo puedes ver.")
@@ -1551,6 +1599,10 @@ async def ver_asset(asset: str) -> dict:
                                                        "materiales", "etiquetas", "tamano_m", "estado", "publicado", "biblioteca", "mio", "utilizable")}}
     # auditoría 2: «version 0» y «version_historial 1» confundían. Son dos cosas: la última publicada (fija, 0 = nunca) y la de trabajo
     out["version_publicada"] = a.get("version") or 0
+    out["publicacion"] = "publicado" if a.get("publicado") else "privado"
+    out["publicado_en"] = a.get("publicado_en") if a.get("publicado") else None
+    if a["mio"]:
+        out["publicaciones"] = await PUBL.de(parsear_uuid(a["id"]), 10)
     if a.get("con_piezas"):
         pz = await _llamar(BIB.piezas_de, asset, u)
         out["piezas"] = pz["piezas"]
@@ -1668,7 +1720,9 @@ async def crear_asset(nombre: str, piezas: list[dict[str, Any]] | None = None, u
             raise ToolError("No se pudo descargar: %s" % e)
     else:
         raise ToolError("Pasa piezas (modelo con piezas) o un .glb (url o glb_base64).")
-    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "privada", utilizable=utilizable)
+    ficha = {"subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo_ficha, "materiales": materiales}
+    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "privada", ficha=ficha,   # la ficha también con un .glb
+                      utilizable=utilizable)
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), **_enlaces_asset(a["id"])}}
     if mapa:
         _comprobar(u, [("mapas", _ED)])
@@ -1715,7 +1769,8 @@ async def _actualizar_copias(u, pieza: str) -> list[dict]:
 
 
 @herramienta(description="Cambia un asset tuyo. Ficha: nombre, descripción, categoría, subcategoría, uso, apoyo, estilo, materiales, etiquetas "
-                      "(publicar=false lo despublica; publicar no se puede desde aquí). Modelo con piezas («mejora el Mustang», «ruedas más "
+                      "(publicar=true lo publica como publicar_assets: mismas validaciones y el permiso «Publicar» del token; publicar=false lo "
+                      "despublica; se hace después de los demás cambios, así una llamada puede completar la ficha y publicar). Modelo con piezas («mejora el Mustang», «ruedas más "
                       "grandes»): pasa TODAS las piezas (lee las de ahora con ver_asset) y una nota corta: queda como una VERSIÓN NUEVA del mismo "
                       "asset (con historial, restaurar_version vuelve atrás) y los mapas que ya lo usan conservan su copia; crea otro con crear_asset "
                       "solo si la persona lo pide. Pieza reutilizable: objetos (contenido nuevo, relativo a su base) y, con actualizar_copias=true, "
@@ -1726,18 +1781,38 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
                        apoyo: str | None = None, estilo: str | None = None, materiales: list[str] | None = None,
                        piezas: list[dict[str, Any]] | None = None, nota: str = "", mapa: str | None = None,
                        objetos: list[dict[str, Any]] | None = None, actualizar_copias: bool = False,
-                       utilizable: dict[str, Any] | str | None = None) -> dict:
+                       utilizable: dict[str, Any] | str | None = None, actualizar_publica: bool | None = None) -> dict:
     u = await _usuario()
-    if publicar:
-        raise ToolError(NO_PUBLICAR)
+    if publicar and not _token_publica():
+        raise ToolError(CHAT_NO_PUBLICA if usuario_sesion.get() else AVISO_PERMISO)
+    out = await _editar_asset(u, asset, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota,
+                              mapa, objetos, actualizar_copias, utilizable, solo_publicar=publicar is not None)
+    if publicar is not None:
+        r = (await _publicar_ids(u, [asset], publicar, actualizar_publica, False))["resultados"][0]
+        if r["estado"] == "rechazado" and not out:
+            raise ToolError("No se publicó: " + "; ".join(r.get("motivos") or []))
+        out["publicacion"] = r
+    elif out.get("clase") == "pieza" and out.get("publicada") and out.get("version_cambio"):
+        out["aviso"] = "Esta pieza está publicada: quien la usa ya ve la versión nueva (las piezas no guardan una versión pública fija)."
+    out.pop("version_cambio", None)
+    out.pop("publicada", None)
+    return out
+
+
+async def _editar_asset(u, asset, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota, mapa,
+                        objetos, actualizar_copias, utilizable=None, solo_publicar: bool = False) -> dict:
+    """Los cambios de editar_asset menos publicar. Sin cambios: {} si viene publicar (solo publica), error si no."""
     clase = await _clase(asset)
     if clase == "pieza":
         _comprobar(u, [("piezas", _ED)])
         cambios = {k: v for k, v in (("nombre", nombre), ("descripcion", descripcion), ("categoria", categoria), ("etiquetas", etiquetas)) if v is not None}
         if objetos is not None:
             cambios["contenido"] = {"objetos": objetos}
+        if not cambios and not actualizar_copias and solo_publicar:
+            return {}
         r = await _llamar(PZ.cambiar, u, asset, cambios) if cambios else await _llamar(PZ.obtener, u, asset)
-        out = {"clase": "pieza", "id": r["id"], "nombre": r["nombre"], "version": r["version"]}
+        out = {"clase": "pieza", "id": r["id"], "nombre": r["nombre"], "version": r["version"], "publicada": r.get("publicada"),
+               "version_cambio": "contenido" in cambios}
         if actualizar_copias:
             _comprobar(u, [("mapas", _ED)])
             out["copias"] = await _actualizar_copias(u, r["id"])
@@ -1756,8 +1831,7 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
         if r.get("proyecto"):
             out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
     ficha = {"nombre": None if piezas else nombre, "descripcion": descripcion, "categoria": categoria, "etiquetas": etiquetas,
-             "subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo, "materiales": materiales,
-             "visibilidad": None if publicar is None else "privada"}
+             "subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo, "materiales": materiales}
     if utilizable is not None:
         ficha["utilizable"] = None if utilizable in ("prop", "", False) else utilizable
     if any(v is not None for v in ficha.values()) or "utilizable" in ficha:
@@ -1765,8 +1839,28 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
         out["ficha"] = {k: a.get(k) for k in ("nombre", "descripcion", "categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales", "etiquetas", "visibilidad", "utilizable")}
         out.setdefault("asset", {"id": a["id"], "nombre": a["nombre"], **_enlaces_asset(a["id"])})
     if len(out) == 1:
+        if solo_publicar:
+            return {}
         raise ToolError("No pediste ningún cambio.")
+    if piezas and out.get("asset"):
+        a = await _llamar(BIB.obtener, asset, u)
+        if a.get("publicado"):
+            out["aviso"] = ("Este modelo está publicado: la versión nueva queda solo en tu versión de trabajo. Para que los demás la vean, "
+                            "llama a publicar_assets([id], actualizar_publica=true); si no, sigue pública la anterior.")
     return out
+
+
+@herramienta(description="Publica (publico=true) o despublica (false) modelos, piezas y personajes TUYOS: publicar es compartirlo con todas las "
+                      "personas con cuenta. Solo cuando la persona lo pide, y antes con dry_run=true (dice qué se publicaría y qué falla, sin "
+                      "cambiar nada). Publicar necesita el permiso «Publicar» del token (la persona lo activa en Cuenta → Conexiones) y el nivel "
+                      "«publicar» de la sección. Antes de publicar se comprueba: nombre, descripción, categoría, subcategoría (modelos) y al menos 2 "
+                      "etiquetas (los personajes solo nombre y descripción); miniatura (si falta, se dibuja); la revisión del modelo (sin piezas "
+                      "sueltas ni flotando) y el tope de triángulos; un personaje, su modelo armado. Respuesta por id: publicado, actualizado, "
+                      "ya_publicado, despublicado, ya_privado o rechazado (con motivos). Si ya estaba publicado y tiene cambios sin publicar, "
+                      "actualizar_publica=true publica la versión nueva y false deja la anterior; sin él, avisa y pregunta.", annotations=CAMBIAR)
+async def publicar_assets(ids: list[str], publico: bool = True, actualizar_publica: bool | None = None, dry_run: bool = False) -> dict:
+    u = await _usuario()
+    return await _publicar_ids(u, ids, publico, actualizar_publica, dry_run)
 
 
 async def _copia(mapa: str, submapa: str, ins: str | None, id: str | None, op: str, herramienta: str, nivel: str) -> dict:
@@ -1793,7 +1887,7 @@ async def desvincular_instancia(mapa: str, ins: str | None = None, id: str | Non
     return await _copia(mapa, submapa, ins, id, "desvincular_copia", "desvincular_instancia", _V)
 
 
-# ───────────── personajes (sección «personajes»: ver para leer, editar para crear y cambiar; publicar nunca desde aquí) ─────────────
+# ───────────── personajes (sección «personajes»: ver para leer, editar para crear y cambiar; publicar con publicar_assets) ─────────────
 
 def _tabla_personaje() -> str:
     t = PJ.TABLA
@@ -1829,7 +1923,8 @@ def _enlaces_personaje(pid: str) -> dict:
 
 def _personaje_corto(d: dict) -> dict:
     return {"id": d["id"], "nombre": d["nombre"], "resumen": d.get("resumen"), "mio": d.get("mio"), "biblioteca": d.get("biblioteca"),
-            "publicado": d.get("publicado"), "modelo_armado": d.get("con_glb"), **_enlaces_personaje(d["id"])}
+            "publicado": d.get("publicado"), "publicacion": "publicado" if d.get("publicado") else "privado",
+            "publicado_en": d.get("publicado_en") if d.get("publicado") else None, "modelo_armado": d.get("con_glb"), **_enlaces_personaje(d["id"])}
 
 
 @herramienta(description="Crea un personaje (persona realista con esqueleto y animaciones) y lo guarda, privado, en tus Personajes. " + INSTRUCCIONES_PERSONAJE
@@ -1837,7 +1932,8 @@ def _personaje_corto(d: dict) -> dict:
 async def crear_personaje(nombre: str, parametros: dict[str, Any], descripcion: str = "", publicar: bool = False) -> dict:
     u = await _usuario_personajes("editar")
     if publicar:
-        raise ToolError("Nada se publica desde el asistente: el personaje queda guardado y privado. Para compartirlo, la persona usa Publicar en Personajes.")
+        raise ToolError("Se crea siempre privado: crea el personaje sin publicar, ábrelo en Personajes para armar su modelo y luego usa "
+                        "publicar_assets (con el permiso «Publicar» del token).")
     d = await _llamar(PJ.crear, u, nombre, parametros, descripcion, None, None, "asistente")
     return {"personaje": _personaje_corto(d), "parametros": d["parametros"]}
 
@@ -1871,7 +1967,11 @@ async def cambiar_personaje(personaje: str, parametros: dict[str, Any], nota: st
 @herramienta(description="Historial de un personaje tuyo (cada guardado), del más nuevo al más viejo.", annotations=LEER)
 async def historial_personaje(personaje: str) -> dict:
     u = await _usuario_personajes("ver")
-    return {"versiones": [{k: v for k, v in h.items() if k != "mini"} for h in await _llamar(PJ.historial, personaje, u)]}
+    vs = [{k: v for k, v in h.items() if k != "mini"} for h in await _llamar(PJ.historial, personaje, u)]
+    i = parsear_uuid(personaje)
+    async with db.pool.acquire() as con:
+        mio = bool(i) and await con.fetchval("SELECT autor_id = $2 FROM personajes WHERE id = $1", i, u["id"])
+    return {"versiones": vs, "publicaciones": await PUBL.de(i) if mio else []}
 
 
 @herramienta(description="Deja un personaje tuyo como estaba en una versión de su historial (queda como una versión nueva; no borra nada).", annotations=CAMBIAR)

@@ -431,6 +431,8 @@ dialog.medio{width:min(640px,calc(100% - 32px))}
 .sesion-ic{width:34px;height:34px;border-radius:50%;background:var(--bg2);display:grid;place-items:center;flex:none}
 .sesion .datos{flex:1;min-width:0}
 .sesion .datos b{display:block;font-weight:500;font-size:14px}
+.permiso-publicar{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--fg2);white-space:nowrap;cursor:pointer}
+.permiso-publicar input{margin:0}
 .sesion .datos small{color:var(--fg3);font-size:12.5px}
 .peligro-caja{border-color:color-mix(in srgb,var(--err) 40%,var(--line))}
 .peligro-caja h2{color:var(--err)}

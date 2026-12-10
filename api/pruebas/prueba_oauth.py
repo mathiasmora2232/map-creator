@@ -290,6 +290,21 @@ async def main():
     st, _ = Cliente().j("GET", "/api/cuenta/conexiones", cab={"Authorization": "Bearer " + tok2["access_token"]})
     comprobar(st == 401, "las conexiones no se ven con un token OAuth")
     mia = [c for c in cx["conexiones"] if c["app"] == "Claude de prueba"]
+    # permiso «Publicar» (publicar_assets): apagado al conectar; se enciende desde la cuenta y el MCP lo ve en la llamada siguiente
+    comprobar(mia and all(c.get("publicar") is False for c in mia), "una app conectada viene sin el permiso «Publicar»")
+    nada = "00000000-0000-0000-0000-000000000000"
+    async with Mcp(tok2["access_token"]) as m:
+        r = await m.llamar("publicar_assets", ids=[nada], dry_run=True)
+        comprobar(r.get("permiso_publicar") is False, "…y el MCP lo sabe (dry_run avisa del permiso)", r)
+        e = await m.llamar("publicar_assets", ids=[nada])
+        comprobar("_error" in e and "Cuenta → Conexiones" in e["_error"], "…y publicar dice dónde activarlo", e)
+        for c in mia:
+            st, _ = ana.j("PATCH", "/api/cuenta/conexiones/" + c["id"], {"publicar": True})
+        comprobar(st == 200, "se enciende desde Cuenta → Conexiones")
+        r = await m.llamar("publicar_assets", ids=[nada], dry_run=True)
+        comprobar("permiso_publicar" not in r and r["resultados"][0]["estado"] == "rechazado", "con el permiso, el MCP ya no avisa (el id no existe)", r)
+    st, _ = Cliente().j("PATCH", "/api/cuenta/conexiones/" + mia[0]["id"], {"publicar": False}, cab={"Authorization": "Bearer " + tok2["access_token"]})
+    comprobar(st == 401, "el permiso no se cambia con un token OAuth")
     for c in mia:
         st, _ = ana.j("DELETE", "/api/cuenta/conexiones/" + c["id"])
     comprobar(st == 200, "quitar una app desde la cuenta")
@@ -297,6 +312,8 @@ async def main():
     otro, _ = cuenta("oauth-otro")
     st, _ = otro.j("DELETE", "/api/cuenta/conexiones/" + cx["conexiones"][0]["id"])
     comprobar(st == 404, "nadie quita las conexiones de otra persona")
+    st, _ = otro.j("PATCH", "/api/cuenta/conexiones/" + cx["conexiones"][0]["id"], {"publicar": True})
+    comprobar(st == 404, "nadie cambia el permiso de las conexiones de otra persona")
 
     # ── revocar (RFC 7009)
     _, loc, _ = autorizar(ana, cid, reto)

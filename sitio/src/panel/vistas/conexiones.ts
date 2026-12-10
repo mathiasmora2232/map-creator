@@ -65,6 +65,22 @@ export function htmlConexiones(): string {
       <p class="ayuda">Dirección del servidor MCP: <code>${esc(urlMcp())}</code> · cabecera <code>Authorization: Bearer &lt;token&gt;</code>. El mismo token vale para la API REST.</p></div>`;
 }
 
+/** Permiso «Publicar» de un token o una app (publicar_assets del MCP): apagado por defecto. */
+function interruptor(de: 'token' | 'app', id: string, on: boolean): string {
+  return `<label class="permiso-publicar" title="Deja que este ${de === 'app' ? 'asistente' : 'token'} publique tus modelos, piezas y personajes (publicar_assets). Sin esto, solo puede dejarlos privados.">
+    <input type="checkbox" data-pub="${de}" data-id="${esc(id)}" ${on ? 'checked' : ''}> Puede publicar</label>`;
+}
+
+async function cambiarPublicar(e: Event): Promise<void> {
+  const c = e.target as HTMLInputElement; if (!c.matches || !c.matches('input[data-pub]')) return;
+  const on = c.checked, de = c.dataset.pub, id = c.dataset.id || '';
+  if (on && !confirm('¿Dejar que publique? Podrá compartir tus modelos, piezas y personajes con todas las personas con cuenta (solo lo tuyo y si pasa las comprobaciones). Lo puedes apagar cuando quieras.')) { c.checked = false; return; }
+  try {
+    await api((de === 'app' ? '/api/cuenta/conexiones/' : '/api/cuenta/tokens/') + id, { method: 'PATCH', json: { publicar: on } });
+    aviso(on ? 'Ahora puede publicar.' : 'Ya no puede publicar.');
+  } catch (ex: any) { c.checked = !on; aviso(ex.message, 'err'); }
+}
+
 async function pintarApps(): Promise<void> {
   const l = $('#listaApps'); if (!l) return;
   try {
@@ -77,6 +93,7 @@ async function pintarApps(): Promise<void> {
     pintarOtros(r.url_mcp || urlMcp());
     l.innerHTML = r.conexiones.length ? r.conexiones.map(c => `<div class="sesion"><span class="sesion-ic" aria-hidden="true">🔌</span>
       <span class="datos"><b>${esc(c.app)}</b><small>conectada ${fechaRel(c.creado)} · ${c.ultimo_uso ? 'usada ' + fechaRel(c.ultimo_uso) : 'sin usar'}</small></span>
+      ${interruptor('app', c.id, c.publicar)}
       <button class="btn fantasma peq peligro" data-a="quitar-app" data-id="${esc(c.id)}">Quitar</button></div>`).join('')
       : `<p class="tenue">${r.url_mcp ? 'Ninguna aplicación conectada.' : 'El servidor no tiene configurada su dirección pública (OO_URL_PUBLICA): conectar con OAuth no está disponible; usa un token.'}</p>`;
   } catch (ex: any) { l.innerHTML = `<p class="error-form">${esc(ex.message)}</p>`; }
@@ -94,6 +111,7 @@ async function pintarTokens(): Promise<void> {
     const ts = await api<TokenApi[]>('/api/cuenta/tokens');
     l.innerHTML = ts.length ? ts.map(t => `<div class="sesion"><span class="sesion-ic" aria-hidden="true">🔑</span>
       <span class="datos"><b>${esc(t.nombre)}</b><small class="mono">${esc(t.prefijo)}… · creado ${fechaRel(t.creado)} · ${t.ultimo_uso ? 'usado ' + fechaRel(t.ultimo_uso) : 'sin usar'}</small></span>
+      ${interruptor('token', t.id, t.publicar)}
       <button class="btn fantasma peq peligro" data-a="revocar-token" data-id="${esc(t.id)}">Revocar</button></div>`).join('') : '<p class="tenue">Todavía no tienes tokens.</p>';
   } catch (ex: any) { l.innerHTML = `<p class="error-form">${esc(ex.message)}</p>`; }
 }
@@ -101,6 +119,7 @@ async function pintarTokens(): Promise<void> {
 export function enlazarConexiones(): void {
   if (!puede('mcp', 'editar')) return;
   pintarOtros(urlMcp()); pintarTokens(); pintarApps();
+  for (const l of [$('#listaTokens'), $('#listaApps')]) l?.addEventListener('change', cambiarPublicar);
   const f = $('#formToken'); if (!f) return;
   f.addEventListener('submit', async (e: Event) => {
     e.preventDefault(); const nombre = String(f.nombre.value || '').trim(); if (!nombre) return;

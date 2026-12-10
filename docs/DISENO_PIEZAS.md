@@ -43,7 +43,7 @@ Sección nueva **«Piezas»** en `permisos.py`, con niveles ninguno, ver, editar
 - `GET /api/piezas*` pide ver.
 - Crear, cambiar y borrar piden editar.
 - `publicar` pide publicar: la pieza queda visible para todas las cuentas que tienen la sección. Igual que los assets, nada se publica
-  solo, tampoco por la IA.
+  solo; la IA, solo con `publicar_assets` y el permiso «Publicar» del token (docs/MCP.md).
 - Insertar en un mapa pide además «Mapas: editar» (lo pide la escritura del mapa, como siempre).
 
 Panel → «Piezas»: cuadrícula con miniaturas, búsqueda (nombre, categoría y etiquetas), filtro por categoría, Mías o Publicadas,

@@ -987,6 +987,25 @@ async def importar(datos: dict, usuario, nombre: str | None = None) -> dict:
     return {"proyecto": str(pid), "mapa": mapa, "documentos": len(docs), "archivos": n_arch}
 
 
+def triangulos_glb(bruto: bytes) -> int | None:
+    """Triángulos de un .glb (índices o vértices / 3 de cada primitiva en modo triángulos), sin contar instancias de nodos. None si no se lee."""
+    try:
+        if bruto[:4] != b"glTF":
+            return None
+        n = int.from_bytes(bruto[12:16], "little")
+        j = json.loads(bruto[20:20 + n])
+        total = 0
+        for m in j.get("meshes", []):
+            for pr in m.get("primitives", []):
+                if pr.get("mode", 4) != 4:
+                    continue
+                a = j["accessors"][pr["indices"]] if "indices" in pr else j["accessors"][pr["attributes"]["POSITION"]]
+                total += int(a.get("count", 0)) // 3
+        return total
+    except Exception:
+        return None
+
+
 def tamano_glb(bruto: bytes) -> list[float] | None:
     """Caja aproximada de un .glb (unión de los min/max de POSITION, sin las transformaciones de los nodos)."""
     try:
