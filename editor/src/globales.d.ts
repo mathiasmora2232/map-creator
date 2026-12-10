@@ -39,6 +39,7 @@ declare var OOEscaleraNueva: any;
 declare var OOBarandas: any;
 declare var OOBalcones: any;
 declare var OOPiezas: any;
+declare var OOEdicion: any;
 declare var OORevisorObra: any;
 declare var OOExportar: any;
 declare var OOFundaciones: any;

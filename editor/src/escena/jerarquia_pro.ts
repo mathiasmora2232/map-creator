@@ -58,12 +58,12 @@
     if (tb(o.tipo) === 'habitacion') { const d = clon(o.datos); if (props.nombre) d.nombre = props.nombre; return guardarDatos([[o, d, { props }]], 'Renombrar «' + (props.nombre || '') + '»') > 0; }
     return guardarDatos([[o, o.datos, { props }]], 'Renombrar «' + (props.nombre || '') + '»') > 0;
   }
-  function renombrarGrupo(gid?, nom?) { const g = A.efectivos('grupos').get(gid); if (!g) return false; A.guardarCol('grupos', gid, Object.assign({}, g, { nombre: String(nom || '').trim() || g.nombre })); return true; }
+  function renombrarGrupo(gid?, nom?) { const g = A.efectivos('grupos').get(gid); if (!g) return false; A.guardarColPaso('grupos', gid, Object.assign({}, g, { nombre: String(nom || '').trim() || g.nombre })); return true; }
   /* saca las claves de sus grupos y las mete en gid (o en ninguno); un grupo con menos de dos miembros desaparece */
   function moverAGrupo(keys?, gid?) {
     keys = keys.filter(A.existe); if (!keys.length) return false; const S = new Set<any>(keys);
-    for (const [id, g] of grupos()) { if (id === gid) continue; const m = g.miembros.filter((k?) => !S.has(k)); if (m.length === g.miembros.length) continue; A.guardarCol('grupos', id, m.length >= 2 ? Object.assign({}, g, { miembros: m }) : null); }
-    if (gid) { const g = A.efectivos('grupos').get(gid); if (!g) return false; A.guardarCol('grupos', gid, Object.assign({}, g, { miembros: [...new Set<any>(g.miembros.concat(keys))] })); }
+    for (const [id, g] of grupos()) { if (id === gid) continue; const m = g.miembros.filter((k?) => !S.has(k)); if (m.length === g.miembros.length) continue; A.guardarColPaso('grupos', id, m.length >= 2 ? Object.assign({}, g, { miembros: m }) : null); }
+    if (gid) { const g = A.efectivos('grupos').get(gid); if (!g) return false; A.guardarColPaso('grupos', gid, Object.assign({}, g, { miembros: [...new Set<any>(g.miembros.concat(keys))] })); }
     J.programar(); return true;
   }
   /* mueve a otra planta lo elegido, lo que lleva encima y las aberturas de sus paredes (un paso) */
@@ -136,7 +136,7 @@
     if (a === 'deps' && obj) A.abrirModal(`<div class="cab">Dependencias y anclajes · ${esc(nombre(obj))}</div><div class="cont">${htmlDependencias(obj.id)}</div><div class="pie"><button class="prim" data-a="m-no">Cerrar</button></div>`);
     if (a === 'renombrar' && obj) { const t = await pedirTexto('Renombrar', nombre(obj)); if (t != null) renombrar(obj.id, t); }
     if (a === 'renombrar-grupo') { const g = A.efectivos('grupos').get(id.slice(4)); const t = await pedirTexto('Renombrar el grupo', g && g.nombre); if (t != null) renombrarGrupo(id.slice(4), t); }
-    if (a === 'desagrupar') A.guardarCol('grupos', id.slice(4), null);
+    if (a === 'desagrupar') A.guardarColPaso('grupos', id.slice(4), null);
     if (a === 'activar-planta' || a === 'renombrar-planta') { const [, f, n] = id.split(':'); if (a === 'activar-planta') N().activar(f, n); else { const p = N().plantas(f).find((x?) => x.id === n); const t = await pedirTexto('Renombrar la planta', p && p.etiqueta); if (t != null) N().renombrarPlanta(f, n, t); } }
   });
   document.addEventListener('click', (e?) => { const b = e.target.closest && e.target.closest('[data-jp-ir]'); if (!b) return; A.cerrarModal(null); const k = 'n' + b.dataset.jpIr; if (A.existe(k)) { A.seleccionar([k]); A.encuadrarCaja(A.cajaEntidades([k])); } });
