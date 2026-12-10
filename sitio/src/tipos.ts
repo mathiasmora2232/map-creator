@@ -264,6 +264,7 @@ export interface AssetBiblioteca {
   version?: number;
   origen_id?: string | null;
   origen_autor?: string;
+  utilizable?: { clase: string; [k: string]: unknown } | null;   // api/app/componentes.py: null = prop
   retirado?: boolean;
   publicado?: boolean;
   biblioteca?: 'base' | 'comunidad' | 'mio';
@@ -271,7 +272,7 @@ export interface AssetBiblioteca {
   hay_version_nueva?: boolean;
   actualizado?: string;
 }
-export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[] }
+export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[]; utilizables?: Record<string, string> }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
 export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft' | 'malla';

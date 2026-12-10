@@ -128,6 +128,8 @@ function nombreTipo(t?) {
   t = String(t || ''); const i = t.indexOf(':'); const base = i < 0 ? t : t.slice(0, i), sub = i < 0 ? '' : t.slice(i + 1);
   if (base === 'objeto') return (OBJ[sub] && OBJ[sub].n) || ('Objeto ' + sub);
   if (base === 'pieza') return 'Pieza (' + sub + ')';
+  if (base === 'utilizable' && window.OOComponentes) { const c = OOComponentes.TABLA.catalogo_utilizables[sub]; return c ? c.n : 'Utilizable ' + sub; }   /* docs/DISENO_UTILIZABLES_EFECTOS.md */
+  if (base === 'efecto' && window.OOComponentes) { const e = OOComponentes.TABLA.efectos[sub]; return e ? e.nombre : OOComponentes.TABLA.presets_particulas[sub] ? sub.charAt(0).toUpperCase() + sub.slice(1) + ' (partículas)' : 'Efecto (' + sub + ')'; }
   if (base === 'grupo') return 'Grupo ' + sub;
   if (base === 'seleccion') return 'Selección de ' + sub + ' piezas';
   if (base === 'pintura') return 'Pintura' + (sub ? ' (' + sub + ')' : '');
@@ -3418,7 +3420,7 @@ Object.assign(window.OOEditor, {
     efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
     seleccionar, ponerHerramienta, pista, renderTodo: () => { if (D) renderTodo(); }, recompute, renderPanel, renderSecciones, renderCapas, renderCatalogo, mostrarTab, encuadrarCaja, cajaEntidades, cajaEntidad, matricesEntidad, partesMundo, estadoEnt, ponerEstado, existe, visible, seleccionable,
     confirmarEdicion, abrirModal, cerrarModal, confirmar, puntoPlano, puntoSuelo, pickEvento, inferir, ocultarInferencia, mostrarPrevia, limpiarPrevia, ponerVista, vistaRapida, todoElMapa, aplicarFondo, aplicarAjustes, guardarAjustes, ponerAjuste,
-    propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },
+    propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, marcarCam: () => { sucioCam = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },
     ponerSecOn: (j?, v?) => { secOn[j] = v; renderSecciones(); renderTodo(); }, ponerSecLock: (j?, v?) => { secLock[j] = v; renderSecciones(); if (v) seleccionar(sel.filter(seleccionable)); },
     ocultar: (keys?, v?) => { for (const k of keys) { if (v) ocultos.add(k); else ocultos.delete(k); } $('#bOcultos').hidden = !ocultos.size; renderTodo(); },
     ponerCapaActiva: (n?) => { capaActiva = n; ls('oo-editor-capa', n); renderCapas(); }, guardarCapa, ponerVerCol: (v?) => { verCol = v; $('#verCol').checked = v; renderTodo(); }, ponerVerLuces: (v?) => { verLuces = v; $('#verLuces').checked = v; renderTodo(); }, ponerVerNotas: (v?) => { verNotas = v; $('#verNotas').checked = v; renderTodo(); },

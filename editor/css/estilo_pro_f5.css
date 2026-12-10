@@ -39,3 +39,17 @@ body.oo-limpia #centro{grid-template-rows:minmax(0,1fr)!important}
 .nota-item img,.nota-item .sin-foto{width:44px;height:44px;object-fit:cover;border-radius:5px;flex:none;background:var(--hover)}
 .nota-item.hecha span{text-decoration:line-through;opacity:.65}
 .nota-grande img{max-width:100%;border-radius:8px;margin-bottom:8px}
+
+/* Pestaña «Juego» (editor/src/juego/utilizables.ts): puntos x, y, z en una fila */
+#insJuego .uf-punto, #insJuego .uf-lista{display:flex;flex-direction:column;gap:4px}
+#insJuego .uf-xyz{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#insJuego .uf-xyz input[type=number]{width:0;flex:1 1 52px;min-width:48px}
+#insJuego .uf-xyz label{display:flex;align-items:center;gap:2px;font-size:11px;color:var(--fg2)}
+#insJuego .uf-xyz .bi{flex:none}
+#insJuego .uf-lista>button{align-self:flex-start}
+#insJuego i.punto{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#insJuego details.sec{border:1px solid var(--line);border-radius:8px;padding:4px 8px;margin:6px 0}
+#insJuego details.sec summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
+#insJuego details.sec summary .esp{flex:1}
+#insJuego .fila{display:flex;gap:6px;margin:8px 0}
+#insJuego .fila select{flex:1}

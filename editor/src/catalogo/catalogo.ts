@@ -369,6 +369,8 @@
       case 'poste': { const H = +e.sy || 7; return [Cy(0, 0.3, 0, 0.32, 0.6, '#5b6168'), Cy(0, H / 2, 0, 0.16, H, '#6b7178'), B(0.65, H - 0.1, 0, 1.3, 0.08, 0.08, '#6b7178'), Lz(1.25, H - 0.22, 0, 0.38, '#fff2c0')]; }
       case 'cartel': return window.OOCartel ? window.OOCartel.partes(e) : [B(0, 1.8, 0, 1, 0.4, 0.02, col)];
       case 'luz': return [Lz(0, +e.altura || 2.6, 0, 0.35, col)];
+      case 'utilizable': if (window.OOCatalogoJuego) return OOCatalogoJuego.partesUtilizable(sub || e.subtipo, e, col); break; /* armas, vehículos, herramientas… (catalogo_juego.ts) */
+      case 'efecto': if (window.OOCatalogoJuego) return OOCatalogoJuego.partesEfecto(e); break; /* marca del editor; el efecto lo dibuja escena/efectos.ts */
       case 'arbol': return escalar([Cy(0, 1.25, 0, 0.32, 2.5, '#6b4f35'), Sp(0, 3.75, 0, 3.5, 3.5, 3.5, e.color || '#4f7a3a')], [3.5, 5.5, 3.5], e);
       case 'coche': { const k = COCHES[e.subtipo] ? e.subtipo : 'sedan'; const c = COCHES[k]; return escalar(partesCoche(k, col), [c[1], c[2], c[3]], e); }
       case 'contenedor': {

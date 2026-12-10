@@ -5,6 +5,7 @@ import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun
 import { $ } from '../../dom';
 import type { AssetBiblioteca, OpcionesFicha } from '../../tipos';
 import { principal, proyectos, tamano } from '../estado';
+import { nombreUtilizable } from '../../componentes';
 import { cabecera } from '../piezas';
 
 type Pestana = 'borrador' | 'guardado' | 'publicado' | 'archivado' | 'papelera';
@@ -16,7 +17,7 @@ let marcado = '';   // #assets?a=<id>: el asset que se acaba de crear o editar, 
 let pestana: Pestana = 'guardado', texto = '', uso = '', lista: AssetBiblioteca[] = [], opciones: OpcionesFicha | null = null, enlazado = false;
 
 const tam = (t: number[] | null): string => t && t.length === 3 ? t.map(v => (Math.round(v * 100) / 100).toString().replace('.', ',')).join(' × ') + ' m' : '';
-export const fichaCorta = (a: AssetBiblioteca): string => [a.categoria !== 'general' ? a.categoria : '', a.subcategoria, a.uso ? NOMBRE_USO[a.uso] || a.uso : '',
+export const fichaCorta = (a: AssetBiblioteca): string => [a.utilizable ? 'Utilizable: ' + nombreUtilizable(a.utilizable.clase).toLowerCase() : '', a.categoria !== 'general' && !a.utilizable ? a.categoria : '', a.subcategoria, a.uso ? NOMBRE_USO[a.uso] || a.uso : '',
   a.apoyo ? NOMBRE_APOYO[a.apoyo] || a.apoyo : '', a.estilo, (a.materiales || []).join(', ')].filter(Boolean).map(x => `<span>${esc(String(x))}</span>`).join('');
 
 function tarjeta(a: AssetBiblioteca): string {
@@ -59,7 +60,7 @@ export async function vistaAssets(): Promise<void> {
   }
   principal.innerHTML = cabecera('Mis assets', 'Tus modelos 3D. Solo tú los ves hasta que los publicas; publicar los comparte con las personas que tienen cuenta en Map Creator (nunca con gente sin cuenta ni con buscadores).',
     `<input type="search" id="maBuscar" placeholder="Buscar en mis assets…" aria-label="Buscar en mis assets" value="${esc(texto)}">
-     <select id="maUso" aria-label="Filtrar por uso"><option value="">Cualquier uso</option>${opciones.usos.map(u => `<option value="${esc(u)}"${u === uso ? ' selected' : ''}>${esc(NOMBRE_USO[u] || u)}</option>`).join('')}</select>
+     <select id="maUso" aria-label="Filtrar por uso"><option value="">Cualquier uso</option><optgroup label="Juego"><option value="utilizables"${uso === 'utilizables' ? ' selected' : ''}>Utilizables (con comportamiento)</option><option value="props"${uso === 'props' ? ' selected' : ''}>Props (decoración)</option>${Object.entries(opciones.utilizables || {}).map(([k, n]) => `<option value="${esc(k)}"${k === uso ? ' selected' : ''}>· ${esc(n)}</option>`).join('')}</optgroup><optgroup label="Uso al construir">${opciones.usos.map(u => `<option value="${esc(u)}"${u === uso ? ' selected' : ''}>${esc(NOMBRE_USO[u] || u)}</option>`).join('')}</optgroup></select>
      <a class="btn prim" href="${esc(urlCreador({ volver: urlMisAssets() }))}">Crear asset</a>`)
     + `<div class="pestanas" role="tablist">${PESTANAS.map(([k, n]) => `<button role="tab" class="pestana${k === pestana ? ' on' : ''}" aria-selected="${k === pestana}" data-a="ma-pestana" data-id="${k}">${n}</button>`).join('')}</div>`
     + '<div id="maLista"><div class="cargando">Cargando…</div></div>';

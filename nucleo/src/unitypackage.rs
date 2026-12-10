@@ -15,6 +15,7 @@
 //! las piezas «-colonly» se quedan (sin el sufijo) como colisión invisible.
 //! - `Assets/MapCreator/MapCreatorDatos.cs`: el componente con los datos del editor de cada objeto.
 
+use crate::componentes;
 use crate::fbx;
 use crate::gltf::{self, Alfa, Escena};
 use crate::json::{self, Valor};
@@ -480,6 +481,84 @@ fn ambiente(out: &mut String, a: &Valor) {
     out.push('}');
 }
 
+/// El utilizable para `UtilizableMC`: puntos en ejes de Unity y las listas de puntos como `[{p}]` (JsonUtility no lee listas de
+/// listas).
+fn utilizable_unity(out: &mut String, u: &Valor) {
+    let u = componentes::utilizable_unity(u);
+    let u = match u {
+        Valor::Objeto(l) => Valor::Objeto(
+            l.into_iter()
+                .map(|(k, v)| match k.as_str() {
+                    "asientos" | "entradas" => {
+                        let l2 = v
+                            .lista()
+                            .iter()
+                            .map(|p| Valor::Objeto(vec![("p".into(), p.clone())]))
+                            .collect();
+                        (k, Valor::Lista(l2))
+                    }
+                    _ => (k, v),
+                })
+                .collect(),
+        ),
+        otro => otro,
+    };
+    crate::operaciones::valor::escribir(out, &u);
+}
+
+/// Los efectos (objetos `efecto` y componentes de otros objetos) en ejes de Unity, cada uno con todos los campos de su clase.
+fn efectos(s: &mut String, e: &Escena) {
+    let mut primero = true;
+    for (i, nd) in e.nodos.iter().enumerate() {
+        if !nd.extras.contains("efecto") {
+            continue;
+        }
+        let Ok(ex) = json::leer(nd.extras.as_bytes()) else {
+            continue;
+        };
+        let nombre = ex.de("oo_nombre").texto().unwrap_or(&nd.nombre).to_string();
+        for (k, ef) in componentes::efectos_de(&ex).into_iter().enumerate() {
+            if !primero {
+                s.push(',');
+            }
+            primero = false;
+            s.push_str("{\"clase\":");
+            json::texto(s, &ef.clase);
+            s.push_str(",\"nombre\":");
+            let n = if ef.componente {
+                format!("{nombre} · {} {}", ef.clase, k + 1)
+            } else {
+                nombre.clone()
+            };
+            json::texto(s, &n);
+            s.push_str(",\"ruta\":");
+            json::texto(s, &ruta(e, i));
+            s.push_str(if ef.componente {
+                ",\"componente\":true"
+            } else {
+                ",\"componente\":false"
+            });
+            s.push_str(",\"posicion\":");
+            lista_num(s, &a_unity(ef.pos));
+            s.push_str(",\"giroY\":");
+            json::num(s, if ef.giro == 0.0 { 0.0 } else { -ef.giro });
+            s.push_str(",\"direccion\":");
+            lista_num(s, &a_unity(componentes::direccion(ef.giro, ef.cabeceo)));
+            s.push_str(",\"caja\":");
+            lista_num(s, &ef.caja);
+            if let Valor::Objeto(campos) = &ef.fx {
+                for (k, v) in campos {
+                    s.push(',');
+                    json::texto(s, k);
+                    s.push(':');
+                    crate::operaciones::valor::escribir(s, v);
+                }
+            }
+            s.push('}');
+        }
+    }
+}
+
 fn manifiesto(
     e: &Escena,
     o: &Opciones,
@@ -758,6 +837,13 @@ fn manifiesto(
             }
             None => s.push_str(",\"con_juego\":false"),
         }
+        match componentes::utilizable_de_extras(&ex) {
+            Some(u) => {
+                s.push_str(",\"con_utilizable\":true,\"utilizable\":");
+                utilizable_unity(&mut s, &u);
+            }
+            None => s.push_str(",\"con_utilizable\":false"),
+        }
         let prefab = prefabs < MAX_PREFABS && con_prefab(e, i);
         prefabs += usize::from(prefab);
         s.push_str(if prefab {
@@ -821,6 +907,8 @@ fn manifiesto(
         primera = false;
         s.push_str(l);
     }
+    s.push_str("],\"efectos\":[");
+    efectos(&mut s, e);
     s.push_str("],\"ambiente\":");
     let raiz_extras = e
         .nodos
@@ -1085,6 +1173,98 @@ mod pruebas {
             .map(|(_, d, _)| d.clone())
             .unwrap_or_default();
         (json::leer(&m).unwrap_or(json::Valor::Nulo), a)
+    }
+
+    /// Utilizables y efectos en el manifiesto: una espada del catálogo con estela, un coche con faros y una niebla suelta.
+    #[test]
+    fn manifiesto_con_utilizables_y_efectos() {
+        use crate::gltf::Nodo;
+        let mut e = terreno::pruebas::escena_terreno(1.0);
+        let nodo = |nombre: &str, extras: &str| Nodo {
+            nombre: nombre.into(),
+            padre: Some(0),
+            local: mat::trs([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]),
+            malla: None,
+            extras: extras.into(),
+            piel: None,
+        };
+        e.nodos.push(nodo("Espada_1", r##"{"oo_obj":true,"oo_tipo":"utilizable","oo_nombre":"Espada","oo_doc":{"datos":{"subtipo":"espada","x":2,"y":0,"z":1,"giroY":0}},"utilizable":{"clase":"arma","dano":40},"efectos":[{"clase":"estela","p":[0.45,0,0],"fx":{"color":"#88ccff"}}]}"##));
+        e.nodos.push(nodo("Coche_1", r#"{"oo_obj":true,"oo_tipo":"utilizable","oo_nombre":"Coche","oo_doc":{"datos":{"subtipo":"coche","x":10,"y":0,"z":0,"giroY":90}},"efectos":[{"clase":"foco","p":[2.2,0.7,0.6],"fx":{"alcance":30,"inclinacion":10}}]}"#));
+        e.nodos.push(nodo("Niebla_1", r#"{"oo_obj":true,"oo_tipo":"efecto","oo_nombre":"Niebla del foso","oo_doc":{"datos":{"efecto":"niebla","x":0,"y":0,"z":0,"sx":8,"sy":3,"sz":6,"fx":{"densidad":0.7}}}}"#));
+        e.nodos.push(nodo("Silla_1", r#"{"oo_obj":true,"oo_tipo":"objeto:silla","oo_nombre":"Silla","oo_doc":{"datos":{"x":4,"y":0,"z":4}}}"#));
+        let a = assets(&mut e, &Opciones::nuevas("Prueba", true));
+        let m = a
+            .iter()
+            .find(|(r, _, _)| r.ends_with("/mapcreator.json"))
+            .map(|(_, d, _)| d.clone())
+            .unwrap_or_default();
+        let j = json::leer(&m).unwrap();
+        let obj = |n: &str| {
+            j.de("objetos")
+                .lista()
+                .iter()
+                .find(|o| o.de("nombre_completo").texto() == Some(n))
+                .cloned()
+                .unwrap_or(json::Valor::Nulo)
+        };
+        let esp = obj("Espada");
+        assert_eq!(esp.de("con_utilizable"), &json::Valor::Bool(true));
+        let u = esp.de("utilizable");
+        assert_eq!(u.de("clase").texto(), Some("arma"));
+        assert_eq!(u.de("dano").num(), Some(40.0)); // lo propio gana
+        assert_eq!(u.de("estela"), &json::Valor::Bool(true)); // del catálogo
+                                                              // agarre de la espada [-0.38, 0, 0] en ejes de Unity
+        assert_eq!(u.de("agarre").en(0).num(), Some(0.38));
+        let coche = obj("Coche").de("utilizable").clone();
+        assert_eq!(coche.de("asientos").lista().len(), 4);
+        assert_eq!(coche.de("asientos").en(0).de("p").en(2).num(), Some(0.4)); // [{p}] para JsonUtility
+        assert_eq!(coche.de("ruedas").en(0).de("p").en(0).num(), Some(-1.4));
+        assert_eq!(obj("Silla").de("con_utilizable"), &json::Valor::Bool(false));
+        // efectos: estela (componente), faro (componente) y niebla (suelta)
+        let ef = j.de("efectos").lista();
+        assert_eq!(ef.len(), 3, "{ef:?}");
+        let de = |c: &str| {
+            ef.iter()
+                .find(|x| x.de("clase").texto() == Some(c))
+                .cloned()
+                .unwrap_or(json::Valor::Nulo)
+        };
+        let estela = de("estela");
+        assert_eq!(estela.de("componente"), &json::Valor::Bool(true));
+        assert_eq!(estela.de("color").texto(), Some("#88ccff"));
+        assert!(estela
+            .de("ruta")
+            .texto()
+            .is_some_and(|r| r.ends_with("Espada_1")));
+        let pos: Vec<f64> = estela
+            .de("posicion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(pos, vec![-2.45, 0.0, 1.0]);
+        let faro = de("foco");
+        assert_eq!(faro.de("alcance").num(), Some(30.0));
+        assert_eq!(faro.de("giroY").num(), Some(-90.0));
+        // coche girado 90°: el faro mira al norte (−Z) y un poco hacia abajo
+        let d: Vec<f64> = faro
+            .de("direccion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert!(d[0].abs() < 1e-9 && d[1] < -0.1 && d[2] < -0.9, "{d:?}");
+        let niebla = de("niebla");
+        assert_eq!(niebla.de("componente"), &json::Valor::Bool(false));
+        assert_eq!(niebla.de("densidad").num(), Some(0.7));
+        let caja: Vec<f64> = niebla
+            .de("caja")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(caja, vec![8.0, 3.0, 6.0]);
+        assert_eq!(niebla.de("posicion").en(1).num(), Some(1.5));
     }
 
     #[test]
