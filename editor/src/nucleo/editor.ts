@@ -2166,6 +2166,7 @@ function abrirMenu(e?) {
     if (sel.length > 1) items.push(['Agrupar', 'Ctrl+G', 'ctx-agrupar']);
     if (sel.some((k?) => grupoDe.has(k) || autoActivo(k))) items.push(['Desagrupar', 'Ctrl+Mayús+G', 'ctx-desagrupar']);
     items.push(['Guardar como componente', '', 'ctx-componente']);
+    if (window.OOPiezas) items.push(['Guardar como pieza reutilizable', 'Ctrl+Mayús+P', 'ctx-pieza']);
     const o1 = sel.length === 1 && sel[0][0] === 'n' ? nuevos.get(sel[0].slice(1)) : null;
     if (o1 && tipoBase(o1.tipo) === 'habitacion') items.push(['Generar techo', '', 'ctx-techo']);
     items.push(['Pintar con ' + (MATERIALES[params.pintar.material] || {}).n, 'B', 'ctx-pintar']);
@@ -3224,7 +3225,7 @@ const ACCIONES = {
   'capa-borrar': async (el?) => { const n = el.dataset.v; if (!await confirmar('¿Quitar la capa «' + n + '»?', 'Sus objetos pasan a la capa General.', 'Quitar')) return; const lista = []; for (const o of nuevos.values()) if (capaDeNuevo(o) === n) lista.push(docActualizado(o, { capa: 'General' })); if (lista.length) guardar(lista); const c = capaInfo(n); guardarCol('capas', c.id || idCapa(n), null); if (capaActiva === n) capaActiva = 'General'; },
   'mostrar-ocultos': () => { ocultos.clear(); $('#bOcultos').hidden = true; renderTodo(); },
   'ctx-copiar': () => copiar(), 'ctx-pegar': () => { if (menuCtxEvento) ultimoRaton = menuCtxEvento; pegar(); }, 'ctx-agrupar': () => agrupar(), 'ctx-desagrupar': () => desagrupar(), 'reagrupar-auto': () => reagruparAuto(),
-  'ctx-componente': () => guardarComponente(),
+  'ctx-componente': () => guardarComponente(), 'ctx-pieza': () => { if (window.OOPiezas) OOPiezas.guardarSeleccion(); },
   'ctx-techo': () => { const o = sel.length === 1 && nuevos.get(sel[0].slice(1)); if (o && tipoBase(o.tipo) === 'habitacion') techoDeHabitacion(o); },
   'ctx-pintar': () => { const pr = params.pintar; for (const k of sel) { if (k[0] === 'p') { const z = P[+k.slice(1)]; z.c.set(pr.color); z.material = pr.material; } else { const o = nuevos.get(k.slice(1)); if (o) { o.datos.color = pr.color; o.datos.material = pr.material; } } } confirmarEdicion('pintura:' + pr.material); },
   'ctx-ocultar': () => { for (const k of sel) ocultos.add(k); $('#bOcultos').hidden = false; seleccionar([]); renderTodo(); pista('Ocultado. Para verlo otra vez: clic derecho → «Mostrar lo ocultado».'); },

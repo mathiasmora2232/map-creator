@@ -266,7 +266,7 @@ export interface AssetBiblioteca {
 export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[] }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
-export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft';
+export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft' | 'malla';
 export type Detalle = 'basico' | 'medio' | 'alto';
 export type V3 = [number, number, number];
 export interface Pieza {
@@ -290,9 +290,14 @@ export interface Pieza {
   radio?: number;        // tubo, m
   secciones?: number[][]; // loft [z, ancho, y0, y1, estrecho, redondo]
   recto?: boolean;
+  vertices?: number[][];  // malla: [x, y, z] en el cubo unidad (−0,5…0,5)
+  poligonos?: number[][]; // malla: índices de vértices, antihorario visto desde fuera
+  simetria?: string;      // malla: ejes del modificador espejo ('x', 'xz'…), reflejado en el plano 0 (no confundir con espejo, que duplica la pieza)
+  pieza?: EnlacePieza;    // si vino de una pieza reutilizable (docs/DISENO_PIEZAS.md)
   textura?: TexturaPieza;                       // imagen sobre la pieza (api/app/texturas.py)
   caras?: Partial<Record<CaraCaja, TexturaPieza>>; // solo caja: otra textura en alguna cara
 }
+export interface EnlacePieza { id: string; v: number; ins: string; o?: number[] }
 export type CaraCaja = 'derecha' | 'izquierda' | 'arriba' | 'abajo' | 'frente' | 'atras';
 export interface TexturaPieza {
   id: string;            // de la base («madera_clara») o tuya («u:<id>»)

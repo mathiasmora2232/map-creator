@@ -167,7 +167,7 @@ ok(await hasta(`return !!document.querySelector('.tarjeta-carpeta') && !document
 await entrar(ADMIN);
 await js(J + `await pe('/api/admin/usuarios/${anaId}','PATCH',{permisos:{}}); return 1`).catch(() => 0);
 
-const propios = errs.filter(e => !/favicon|WebGL|webgl|GPU|downloadable font|fedoraproject/i.test(e));
+const propios = errs.filter(e => !/favicon|WebGL|webgl|GPU|downloadable font|fedoraproject|NUXT_/i.test(e));  // NUXT_: la página de inicio de Firefox en Fedora
 ok(!propios.length, 'sin errores en la consola' + (propios.length ? ': ' + propios.slice(0, 3).join(' | ') : ''));
 console.log('capturas: ' + S);
 console.log('fallos=' + mal);

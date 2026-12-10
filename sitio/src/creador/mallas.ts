@@ -262,13 +262,45 @@ function loft(S: number[][], det: Detalle, recto: boolean): Malla {
   return [v, n, t];
 }
 
+/** Modificador espejo de una malla editable: por cada eje de `simetria` (x, y, z, en ese orden) añade la mitad reflejada en el plano 0;
+    quita los polígonos que están sobre el plano. Igual que poligonos_espejo en mallas.py. */
+export function poligonosEspejo(V0: V3[], F0: number[][], simetria: string): [V3[], number[][]] {
+  let V = V0.map((q): V3 => [q[0], q[1], q[2]]), F = F0.map(f => f.slice());
+  ['x', 'y', 'z'].forEach((eje, k) => {
+    if (!simetria.includes(eje)) return;
+    F = F.filter(f => !f.every(i => abs(V[i][k]) < 1e-6));
+    const n = V.length;
+    V = V.concat(V.map((q): V3 => q.map((c, j) => j === k ? -c : c) as V3));
+    F = F.concat(F.map(f => f.slice().reverse().map(i => i + n)));
+  });
+  return [V, F];
+}
+
+/** Forma «malla»: vértices en el cubo unidad y polígonos (índices, antihorario desde fuera). Caras planas con la normal de Newell y
+    triangulación en abanico. Gemela de malla() en mallas.py. */
+export function malla(V0: V3[], F0: number[][], simetria: string): Malla {
+  const [V, F] = poligonosEspejo(V0, F0, simetria), v: V3[] = [], n: V3[] = [], t: V3[] = [];
+  for (const f of F) {
+    let nx = 0, ny = 0, nz = 0;
+    f.forEach((a, j) => {
+      const p = V[a], q = V[f[(j + 1) % f.length]];
+      nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
+    });
+    const nn = norm(nx, ny, nz), base = v.length;
+    for (const i of f) { v.push(V[i]); n.push(nn); }
+    for (let j = 1; j < f.length - 1; j++) t.push([base, base + j, base + j + 1]);
+  }
+  return [v, n, t];
+}
+
 const UNO: V3 = [1, 1, 1];
 const menos = (P: number[][] | undefined): number[][] => (P || []).map(a => a.map(x => x - 0.5));
 
 /** Lo que distingue una malla de otra (para no calcularla dos veces). */
 export function clave(p: Pieza): string {
   const b = p.bisel || 0, metros = p.forma === 'tubo' || (b > 0 && ['caja', 'cilindro', 'cono', 'extrusion'].includes(p.forma));
-  return JSON.stringify([p.forma, p.detalle, p.arriba, b, p.irregular, p.semilla, p.radio, p.recto, p.perfil, p.camino, p.secciones, metros ? p.tamano : 0]);
+  return JSON.stringify([p.forma, p.detalle, p.arriba, b, p.irregular, p.semilla, p.radio, p.recto, p.perfil, p.camino, p.secciones, metros ? p.tamano : 0,
+    p.forma === 'malla' ? [p.vertices, p.poligonos, p.simetria] : 0]);
 }
 
 export function unitaria(p: Pieza): Malla {
@@ -289,6 +321,7 @@ export function unitaria(p: Pieza): Malla {
     }
     case 'extrusion': return extrusion(menos(p.perfil) as P2[], b > 0 ? s : UNO, b, det);
     case 'tubo': return tubo(menos(p.camino) as V3[], s, p.radio ?? 0.02, det, !!p.recto);
+    case 'malla': return malla((p.vertices || []) as V3[], p.poligonos || [], p.simetria || '');
     default: return loft(p.secciones || [], det, !!p.recto);
   }
 }

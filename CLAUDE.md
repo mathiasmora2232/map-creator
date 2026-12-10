@@ -71,6 +71,15 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El chat del panel (`sitio/src/panel/vistas/asistente.ts` → `POST /api/asistente`) usa las herramientas del MCP: una herramienta nueva
   del MCP aparece sola en el chat. Lanza `ToolError` (no `ValueError`) para que el mensaje llegue al cliente.
 
+- Piezas reutilizables (`docs/DISENO_PIEZAS.md`): tabla `piezas`, lógica en `api/app/piezas.py`, rutas `api/app/rutas/piezas.py`, sección de
+  permisos «piezas». Contenido relativo a su base: `objetos` (del editor) y/o `partes` (del creador). Cada copia lleva `props.pieza = {id, v,
+  ins, o: [x, y, z, giro]}` (en el creador, `pieza` en la parte); el giro se cuenta igual en `objetos_para` (Python) y `colocar`
+  (`editor/src/construccion/piezas.ts`, `OOPiezas`): si cambias una, cambia la otra. Creador: `sitio/src/creador/piezas.ts`; panel:
+  `sitio/src/panel/vistas/piezas.ts`. Asistente: MCP `buscar_piezas`/`insertar_pieza`/`guardar_pieza` y las mismas en los chats del editor
+  (`asistente.ts`) y del creador (`chat.ts`). Pruebas: `prueba_piezas.py`, `prueba_mcp.py` y `node editor/pruebas/prueba_piezas_nav.mjs <url>`.
+- Forma `malla` (vertices de −0.5 a 0.5, `poligonos`, `simetria`): gemelas `malla` en `mallas.py` y `mallas.ts`. La deja el modelado del
+  creador (Tab: `sitio/src/creador/edicion.ts` la interfaz, `modelado.ts` las operaciones puras: extruir, biselar, corte en bucle, medidas,
+  simetría, unir y separar). Pruebas: `prueba_mallas.py`, `node sitio/pruebas/prueba_modelado.mjs` y `prueba_creador_nav.mjs <url>`.
 - Revisor de modelos (`revisar` en `api/app/modelos.py`): mira las mallas de verdad, no solo las cajas (`_revisar_mallas`): piezas
   flotando aunque estén dentro de una carrocería, hundidas en un piso, vidrios que cortan algo; arregla bajando o arrimando a lo más
   cercano. Sin numpy: si lo cambias, mide el tiempo (hoy ~0,5 s un coche de 112 piezas). Casos malos y buenos en `prueba_espacio.py`.

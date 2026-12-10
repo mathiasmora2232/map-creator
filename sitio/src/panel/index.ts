@@ -23,9 +23,10 @@ import { refrescarLista, vistaAsistente } from './vistas/asistente';
 import { vistaJuegos } from './vistas/juegos';
 import { clicBiblioteca, vistaBiblioteca } from './vistas/biblioteca';
 import { clicAssets, vistaAssets } from './vistas/assets';
+import { clicPiezas, vistaPiezas } from './vistas/piezas';
 import { clicConexiones } from './vistas/conexiones';
 
-const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
+const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
   let vista = (location.hash || '#inicio').slice(1).split('?')[0];
@@ -38,6 +39,7 @@ async function mostrar(): Promise<void> {
     else if (vista === 'plantillas') vistaPlantillas();
     else if (vista === 'biblioteca') await vistaBiblioteca();
     else if (vista === 'assets') await vistaAssets();
+    else if (vista === 'piezas') await vistaPiezas();
     else if (vista === 'asistente') await vistaAsistente();
     else if (vista === 'juegos') await vistaJuegos();
     else if (vista === 'papelera') await vistaPapelera();
@@ -100,7 +102,7 @@ document.addEventListener('click', e => {
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
     case 'copiar-registro': copiar(($('#registroUrl') as HTMLInputElement).value); break;
     case 'nuevo-registro': abrirRegistro(); break;
-    default: if (!clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b)) clicBiblioteca(a, id, b);
+    default: if (!clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b) && !clicPiezas(a, id)) clicBiblioteca(a, id, b);
   }
 });
 

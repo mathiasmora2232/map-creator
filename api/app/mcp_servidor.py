@@ -21,6 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from . import config, db, espacio, plataforma, texturas
+from . import piezas as PZ
 from .rutas import biblioteca as BIB
 from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
 
@@ -38,6 +39,9 @@ Formas (los puntos van de 0 a 1 dentro del tamaño de la pieza):
 - loft: secciones [[z, ancho, y0, y1, estrecho, redondo], …] a lo largo de Z: carrocerías, cascos, fuselajes, cojines. estrecho = ancho de
   arriba / abajo (1 = igual); redondo 0 = casi rectangular, 1 = elipse.
 - irregular (0–0.5) y semilla deforman esfera, cupula y torno: rocas, copas de árbol, telas.
+- malla: vertices [[x, y, z], …] de −0.5 a 0.5 y poligonos [[i, j, k, l], …] (índices, antihorario visto desde fuera); simetria "x" (o "y",
+  "z", "xz"…) refleja la malla en el plano 0 de la pieza. Es la forma que deja el modelado del creador (extruir, biselar, cortar en bucle):
+  para cambiar una existente, conserva sus vertices y poligonos.
 Para no escribir de más: repetir {"veces": n, "paso": [dx, dy, dz]} o {"veces": n, "alrededor": [x, y, z], "eje": "y", "arco": 360}, con
 variacion 0–0.5 (pequeñas diferencias de tono, tamaño y giro); espejo "x", "z" o "xz" añade la copia simétrica.
 material: madera, madera_oscura, madera_clara, corteza, acero, acero_pulido, cromo, hierro_forjado, aluminio, laton, cobre, oxido,
@@ -466,6 +470,38 @@ async def importar_proyecto(exportacion_json: str, nombre: str | None = None) ->
 
 
 # ───────────── biblioteca ─────────────
+# ───────────── piezas reutilizables (app/piezas.py) ─────────────
+
+@mcp.tool(description="Busca piezas reutilizables (selecciones guardadas: una ventana con marco, una torre, una escalera con baranda…): las tuyas y "
+                      "las publicadas. texto busca en nombre, categoría y etiquetas; de: 'todas'|'mias'|'publicadas'. Úsala antes de construir "
+                      "algo que se repite: insertar una pieza es más rápido y queda enlazado a la original.", annotations=LEER)
+async def buscar_piezas(texto: str = "", categoria: str = "", de: Literal["todas", "mias", "publicadas"] = "todas", limite: int = 30) -> dict:
+    u = await _usuario()
+    lista = await _llamar(PZ.lista, u, texto, categoria, de, limite)
+    for x in lista:
+        x.pop("miniatura", None)
+    return {"piezas": lista, "uso": "insertar_pieza(proyecto, pieza, x, z, giro). Las piezas de origen 'modelo' van en un asset (creador) o como modelo desde el editor."}
+
+
+@mcp.tool(description="Inserta una pieza (de buscar_piezas) en el mapa del proyecto: crea sus objetos con el origen (centro de su base) en x, z; "
+                      "y opcional (sin ella, sobre el terreno); giro en grados. Los objetos quedan enlazados a la pieza (se actualizan desde el editor).", annotations=CREAR)
+async def insertar_pieza(proyecto: str, pieza: str, x: float, z: float, y: float | None = None, giro: float = 0) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=True)
+    r = await _llamar(PZ.insertar_en_mapa, u, pid, p["mapa_inicial"], pieza, x, z, y, giro)
+    return dict(r, revision=await _revision(pid, p, r["ids"]))
+
+
+@mcp.tool(description="Guarda como pieza reutilizable los objetos del mapa con esos ids (de listar_objetos o de lo que acabas de crear): nombre, "
+                      "categoria (ventanas, puertas, escaleras, torres, muros, techos, muebles, decoracion, iluminacion, vegetacion, estructuras, "
+                      "exteriores o general) y etiquetas. Queda privada; publicarla lo hace la persona desde el panel.", annotations=CREAR)
+async def guardar_pieza(proyecto: str, ids: list[str], nombre: str, categoria: str = "general", etiquetas: list[str] | None = None, descripcion: str = "") -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    r = await _llamar(PZ.guardar_desde_mapa, u, pid, ids, nombre, categoria, etiquetas, descripcion)
+    r.pop("contenido", None)
+    r.pop("miniatura", None)
+    return r
+
+
 NO_PUBLICAR = "Nada se publica desde el asistente: queda guardado y privado. Para compartirlo, la persona usa Publicar en «Mis assets» (ve antes cómo lo verán los demás)."
 
 @mcp.tool(description="Busca en la biblioteca: tipo 'assets' o 'mapas' (plantillas para crear proyectos). En assets, biblioteca '' = tu catálogo "
