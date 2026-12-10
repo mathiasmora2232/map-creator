@@ -408,6 +408,29 @@ details.sec > summary small{font-weight:400;color:var(--fg2);margin-left:auto}
   .selmapa select{min-width:100px}
   #cuerpo{--izqv:220px!important;--derv:280px!important}
 }
+/* ---------- laptops con zoom (1366×768 al 125 %, 16" al 125 %): la vista 3D se queda pequeña ----------
+   Las barras flotantes miran el tamaño de la propia vista (container query), no el de la ventana. */
+.contador{white-space:nowrap}
+#vista{container:vista/size}
+#navDer{max-height:calc(100% - 78px)}
+#vistasRap{min-height:0;overflow-y:auto;scrollbar-width:none}
+@container vista (max-width:680px){
+  #barraFlotDer{top:62px;left:10px;right:auto}
+  #escalaGraf{display:none}
+}
+@container vista (max-width:520px){ #coords{display:none} .centro-barra{flex-wrap:wrap;row-gap:4px} }
+@container vista (max-height:430px){
+  #brujula{width:44px;height:44px}
+  #vistasRap{gap:2px;padding:3px}
+  #vistasRap button{min-height:25px;width:52px;padding:1px 4px;font-size:11.5px}
+}
+@media (max-height:720px){
+  #colAbajo{height:min(var(--abajo),30vh)}
+  .pnl[data-pnl=minimapa] #minimapa{max-height:min(210px,24vh)}
+  #colIzq .pnl[data-pnl=jerarquia]{min-height:110px}
+  .dock > .pnl{min-height:84px}
+  .dock{overflow-y:auto;scrollbar-width:thin}
+}
 @media (max-width:760px){
   #app{grid-template-rows:auto minmax(0,1fr)}
   #barra{flex-wrap:wrap;padding:6px 16px;gap:6px}

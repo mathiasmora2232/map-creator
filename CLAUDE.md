@@ -188,6 +188,23 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
+## Portada, miniaturas y pantallas
+
+- Portada (`sitio/index.html`, `sitio/css/landing.css` propia y ligera, `sitio/src/paginas/landing.ts` sin `comun.ts`): capturas y video
+  reales en `sitio/img/landing/` (datos de prueba, nunca de usuarios). «Pedir acceso» → `POST /api/acceso` (`api/app/rutas/acceso.py`,
+  tabla de la migración 020, pestaña Administración → Solicitudes). Si el registro está abierto, los botones pasan a «Crear cuenta».
+  Prueba: `node sitio/pruebas/prueba_landing.mjs <url> [carpeta]` (escritorio, laptop 125 %, tableta y móvil, claro y oscuro) y
+  `api/pruebas/prueba_acceso.py`.
+- Miniaturas reales de los mapas: el editor saca una vista 3/4 (`capturaMiniatura` en `editor.ts`: sin corte de planta ni ayudas,
+  encuadra lo construido sin el suelo grande ni la vegetación) y `nucleo/miniatura_mapa.ts` la sube (al abrir un mapa sin miniatura,
+  cuando cambia y se queda quieto, y al salir). Servidor: `/api/proyectos/<id>/miniatura` (WebP con Pillow, migración 019). El panel
+  pone el plano solo si no hay. Vistas de las plantillas del sistema: `sitio/img/plantillas/<id>.webp` (misma captura). Pruebas:
+  `api/pruebas/prueba_miniaturas.py` y `node sitio/pruebas/prueba_miniaturas_nav.mjs <url>`.
+- Pantallas de laptop (1366×768, 1536×864, 1920×1080 y 16", al 100 % y 125 %): `node sitio/pruebas/prueba_responsive.mjs <url> [carpeta]
+  [tamaño]` recorre el panel (todas las vistas y diálogos) y el editor (barra, cada menú, Ajustes, Atajos, asistente, menú contextual)
+  y avisa de textos cortados, montados o fuera de la pantalla. Las barras flotantes de la vista 3D usan container queries sobre `#vista`
+  (lo que cuenta es el espacio de la vista, no la ventana). `prueba_pantallas.mjs` es la rápida del menú Exportar y la barra lateral.
+
 ## Juegos y carpetas
 
 - Un juego es una carpeta con `es_juego` (tabla `carpetas`): sus mapas (`carpeta_mapas`, con `juego` y un índice parcial: un mapa en un

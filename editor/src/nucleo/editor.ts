@@ -1921,7 +1921,7 @@ function minimapaCenital(g?, N?, L?, lado?) {
     const cx = (L.min.x + L.max.x) / 2, cz = (L.min.z + L.max.z) / 2;
     Object.assign(mmCam, { left: -lado / 2, right: lado / 2, top: lado / 2, bottom: -lado / 2 }); mmCam.updateProjectionMatrix();
     mmCam.position.set(cx, 3000, cz); mmCam.lookAt(cx, 0, cz); mmCam.updateMatrixWorld();
-    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null; renderer.localClippingEnabled = false;   /* sin el corte de planta: la casa entera, con techo */
+    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null;
     renderer.setRenderTarget(mmRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, mmCam);
     const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(mmRT, 0, 0, N, N, px);
     const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; const tg = tmp.getContext('2d'), img = tg.createImageData(N, N);
@@ -1934,14 +1934,20 @@ function minimapaCenital(g?, N?, L?, lado?) {
 /* Miniatura del mapa para el panel (miniatura_mapa.ts): vista 3/4 desde arriba de lo construido (piezas del mapa y objetos nuevos), sin
    ayudas (rejilla, cotas, selección). null si el mapa está vacío o no hay WebGL: el panel dibuja entonces el plano de «mapa vacío». */
 let miniRT = null;
+const VEG_MINI = /arbol|árbol|arbust|planta|palmera|copa|tronco|seto|hoja|cesped|césped/i;   /* la misma regla que la capa «Vegetación» (jerarquia.ts) */
 function capturaMiniatura(W = 480, H = 270) {
   if (!D || mmSinGL) return null;
   const keys = []; for (const k of nuevos.keys()) keys.push('n' + k);
   for (let i = 1; i < N; i++) keys.push('p' + i);
   if (!keys.length) return null;
-  /* el suelo grande y plano del mapa no cuenta para encuadrar: si no, una casa en un terreno de 60×40 sale diminuta */
+  /* ni el suelo grande y plano ni la vegetación repartida por el terreno cuentan para encuadrar: si no, una casa en un terreno de
+     60×40 (o rodeada de bosque) sale diminuta. Si no queda nada más (un bosque, un terreno), se encuadra todo. */
   const _b = new THREE.Box3(), _s = new V3();
-  const conCosas = keys.filter((k?) => { _b.copy(cajaEntidad(k)); if (_b.isEmpty()) return false; _b.getSize(_s); return !(_s.y < 0.4 && _s.x * _s.z > 150); });
+  const conCosas = keys.filter((k?) => {
+    if (k[0] === 'n') { const o = nuevos.get(k.slice(1)); if (o && /^(vegetacion|terreno|arbol)/.test(tipoBase(o.tipo))) return false; }
+    else { const z = P[+k.slice(1)], a = autoActivo(k); if (!z || z.cat !== 'vis' || VEG_MINI.test(z.nom || '') || (a && VEG_MINI.test(a.nombre || ''))) return false; }
+    _b.copy(cajaEntidad(k)); if (_b.isEmpty()) return false; _b.getSize(_s); return !(_s.y < 0.4 && _s.x * _s.z > 150);
+  });
   const box = cajaEntidades(conCosas.length ? conCosas : keys); if (box.isEmpty()) return null;
   const c = box.getCenter(new V3()), sz = box.getSize(new V3());
   const r = Math.max(4, Math.hypot(sz.x, sz.z) / 2, sz.y * 0.8);
@@ -1953,7 +1959,7 @@ function capturaMiniatura(W = 480, H = 270) {
   try {
     if (!miniRT || miniRT.width !== W || miniRT.height !== H) { if (miniRT) miniRT.dispose(); miniRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 }); }
     miniRT.texture.encoding = renderer.outputEncoding;
-    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null;
+    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null; renderer.localClippingEnabled = false;   /* sin el corte de planta: la casa entera, con techo */
     renderer.setRenderTarget(miniRT); renderer.clear(); renderer.render(scene, camM);
     const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(miniRT, 0, 0, W, H, px);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H);

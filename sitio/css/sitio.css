@@ -227,6 +227,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc);box
 .plantilla.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-suave)}
 .plantilla .mini{aspect-ratio:16/8;background:var(--plano)}
 .plantilla .mini svg{width:100%;height:100%}
+.plantilla .mini{overflow:hidden;display:block}
+.plantilla .mini img{width:100%;height:100%;object-fit:cover}
 .plantilla .info{padding:12px 14px 14px}
 .plantilla .info b{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:15px}
 .plantilla .info b small{font:500 11px/1.6 var(--mono);color:var(--acc)}
@@ -396,6 +398,7 @@ dialog.medio{width:min(640px,calc(100% - 32px))}
 .fila-correo .mono{font-size:14px}
 .fila-correo .btn{margin-left:auto}
 .insignia{font:500 11px/1 var(--mono);padding:5px 8px;border-radius:5px;background:var(--bg2);color:var(--fg3)}
+.insignia.acc{background:var(--acc);color:var(--acc-fg,#fff)}
 .insignia.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .sub-form{display:grid;gap:14px;padding-top:14px;border-top:1px solid var(--line)}
 .sub-form[hidden]{display:none}
@@ -595,6 +598,15 @@ body.sin-editar [data-a="nuevo"]{display:none}
 .adm-ev:first-child{border-top:0}
 .adm-ev time{font:500 12px/1.3 var(--mono);color:var(--fg3)}
 .adm-ev.alerta b,.adm-ev.alerta time{color:#c62828}
+/* Administración → Solicitudes de acceso */
+.adm-solicitudes{display:flex;flex-direction:column;gap:10px}
+.adm-sol{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:8px}
+.adm-sol.descartada,.adm-sol.atendida{opacity:.72}
+.adm-sol-cab{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
+.adm-sol-cab a{font-size:13px;overflow-wrap:anywhere}
+.adm-sol-cab time{margin-left:auto;font:500 12px/1.3 var(--mono);color:var(--fg3)}
+.adm-sol p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg2)}
+.adm-sol .fila-btn{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #listaInicios .adm-ev{grid-template-columns:120px 1fr auto}
 @media (max-width:700px){.adm-ev{grid-template-columns:1fr}}
 

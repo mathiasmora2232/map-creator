@@ -73,8 +73,19 @@ export const herramientas = (conNuevo: boolean): string => `<input type="search"
     <button data-a="ver-como" data-v="lista" aria-pressed="${modoVista === 'lista'}" title="Lista"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
   </div>${conNuevo ? '<button class="btn prim" data-a="nuevo">Nuevo mapa</button>' : ''}`;
 
+/* Vista real de las plantillas del sistema (sitio/img/plantillas, sacadas con la misma captura que las miniaturas de los mapas);
+   «En blanco» es un terreno vacío; las de los usuarios siguen con el plano dibujado. */
+const VISTA_PLANTILLA = new Set(['bodega', 'casa', 'casa_dos_plantas', 'complejo', 'local', 'oficina', 'parqueadero', 'plaza']);
+function vistaPlantilla(p: Plantilla): string {
+  if (p.origen !== 'usuario' && VISTA_PLANTILLA.has(p.id)) return `<img src="/sitio/img/plantillas/${esc(p.id)}.webp" alt="" loading="lazy" decoding="async" width="640" height="360">`;
+  if (p.id === 'vacio') return `<svg viewBox="0 0 320 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><pattern id="pl-vacio" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="rgba(159,179,200,.18)" stroke-width=".8"/></pattern></defs>
+    <rect width="320" height="160" fill="url(#pl-vacio)"/><rect x="70" y="34" width="180" height="92" rx="6" fill="rgba(240,122,26,.08)" stroke="rgba(214,226,238,.5)" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <path d="M160 68v24M148 80h24" stroke="rgba(240,160,90,.9)" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  return miniatura('plantilla-' + p.id, { ancho: 320, alto: 160, acento: true });
+}
+
 export function tarjetaPlantilla(p: Plantilla, sel?: string): string {
   return `<button type="button" class="plantilla${p.id === sel ? ' on' : ''}" data-plantilla="${esc(p.id)}" aria-pressed="${p.id === sel}">
-    <span class="mini">${miniatura('plantilla-' + p.id, { ancho: 320, alto: 160, acento: p.id !== 'vacio' })}</span>
+    <span class="mini">${vistaPlantilla(p)}</span>
     <span class="info"><b>${esc(p.nombre)}<small>${esc(p.etiqueta)}</small></b><p>${esc(p.descripcion || '')}</p>${p.origen === 'usuario' ? `<p class="meta-pl">${p.usos} ${p.usos === 1 ? 'uso' : 'usos'} · ${p.n_documentos} objetos</p>` : ''}</span></button>`;
 }

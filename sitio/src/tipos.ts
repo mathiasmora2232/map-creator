@@ -83,6 +83,8 @@ export interface Miembro {
 
 export type EstadoInvitacion = 'activa' | 'caducada' | 'agotada' | 'revocada';
 
+/** «Pedir acceso» desde la portada (Administración → Solicitudes). */
+export interface SolicitudAcceso { id: string; nombre: string; email: string; mensaje: string; estado: 'pendiente' | 'atendida' | 'descartada'; creado: string; atendida: string | null; atendida_por: string | null }
 export interface Invitacion {
   id: string;
   proyecto_id: string | null;
