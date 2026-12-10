@@ -20,7 +20,11 @@ import urllib.request
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import cliente  # noqa: E402
-from cliente import BASE, Cliente, comprobar  # noqa: E402
+from cliente import BASE, Cliente  # noqa: E402
+
+
+def comprobar(cond, texto, extra=None):
+    cliente.comprobar(bool(cond), texto + ("" if cond or extra is None else "  → %r" % (extra,)))
 from prueba_mcp_permisos import ADMIN, Mcp, cuenta, permisos  # noqa: E402
 
 VUELTA = "http://127.0.0.1:33418/callback"
@@ -297,6 +301,36 @@ async def main():
         comprobar(await rechazado(t5["access_token"]), "reusar un refresco ya cambiado (pasada la gracia) revoca toda la conexión")
     else:
         print("(sin DATABASE_URL: no se prueba el reuso pasada la gracia)")
+
+    # ── el flujo tal cual lo hace claude.ai (falló en producción: 403 «permission_denied» al llamar a /mcp con «Origin: https://claude.ai»)
+    CB = "https://claude.ai/api/mcp/auth_callback"
+    st, ca = cliente.Cliente().j("POST", "/oauth/register", {"client_name": "Claude", "redirect_uris": [CB], "token_endpoint_auth_method": "none",
+                                                           "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]},
+                                 cab={"Origin": "https://claude.ai"})
+    comprobar(st == 201, "claude.ai: registro dinámico con su vuelta https")
+    _, loc, _ = autorizar(ana, ca["client_id"], reto, redirect_uri=CB)
+    comprobar(loc.startswith(CB + "?code="), "claude.ai: aceptar vuelve a su auth_callback", loc)
+    st, tc = form("/oauth/token", {"grant_type": "authorization_code", "code": qs(loc)["code"], "redirect_uri": CB, "client_id": ca["client_id"],
+                                   "code_verifier": ver, "resource": BASE + "/mcp"}, {"Origin": "https://claude.ai"})
+    comprobar(st == 200 and tc.get("access_token"), "claude.ai: canje del código", tc)
+    cab = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer " + tc.get("access_token", ""), "Origin": "https://claude.ai",
+           "Host": "map-creator.stellarcodestudio.com", "X-Forwarded-Proto": "https", "mcp-protocol-version": "2025-06-18"}
+    rpc = lambda c, cuerpo: c.pedir("POST", "/mcp", json_=cuerpo, cab=cab)  # noqa: E731
+    st, _, d = rpc(Cliente(), {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                                            "clientInfo": {"name": "claude-ai", "version": "1"}}})
+    comprobar(st == 200 and b"serverInfo" in d, "claude.ai: initialize en /mcp (sin barra, con su Origin, Host y proto) responde 200", (st, d[:300]))
+    st, _, d = rpc(Cliente(), {"jsonrpc": "2.0", "method": "notifications/initialized"})
+    comprobar(st in (200, 202), "claude.ai: notifications/initialized", (st, d[:200]))
+    st, _, d = rpc(Cliente(), {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    comprobar(st == 200 and b"colocar_asset" in d, "claude.ai: tools/list", (st, d[:200]))
+    st, _, d = rpc(Cliente(), {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "quien_soy", "arguments": {}}})
+    comprobar(st == 200 and ana_id.encode() in d, "claude.ai: tools/call quien_soy con el token", (st, d[:200]))
+    # una cookie de otra persona en la misma petición no cambia quién es: el MCP solo mira el token
+    otro_c, otro_id = cuenta("oauth-cookie")
+    st, _, d = rpc(otro_c, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "quien_soy", "arguments": {}}})
+    comprobar(st == 200 and ana_id.encode() in d and otro_id.encode() not in d, "con cookie de otra persona, el MCP usa el dueño del token", d[:200])
+    st, _, _ = otro_c.pedir("POST", "/api/proyectos", json_={"nombre": "x"}, cab={"Origin": "https://malo.example"})
+    comprobar(st == 403, "la defensa CSRF sigue en la API con cookies")
 
     # ── límite de registros por IP y hora
     codigos = [registrar("Muchos")[0] for _ in range(25)]
