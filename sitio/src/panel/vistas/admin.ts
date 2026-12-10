@@ -175,6 +175,7 @@ function detalleCorto(e: EventoAuditoria): string {
   const d = e.detalle; if (!d) return '';
   const partes: string[] = [];
   if (d.ruta) partes.push(esc(d.ruta));
+  if (d.herramienta) partes.push(esc(d.herramienta) + (d.via === 'asistente' ? ' (asistente del panel)' : ' (MCP)') + (d.proyecto ? ' · mapa ' + esc(String(d.proyecto).slice(0, 8)) : ''));
   if (d.motivo) partes.push('motivo: ' + esc(d.motivo));
   if (d.sesiones !== undefined) partes.push(esc(d.sesiones) + ' sesiones');
   if (d.email && e.evento === 'usuario_borrar') partes.push(esc(d.email));
