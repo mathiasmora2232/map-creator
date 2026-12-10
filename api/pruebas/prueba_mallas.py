@@ -34,6 +34,20 @@ CASOS = [
 ]
 
 
+
+def _cubo(x0=-0.5):
+    """Caja como malla editable (x de x0 a 0,5), con los polígonos mirando afuera."""
+    V = [[x, y, z] for x in (x0, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
+    F = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+    return V, F
+
+
+CASOS += [{"forma": "malla", "vertices": _cubo()[0], "poligonos": _cubo()[1]},
+          {"forma": "malla", "vertices": _cubo(0)[0], "poligonos": _cubo(0)[1], "simetria": "x"},
+          {"forma": "malla", "vertices": [[0, -0.5, -0.5], [0.5, -0.5, -0.5], [0, 0.5, 0], [0, -0.5, 0.5], [0.5, -0.5, 0.5]],
+           "poligonos": [[0, 1, 4, 3], [0, 2, 1], [3, 4, 2], [1, 2, 4], [0, 3, 2]], "simetria": "x"}]
+
+
 def volumen(v, t):
     return sum(v[a][0] * (v[b][1] * v[c][2] - v[b][2] * v[c][1]) - v[a][1] * (v[b][0] * v[c][2] - v[b][2] * v[c][0])
                + v[a][2] * (v[b][0] * v[c][1] - v[b][1] * v[c][0]) for a, b, c in t) / 6

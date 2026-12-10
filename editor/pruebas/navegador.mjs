@@ -1,6 +1,6 @@
 /* Arnés común de las pruebas en el navegador (Firefox sin ventana, WebDriver BiDi; sin dependencias).
    import { abrir } from './navegador.mjs'; const N = await abrir(base, 'mc-algo-'); … await N.fin();
-   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), fin() } */
+   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), ir(ruta), fin() } */
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900) {
   const S = fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
@@ -38,7 +38,7 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     const okE = await hasta(`return !!(window.OOEditor&&OOEditor.api&&OOEditor.api.guardar&&window.OOAsistente)`, 40000); await dormir(2500);
     await js(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Saltar')?.click(); return 1`); return okE;
   }
-  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, errs, get mal() { return mal; } };
+  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, errs, get mal() { return mal; } };
 }
 /* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
 export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {

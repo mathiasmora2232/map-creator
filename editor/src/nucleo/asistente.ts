@@ -86,6 +86,21 @@
     pasosEncargo.push(p);
   }
 
+  /** como guardarPaso, para acciones de otros módulos que ya guardan solas (OOPiezas.insertar): apunta el paso para Deshacer del asistente */
+  async function conPaso<T>(etiqueta: string, fn: () => Promise<T>): Promise<T> {
+    const pila = A.pasosDeshacer, prev = pila[pila.length - 1];
+    const r = await fn();
+    const ult = pila[pila.length - 1];
+    if (ult && ult !== prev && vivo()) {
+      const p = vivo().paso(ult); if (p) {
+        p.etiqueta = etiqueta; pasosHerr.push(p);
+        if (encargo && encargo.id !== encargoPasos) { encargoPasos = encargo.id; pasosEncargo = []; }
+        pasosEncargo.push(p);
+      }
+    }
+    return r;
+  }
+
   /* los mismos que ESTILOS_PUERTA de api/app/plataforma.py */
   const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja', 'medieval', 'porton_castillo', 'moderna'];
   /* los mismos que MODELOS_VENTANA de api/app/plataforma.py */
@@ -343,6 +358,30 @@
       for (let k = 0; k < 40 && !A.itemPorId(enCatalogo); k++) await new Promise((res) => setTimeout(res, 250));
       return { tipo_para_colocar: tipo, listo: !!A.itemPorId(enCatalogo), tamano_m: j.resumen && j.resumen.tamano_m, triangulos: j.resumen && j.resumen.triangulos, revision: j.resumen && j.resumen.revision, biblioteca: j.asset && j.asset.id };
     },
+    async buscar_piezas(e) {
+      const q = new URLSearchParams({ q: String(e.texto || ''), categoria: String(e.categoria || ''), limite: '30' });
+      const r = await fetch('/api/piezas?' + q, { credentials: 'same-origin' }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || j.detail || ('Error ' + r.status));
+      return { total: (j.piezas || []).length, piezas: (j.piezas || []).slice(0, 30).map((p: any) => ({ id: p.id, nombre: p.nombre, categoria: p.categoria, etiquetas: p.etiquetas,
+        tamano_m: p.tamano, origen: p.origen, version: p.version, mia: p.mia, publicada: p.publicada })) };
+    },
+    async insertar_pieza(e) {
+      if (!window.OOPiezas) throw new Error('Las piezas no están disponibles en este editor.');
+      const x = num(e.x), z = num(e.z); if (x == null || z == null) throw new Error('Faltan x y z.');
+      const pz = await OOPiezas.completa(String(e.pieza || ''), true);
+      const y = num(e.y) ?? (window.OOTerreno && OOTerreno.alturaEn ? (+OOTerreno.alturaEn(x, z) || 0) : 0);
+      const ids: string[] = await conPaso('Asistente: insertar pieza «' + pz.nombre + '»', () => OOPiezas.insertar(pz, x, y, z, num(e.giro) || 0));
+      return { ids: ids.map(i => 'n' + i), version: pz.version, objetos: ids.length, tamano_m: pz.tamano, como: pz.contenido?.objetos?.length ? 'objetos del editor' : 'modelo GLB' };
+    },
+    async guardar_pieza(e) {
+      if (!window.OOPiezas) throw new Error('Las piezas no están disponibles en este editor.');
+      const keys = (Array.isArray(e.ids) ? e.ids : []).map((k: any) => String(k)).filter((k: string) => k.startsWith('n') && E.nuevos().get(k.slice(1)));
+      if (!keys.length) throw new Error('Ninguno de esos ids es un objeto del mapa (usa los «n…» de estado_mapa o de lo que creaste).');
+      const p = await OOPiezas.guardarSeleccion({ nombre: String(e.nombre || 'Pieza del asistente').slice(0, 80), categoria: String(e.categoria || 'general').slice(0, 40),
+        etiquetas: (Array.isArray(e.etiquetas) ? e.etiquetas : []).join(', '), sinPreguntar: true, keys });
+      if (!p) throw new Error('No se pudo guardar la pieza.');
+      return { id: p.id, nombre: p.nombre, version: p.version, objetos: keys.length, privada: true, como_publicar: 'Panel → Piezas → Publicar (lo decide la persona)' };
+    },
     deshacer(e) {
       if (e.que === 'terreno') { if (!window.OOTerreno) throw new Error('No hay terreno.'); OOTerreno.deshacer(); return { hecho: 'terreno' }; }
       A.hacerDeshacer(); return { hecho: 'objetos' };
@@ -353,7 +392,8 @@
     generar_terreno: (e) => 'Generando terreno (' + ((window.OOProcedural && OOProcedural.ESTILOS[e.estilo]) || { n: e.estilo }).n + ')',
     colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', pintar_vegetacion: () => 'Pintando vegetación',
     borrar_objetos: (e) => 'Borrando ' + ((e.ids || []).length) + ' objetos', guardar_version: (e) => 'Guardando la versión «' + (e.nombre || '') + '»',
-    construir: () => 'Construyendo', editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',
+    construir: () => 'Construyendo', buscar_piezas: (e) => 'Buscando piezas' + (e.texto ? ' «' + e.texto + '»' : ''),
+    insertar_pieza: () => 'Insertando una pieza', guardar_pieza: (e) => 'Guardando la pieza «' + (e.nombre || '') + '»', editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',
     alinear_objetos: (e) => 'Alineando ' + ((e.ids || []).length) + ' objetos', revisar_mapa: () => 'Revisando', deshacer: (e) => 'Deshaciendo (' + (e.que || 'objetos') + ')', crear_modelo: (e) => 'Diseñando «' + (e.nombre || 'modelo') + '» (' + ((e.piezas || []).length) + ' piezas)'
   };
 
