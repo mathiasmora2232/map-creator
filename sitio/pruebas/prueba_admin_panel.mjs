@@ -85,6 +85,10 @@ await ir('/editor/?p=' + pid);
 ok(await hasta(`return !!document.querySelector('.nube-aviso')`, 40000), 'en el editor, el aviso de solo lectura');
 ok(await js(`return document.querySelector('.nube-aviso').textContent.includes('Tu cuenta es de solo lectura') && getComputedStyle(document.getElementById('bExportar')).display==='none' && !document.getElementById('bAsistente')`),
    'el editor no ofrece Exportar ni el Asistente, y explica por qué no se guarda');
+ok(await js(`let n=0; const o=URL.createObjectURL; URL.createObjectURL=(b)=>{ n++; return o(b); };
+  try { OOExportar.exportarJSON(OOExportar.todasLasClaves(), 'x'); await OOExportar.exportarGLB(OOExportar.todasLasClaves(), 'x'); } catch (e) { }
+  URL.createObjectURL=o; let nivel=''; try { await OOExportar.archivosNivel('glb'); } catch (e) { nivel=e.message; }
+  return n===0 && OOPuedeExportar()===false && /permiso/.test(nivel)`), 'sin el permiso tampoco descarga por otro camino (menú de zonas, exportar el juego)');
 await foto('5-editor-lectora');
 
 /* ── el admin: suspender, reactivar y borrar con confirmación */

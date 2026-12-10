@@ -1,9 +1,9 @@
 /* Compartir un mapa: personas (permiso y plazo), enlaces de invitación (quién los usó, extender, revocar) e invitar por correo.
-   También el diálogo de enlaces de registro de administración. */
+   Los enlaces de registro de administración están en vistas/admin_enlaces.ts. */
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { $, datosForm, objetivo, type El } from '../../dom';
 import type { EstadoInvitacion, Invitacion, Miembro, Proyecto } from '../../tipos';
-import { avatarHtml, fechaCorta, fechaFut, guardarPref, nav, numONulo, pref, ROL, usos, vistaActual, yo } from '../estado';
+import { avatarHtml, fechaCorta, fechaFut, guardarPref, nav, numONulo, pref, ROL, usos, yo } from '../estado';
 
 export let compartiendo: Proyecto | null = null;
 const ESTADO_INV: Record<EstadoInvitacion, string> = { activa: 'Activo', caducada: 'Caducado', agotada: 'Agotado', revocada: 'Revocado' };
@@ -31,6 +31,7 @@ export function tarjetaEnlace(i: Invitacion, adm = false): string {
     <div class="enlace-cab"><span class="enlace-ic" aria-hidden="true">🔗</span>
       <span class="datos"><b>${i.rol ? (i.rol === 'editor' ? 'Puede editar' : 'Solo ver') : (esc(i.nota) || 'Enlace de registro')} <span class="estado-inv ${i.estado}">${ESTADO_INV[i.estado]}</span></b>
       <small>${usos(i)} · ${activa ? fechaFut(i.expira) : i.expira ? 'caducaba el ' + fechaCorta(i.expira) : 'sin caducidad'}${i.rol ? ' · acceso ' + (i.acceso_dias ? 'por ' + i.acceso_dias + (i.acceso_dias === 1 ? ' día' : ' días') : 'sin plazo') : ''} · creado ${fechaRel(i.creado)}</small></span></div>
+    ${i.ruta ? `<div class="enlace-url"><input type="text" readonly value="${esc(location.origin + i.ruta)}" aria-label="Enlace"><button class="btn peq" type="button" data-a="inv-copiar" data-ruta="${esc(i.ruta)}">Copiar</button></div>` : ''}
     ${quien.length ? `<div class="usado-por"><span class="tenue">Lo usaron:</span>${quien.map(u => `<span class="quien" title="${esc(new Date(u.fecha).toLocaleString('es'))}"><b>${esc(u.nombre)}</b> ${esc(u.email)} <span class="tenue">· ${fechaRel(u.fecha)}</span></span>`).join('')}</div>` : '<div class="usado-por tenue">Nadie lo ha usado todavía.</div>'}
     <div class="enlace-acc">${acc('dias7', '+7 días')}${acc('dias30', '+30 días')}${acc('sin_caducidad', 'Sin caducidad')}${acc('mas5', '+5 usos')}${i.usos_max ? acc('sin_limite', 'Sin límite de usos') : ''}${i.rol ? `<select class="sel-acceso" data-a-sel="inv-acceso" data-id="${esc(i.id)}" aria-label="Cuánto dura el acceso"><option value="">Acceso: ${i.acceso_dias ? i.acceso_dias + ' días' : 'siempre'}</option><option value="sin">Siempre</option><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select>` : ''}
       ${i.estado === 'revocada' ? acc('reactivar', 'Reactivar') : activa ? `<button class="btn fantasma peq peligro" data-a="revocar" data-id="${esc(i.id)}"${adm ? ' data-vista-tras="admin"' : ''}>Revocar</button>` : ''}</div>
@@ -77,10 +78,6 @@ export function revocarEnlace(b: HTMLElement, id: string): void {
     .then(() => { aviso('Enlace revocado.'); return b.dataset.vistaTras === 'admin' ? nav.mostrar() : pintarEnlaces(); })
     .catch(ex => aviso(ex.message, 'err'));
 }
-export function abrirRegistro(): void {
-  ($('#formRegistro') as El & HTMLFormElement).reset(); $('#registroNuevo').hidden = true; $('#campoEmailReg').hidden = !yo.correo_activo;
-  dlg('#dlgRegistro').showModal();
-}
 
 $('#formEnlace').addEventListener('submit', async e => {
   e.preventDefault(); if (!compartiendo) return;
@@ -118,15 +115,3 @@ $('#listaMiembros').addEventListener('change', async e => {
   } catch (ex: any) { aviso(ex.message, 'err'); }
 });
 
-/* Enlaces de registro (administración) */
-$('#formRegistro').addEventListener('submit', async e => {
-  e.preventDefault();
-  const d = datosForm(objetivo(e)), b = $('#bCrearRegistro') as HTMLButtonElement; b.disabled = true;
-  try {
-    const r = await api<Invitacion>('/api/invitaciones', { method: 'POST', json: { nota: d.nota, dias: numONulo(d.dias), usos_max: numONulo(d.usos_max), email: d.email || null } });
-    if (d.email) aviso(r.enviado ? 'Invitación enviada a ' + d.email + '.' : 'El enlace se creó, pero el correo no salió.', r.enviado ? '' : 'err');
-    const url = $('#registroUrl') as HTMLInputElement; url.value = location.origin + r.ruta; $('#registroNuevo').hidden = false; url.select();
-    if (vistaActual() === 'admin') nav.mostrar();
-  } catch (ex: any) { aviso(ex.message, 'err'); }
-  b.disabled = false;
-});

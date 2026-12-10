@@ -100,8 +100,11 @@ export interface Invitacion {
   estado: EstadoInvitacion;
   usado_por: { id: string; nombre: string; email: string; fecha: string }[];
   token?: string;
-  ruta?: string;
+  ruta?: string;               // siempre que se pueda recuperar (token cifrado en el servidor)
   enviado?: boolean;
+  recuperable?: boolean;       // false: enlace de antes de la migración 024, no se puede volver a mostrar
+  cuenta_rol?: 'editor' | 'lector' | null;           // enlaces de registro: rol con que entra la cuenta
+  cuenta_permisos?: Partial<Record<string, Nivel>>;  // y sus permisos propios por sección
 }
 
 export type RolCuenta = 'admin' | 'editor' | 'lector';
@@ -218,6 +221,7 @@ export interface InfoInvitacion {
   rol: 'editor' | 'lector' | null;
   acceso_dias: number | null;
   registro_abierto: boolean;
+  cuenta?: { rol: RolCuenta; permisos: Record<string, Nivel> } | null;   // enlaces de registro: con qué entra la cuenta
 }
 
 /* Respuestas de entrar/registro */

@@ -268,7 +268,7 @@
       if (r.ok) res = await r.json(); else error = 'HTTP ' + r.status;
     } catch (e) { error = String(e.message || e); }
     ultimo = { json: j, res, error, bytes: texto.length };
-    if (!res && !opts.sinDescarga) {
+    if (!res && !opts.sinDescarga && !(window.OOPuedeExportar && !OOPuedeExportar())) {
       const blob = new Blob([texto], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cambios_' + A.mapa + '.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     }
     if (!opts.sinDialogo) dialogo(ultimo);

@@ -126,6 +126,9 @@ async def registro(datos: Registro, request: Request, respuesta: Response):
                     raise HTTPException(400, NO_VALIDA)
                 if inv["proyecto_id"]:
                     proyecto = await con.fetchrow("SELECT id, mapa_inicial FROM proyectos WHERE id = $1", inv["proyecto_id"])
+                elif inv["cuenta_rol"]:   # enlace de registro: la cuenta entra con el rol y los permisos que eligió el admin
+                    await con.execute("UPDATE usuarios SET rol = $2, permisos = $3::jsonb WHERE id = $1 AND rol <> 'admin'",
+                                      u["id"], inv["cuenta_rol"], inv["cuenta_permisos"] if isinstance(inv["cuenta_permisos"], str) else json.dumps(inv["cuenta_permisos"] or {}))
     except asyncpg.UniqueViolationError:
         raise HTTPException(409, {"error": "Ya hay una cuenta con ese correo. ¿Quieres entrar?", "code": "already_exists"})
     await crear_sesion(respuesta, request, u["id"])

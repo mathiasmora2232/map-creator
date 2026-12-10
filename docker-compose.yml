@@ -32,6 +32,7 @@ services:
       OO_COOKIE_SEGURA: ${OO_COOKIE_SEGURA:-false}
       OO_REGISTRO_ABIERTO: ${OO_REGISTRO_ABIERTO:-true}
       OO_ADMINS: ${OO_ADMINS:-}
+      OO_CLAVE_SERVIDOR: ${OO_CLAVE_SERVIDOR:-}
       OO_URL_PUBLICA: ${OO_URL_PUBLICA:-}
       OO_IP_CABECERA: ${OO_IP_CABECERA:-}
       # Correo: sin SMTP_HOST queda desactivado. En producción las inyecta el panel desde la bóveda (map-creator-app).

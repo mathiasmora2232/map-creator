@@ -7,13 +7,32 @@ Solo lo ven los administradores: menú **Servidor → Administración** (`/app#a
 Cifras del servidor (usuarios, activos, suspendidos, mapas, gasto de IA del mes, espacio) y avisos de configuración (registro abierto o
 cerrado, correo). Una línea recuerda cómo duran las sesiones.
 
-**Invitar (enlace de registro)**: crea un enlace para que alguien se haga una cuenta aunque el registro esté cerrado (con correo, se le
-envía). La persona entra como **Editor**; cámbiale el rol después. Los enlaces creados están en la pestaña *Enlaces de registro*.
+**Nuevo enlace de registro**: crea un enlace para que alguien se haga una cuenta aunque el registro esté cerrado (con correo, se le
+envía). Eliges el **rol** (*Editor* o *Solo lectura*; *Administrador* nunca va por enlace) y, si quieres, un nivel propio por sección;
+a la derecha, la vista previa dice qué podrá hacer quien se registre. Al crearlo sale el **QR** (se puede descargar en PNG).
+
+## Enlaces de registro
+
+Cada enlace es una tarjeta: el enlace para **copiar** (siempre: va cifrado en el servidor, solo lo ven los administradores) y su **QR**,
+con qué rol y permisos entra la cuenta, **usos hechos y restantes**, cuándo **vence**, quién lo creó y **quién lo usó** (nombre, correo
+y fecha). *Editar…* cambia la nota, el rol y los permisos (vale para quienes se registren desde entonces; a los que ya entraron no les
+cambia nada). También *+5 usos*, *+7 días*, *Revocar* y *Reactivar*. Filtros: activos, terminados o todos.
+
+Los enlaces creados antes de esta versión no guardaron el enlace: no se pueden volver a mostrar. Su tarjeta ofrece **Crear uno igual**
+(misma nota, rol, permisos, vencimiento y los usos que le quedaban), y pregunta si revocar el viejo. La clave del cifrado está en
+`OO_CLAVE_SERVIDOR` o, si no, en `<OO_DIR_ARCHIVOS>/.clave_servidor` (se crea sola): si se pierde, los enlaces siguen funcionando pero
+no se pueden volver a ver.
+
+## Roles y permisos
+
+Tabla de lo que da cada rol en cada sección (con chips de colores: gris *Sin acceso*, azul *Solo ver*, verde *Crear y editar*, naranja
+*Editar y publicar*) y cuántas personas tienen cada rol.
 
 ## Usuarios
 
-Tabla con rol, estado, **último login**, sesiones abiertas, mapas y **consumo de IA del mes**. Busca por nombre o correo.
-**Gestionar** abre la ficha de la persona:
+Tabla con rol, estado, **último login**, sesiones abiertas, mapas y **consumo de IA del mes**. Busca por nombre o correo y filtra por
+rol y por estado (activos, suspendidos, a medida, nunca entraron). **Gestionar** abre la ficha de la persona, con su resumen arriba y,
+junto a rol y permisos, la lista de lo que puede hacer (se actualiza al cambiar un control, antes de guardar):
 
 - **Rol**: *Administrador* (todo, incluido este panel), *Editor* (crea y edita), *Solo lectura* (mira lo suyo y lo compartido).
   Los admins puestos en `OO_ADMINS` no se cambian desde aquí. Nunca se puede quitar el último administrador.
@@ -33,7 +52,7 @@ Tabla con rol, estado, **último login**, sesiones abiertas, mapas y **consumo d
 
 La portada (`/`) tiene un formulario «Pedir acceso» (nombre, correo y para qué lo usaría). Cada solicitud aparece en la pestaña
 *Solicitudes* con un contador de pendientes; si el correo está configurado, a los administradores les llega un aviso con el enlace.
-Para dar de alta a alguien, pulsa **Invitar** (crea un enlace de registro), envíaselo y marca la solicitud como *atendida*; o
+Para dar de alta a alguien, pulsa **Invitar** (crea un enlace de registro con su rol), envíaselo y marca la solicitud como *atendida*; o
 *descártala*. No se guardan duplicados (si alguien la repite, se actualiza su mensaje), un campo trampa frena a los robots y la
 respuesta es siempre la misma, aunque el correo ya tenga cuenta.
 

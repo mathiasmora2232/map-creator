@@ -137,6 +137,7 @@
     list: async () => (await fetch('/api/fotos', { cache: 'no-store' })).json(),
     delete: async () => { throw { code: 'not_granted', message: 'Borra la foto desde la carpeta de referencias' }; }
   };
+  if (!NUBE) window.OOPuedeExportar = () => true;   // modo local: sin cuentas ni permisos
   const user = NUBE ? usuarioNube() : {
     id: async () => 'local', me: async () => ({ id: 'local', name: 'Matías' }), profiles: async () => ({}),
     isOwner: () => true, canEdit: () => true, can: () => true, search: async () => []
@@ -147,6 +148,13 @@
     const proyecto = fetch('/api/proyectos/' + encodeURIComponent(PROYECTO), { cache: 'no-store' }).then((r?) => r.ok ? r.json() : null).catch(() => null);
     proyecto.then((p?) => { if (p) rol = p.rol; });
     window.OONube = { proyecto: PROYECTO, info: proyecto, yo };
+    /* Permiso «Exportar e importar» de la cuenta (lo decide el administrador). Exportar se hace en el navegador, así que el servidor no
+       lo puede frenar: hasta saber los permisos vale «no» (y si /api/cuenta/yo falla, también). El botón se ve con html.puede-exportar
+       (estilo.css) y cada descarga o importación pregunta OOPuedeExportar(). */
+    let exportarOk = false;
+    document.documentElement.classList.add('modo-nube');
+    yo.then((u?) => { exportarOk = !!(u && u.permisos && u.permisos.exportar && u.permisos.exportar !== 'ninguno'); document.documentElement.classList.toggle('puede-exportar', exportarOk); });
+    window.OOPuedeExportar = () => exportarOk;
     return {
       id: async () => (await yo).id || null, me: async () => { const u = await yo; return { id: u.id, name: u.nombre }; }, profiles: async () => ({}),
       isOwner: () => rol === 'dueno', canEdit: () => rol !== 'lector', can: () => rol !== 'lector', search: async () => []

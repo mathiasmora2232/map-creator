@@ -146,6 +146,8 @@ python api/pruebas/prueba_correo.py http://127.0.0.1:8000 /ruta/buzon   # con OO
 python api/pruebas/prueba_sesiones.py http://127.0.0.1:8077   # servidor con duraciones cortas (ver la cabecera del archivo)
 python api/pruebas/prueba_admin.py http://127.0.0.1:8077      # con OO_ADMINS=admin-prueba@prueba.test y el Claude falso
 node sitio/pruebas/prueba_admin_panel.mjs http://127.0.0.1:8000  # el panel en Firefox sin ventana
+python api/pruebas/prueba_enlaces_registro.py http://127.0.0.1:8077  # enlaces de registro: volver a verlos, rol y permisos (con OO_ADMINS)
+node sitio/pruebas/prueba_admin_enlaces_nav.mjs http://127.0.0.1:8000 [capturas]  # enlaces, roles, usuarios y ficha en Firefox
 python api/pruebas/prueba_juegos.py http://127.0.0.1:8077     # juegos y carpetas (con OO_ADMINS y el Claude falso)
 node sitio/pruebas/prueba_juegos_panel.mjs http://127.0.0.1:8000  # juegos, carpetas y exportar el juego entero en Firefox
 python -I editor/local/pruebas/prueba_migrar_refs.py       # modo local: migración de referencias
