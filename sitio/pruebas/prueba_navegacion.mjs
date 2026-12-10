@@ -9,7 +9,8 @@ import { join } from 'node:path';
 const B = (process.argv[2] || 'http://127.0.0.1:8000').replace(/\/$/, '');
 const PUERTO = 9300 + Math.floor(Math.random() * 500);
 const perfil = mkdtempSync(join(tmpdir(), 'nav-ff-'));
-const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', perfil, '--remote-debugging-port', String(PUERTO)], { stdio: ['ignore', 'ignore', 'pipe'] });
+const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', perfil, '--remote-debugging-port', String(PUERTO)], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TMPDIR: perfil } });
+process.on('exit', () => { try { ff.kill(); } catch { } try { rmSync(perfil, { recursive: true, force: true }); } catch { } }); // Firefox deja tmp-*.xpi en TMPDIR
 let log = ''; ff.stderr.on('data', d => { log += d; });
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 for (let i = 0; i < 60 && !log.includes('WebDriver BiDi listening'); i++) await dormir(500);

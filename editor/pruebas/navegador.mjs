@@ -7,7 +7,10 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
   const S = fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
   const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-ff-')); const puerto = 9300 + Math.floor(Math.random() * 500);
   fs.writeFileSync(perfil + '/user.js', 'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("datareporting.policy.dataSubmissionEnabled", false);\nuser_pref("webgl.force-enabled", true);\n');
-  const ff = spawn('firefox', ['--headless', '--remote-debugging-port', String(puerto), '--profile', perfil, '--width', String(ancho), '--height', String(alto), '--no-remote'], { stdio: 'ignore' });
+  // Firefox deja en TMPDIR una copia de 3,6 MB (tmp-*.xpi) por arranque: va dentro del perfil y se borra con él, también si la prueba se cae.
+  const tmp = path.join(perfil, 'tmp'); fs.mkdirSync(tmp);
+  const ff = spawn('firefox', ['--headless', '--remote-debugging-port', String(puerto), '--profile', perfil, '--width', String(ancho), '--height', String(alto), '--no-remote'], { stdio: 'ignore', env: { ...process.env, TMPDIR: tmp } });
+  process.on('exit', () => { try { ff.kill(); } catch { } try { fs.rmSync(perfil, { recursive: true, force: true }); } catch { } });
   const dormir = (ms) => new Promise(r => setTimeout(r, ms));
   let ws; for (let i = 0; i < 60 && !ws; i++) { await dormir(500); try { const w = new WebSocket(`ws://127.0.0.1:${puerto}/session`); await new Promise((ok, mal) => { w.onopen = ok; w.onerror = mal; }); ws = w; } catch { } }
   if (!ws) { console.log('no arrancó Firefox'); process.exit(1); }

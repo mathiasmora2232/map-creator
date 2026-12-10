@@ -12,7 +12,8 @@ const B = (process.argv[2] || 'http://127.0.0.1:18000').replace(/\/$/, ''), ADMI
 const S = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-juegos-'));
 const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-ff-')); const puerto = 9300 + Math.floor(Math.random() * 500);
 fs.writeFileSync(perfil + '/user.js', 'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("datareporting.policy.dataSubmissionEnabled", false);\n');
-const ff = spawn('firefox', ['--headless', '--remote-debugging-port', String(puerto), '--profile', perfil, '--width', '1400', '--height', '1000', '--no-remote'], { stdio: 'ignore' });
+const ff = spawn('firefox', ['--headless', '--remote-debugging-port', String(puerto), '--profile', perfil, '--width', '1400', '--height', '1000', '--no-remote'], { stdio: 'ignore', env: { ...process.env, TMPDIR: perfil } });
+process.on('exit', () => { try { ff.kill(); } catch { } try { fs.rmSync(perfil, { recursive: true, force: true }); } catch { } }); // Firefox deja tmp-*.xpi en TMPDIR
 const dormir = (ms) => new Promise(r => setTimeout(r, ms));
 let ws; for (let i = 0; i < 60 && !ws; i++) { await dormir(500); try { const w = new WebSocket(`ws://127.0.0.1:${puerto}/session`); await new Promise((ok, mal) => { w.onopen = ok; w.onerror = mal; }); ws = w; } catch { } }
 if (!ws) { console.log('no arrancó Firefox'); process.exit(1); }
