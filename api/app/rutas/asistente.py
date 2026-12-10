@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from .. import componentes as COMP
 from .. import config, db, espacio, modelos, permisos, plataforma
 from ..mcp_servidor import INSTRUCCIONES_MODELO
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
@@ -86,6 +87,33 @@ PUNTO = {"type": "array", "items": N, "minItems": 2, "maxItems": 2}
 _LOSA = {"type": "object", "properties": {
     "x": {**N, "description": "centro"}, "z": N, "ancho": N, "fondo": N, "puntos": {"type": "array", "items": {"type": "array", "items": N}, "description": "contorno [[x, z], …] en vez del rectángulo"},
     "y": {**N, "description": "techo: altura de los aleros"}, "grosor": N, "color": {"type": "string"}, "nombre": {"type": "string"}}}
+_UTILIZABLE = {"type": ["object", "string", "null"], "description": "{clase, …campos} o null/\"prop\" para dejarlo como prop"}
+_CREAR_EFECTOS = {"name": "crear_efectos", "description": "Crea efectos (hasta 100): estela (trail), luz (puntual), foco, area (panel de techo hacia abajo), "
+    "particulas (fx.preset: fuego, humo, chispas, polvo, magia), decal (fx.imagen: mancha, grieta, quemadura, sangre, musgo, charco, simbolo, flecha), "
+    "niebla (volumen local) y postpro (volumen de postprocesado: bloom, exposicion, contraste, saturacion, temperatura, tinte, vineta, enfoque, desenfoque, "
+    "oclusion; fx.global=true para todo el mapa). Suelto: x, z, y opcional, giro, tamano [ancho, alto, fondo]. Pegado a un objeto (se mueve con él: faros, "
+    "estela de una espada, humo de una chimenea): en_objeto=<id> y p [x, y, z] en metros desde su base (+x al frente), giro [grados, cabeceo], tamano. "
+    "Se ven en el editor y salen al exportar a Unity y Godot.",
+    "input_schema": {"type": "object", "properties": {"efectos": {"type": "array", "items": {"type": "object", "properties": {
+        "clase": {"type": "string", "enum": list(COMP.EFECTOS)}, "x": N, "y": N, "z": N, "giro": {"type": ["number", "array"]},
+        "tamano": {"type": "array", "items": N}, "p": {"type": "array", "items": N}, "en_objeto": {"type": "string"}, "nombre": {"type": "string"},
+        "fx": {"type": "object", "description": "campos de la clase: color, intensidad, alcance, angulo, inclinacion, preset, tasa, vida, tamano, velocidad, "
+               "densidad, imagen, opacidad, ancho_inicio, ancho_fin, duracion, bloom, vineta…; lo que falte va por defecto"}}, "required": ["clase"]}}},
+        "required": ["efectos"], "additionalProperties": False}}
+_MARCAR_UTILIZABLE = {"name": "marcar_utilizable", "description": "Dice si unos objetos (ids «n…») son utilizables con comportamiento o props (decoración). "
+    "utilizable: {clase, …} con clase arma (tipo cuerpo/fuego/arrojadiza/magia, dano, cadencia, municion, cargador, recarga, alcance, proyectil, agarre, "
+    "disparo, estela), vehiculo (tipo, velocidad, aceleracion, asientos, entradas, ruedas [{p, radio, motriz, gira}], camara, camara_mira), herramienta "
+    "(uso, durabilidad, agarre), llave (numero, abre), consumible (efecto, cantidad, duracion) o recogible (tipo, valor, apilable, max_pila); comunes "
+    "peso y recoger. Puntos en metros desde la base del objeto (+x al frente). Solo pasa lo que cambia: lo demás sale del catálogo o del asset. "
+    "null o \"prop\" lo deja como prop. Los utilizables listos están en el catálogo (buscar_catalogo «espada», «coche»…; tipo utilizable:<x>).",
+    "input_schema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "utilizable": _UTILIZABLE},
+                     "required": ["ids", "utilizable"], "additionalProperties": False}}
+_MARCAR_UTILIZABLE_CREADOR = {"name": "marcar_utilizable", "description": "Marca el modelo abierto como arma, vehículo, herramienta, llave, consumible o "
+    "recogible con sus datos (los mismos campos que en el editor; puntos como agarre, disparo, asientos, entradas, ruedas y camara en metros desde la base "
+    "del modelo, +x al frente), o null/\"prop\" para que sea decoración. Se guarda con el modelo.",
+    "input_schema": {"type": "object", "properties": {"utilizable": _UTILIZABLE}, "required": ["utilizable"], "additionalProperties": False}}
+
+
 HERRAMIENTAS = [
     {"name": "estado_mapa", "description": "Resumen del mapa abierto: nombre, límites del suelo base, cuántos objetos hay por tipo, el terreno (área, agua, zonas) y la selección.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
@@ -215,6 +243,8 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"que": {"type": "string", "enum": ["objetos", "terreno"]}}, "required": ["que"], "additionalProperties": False}},
     {"name": "analizar_mapa", "description": "Datos para proponer mejoras: qué hay por tipo, problemas de colocación, luces, vegetación, puertas y ventanas, "
      "zonas vacías y tamaño. No cambia nada.", "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    _CREAR_EFECTOS,
+    _MARCAR_UTILIZABLE,
     PROPONER
 ]
 
@@ -741,5 +771,6 @@ HERRAMIENTAS_CREADOR = [
      "input_schema": {"type": "object", "properties": {"indices": {"type": "array", "items": {"type": "integer"}}, "nombre": {"type": "string"},
                                                        "categoria": {"type": "string"}, "etiquetas": {"type": "array", "items": {"type": "string"}}},
                       "required": ["nombre"], "additionalProperties": False}},
+    _MARCAR_UTILIZABLE_CREADOR,
     PROPONER
 ]

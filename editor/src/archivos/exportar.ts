@@ -119,6 +119,8 @@
       const nom = A.nombreEntidades([k]);
       const g = new T.Group(); g.name = limpio(nom) + '_' + o.id.slice(-5);
       const d = o.datos; g.userData = Object.assign({ oo_obj: true, oo_key: k, oo_tipo: o.tipo, oo_nombre: nom, oo_doc: { tipo: o.tipo, datos: A.clon(d) } }, propsDeEnt({ keys: [k] }) || {});
+      /* utilizable ya resuelto (props, asset y catálogo): el manifiesto de Unity lo lee de aquí (nucleo/src/componentes.rs) */
+      const ut = window.OOUtilizables ? OOUtilizables.utilizableDe(o) : null; if (ut) g.userData.oo_utilizable = ut;
       /* (Unity, punto 10) una puerta marcada como abierta (props.juego.apertura o «(abierta)» en el nombre) sale con la hoja abierta */
       const abierta = A.tipoBase(o.tipo) === 'puerta' && +d.apertura < 45 && ((o.props && o.props.juego && o.props.juego.apertura === 'abierta') || /\babiert[ao]\b/i.test(nom));
       let partes = o.partes || [];
@@ -296,6 +298,25 @@
     A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(out.datos.byteLength / 1048576, 1) + ' MB). ' + F.para + avisoFaltan(r));
     return { nombre: fn, bytes: out.datos.byteLength, nPiezas: r.nPiezas, faltan: [...r.faltan.keys()] };
   }
+  /* ---------- utilizables y efectos de lo que se exporta (docs/DISENO_UTILIZABLES_EFECTOS.md), en ejes del editor (= Godot) ---------- */
+  function datosJuego(keys?) {
+    const claves = new Set<string>(); for (const ent of entidades(keys)) if (ent.tipo === 'nuevo') claves.add(ent.keys[0]);
+    const utilizables = [], efectos = [];
+    for (const k of claves) {
+      const o = E.nuevos().get(k.slice(1)); if (!o || !window.OOUtilizables) continue;
+      const u = OOUtilizables.utilizableDe(o); if (!u) continue; const d = o.datos;
+      utilizables.push({ objeto: k, nombre: A.nombreEntidades([k]), posicion: [r4(+d.x || 0), r4(+d.y || 0), r4(+d.z || 0)], giroY: r4(+d.giroY || 0), utilizable: u });
+    }
+    if (window.OOEfectos) for (const f of OOEfectos.fuentes()) {
+      const k = f.k.split('#')[0]; if (!claves.has(k)) continue;
+      const dir = OOEfectos.direccion(f.giro, f.cabeceo);
+      efectos.push(Object.assign({ clase: f.clase, nombre: f.nombre, objeto: k, componente: f.componente, posicion: f.pos.toArray().map(r4), giroY: r4(f.giro), cabeceo: r4(f.cabeceo), direccion: dir.toArray().map(r4), caja: f.caja.map(r4) }, f.fx));
+    }
+    return { utilizables, efectos };
+  }
+  function juegoJSON(keys?) {
+    return Object.assign({ formato: 'oo-juego', version: 1, mapa: A.mapa, generado: A.ahora(), unidades: 'metros', ejes: 'X este, Y arriba, Z sur (los de Godot). Puntos de los utilizables: en metros desde la base del objeto, +X al frente (sin su giro). En Unity: x = −X.' }, datosJuego(keys));
+  }
   /* ---------- JSON de escena («oo-escena», versión 1) ---------- */
   function escenaJSON(keys?, opts?) {
     opts = opts || {}; if (!(keys && keys.length)) { keys = todasLasClaves(); opts.todo = true; }
@@ -322,7 +343,9 @@
       if (!piezas.length) continue;
       objetos.push({ id: ent.keys.length > 1 ? 'a' + ent.keys[0].slice(1) : ent.keys[0], nombre: props.nombre || A.nombreEntidades(ent.keys), origen: 'mapa', tipo: ent.tipo, seccion: seccionDe(ent.keys[0]), refs: ent.keys.map((x?) => +x.slice(1)), posicion: [r4(c.x), r4(c.y), r4(c.z)], rotacion: [0, 0, 0, 1], tamano: [r4(sz.x), r4(sz.y), r4(sz.z)], props, comportamientos: props.comportamientos || [], piezas });
     }
-    return { formato: 'oo-escena', version: 1, mapa: A.mapa, generado: A.ahora(), unidades: 'metros', coordenadas: 'X este, Y arriba, Z sur (Godot). En Unity: x = X, y = Y, z = -Z (y el cuaternión con x e y cambiados de signo).', zona: opts.zona ? { nombre: opts.zona.nombre, puntos: opts.zona.puntos } : null, materiales: window.OOMateriales ? OOMateriales.listaExport() : [], terreno: opts.todo && window.OOTerreno ? OOTerreno.terrenoJSON() : null, objetos, luces };
+    const dj = datosJuego(keys), utPor = new Map(dj.utilizables.map((u?) => [u.objeto, u.utilizable]));
+    for (const ob of objetos) if (utPor.has(ob.id)) ob.utilizable = utPor.get(ob.id);
+    return { efectos: dj.efectos, formato: 'oo-escena', version: 1, mapa: A.mapa, generado: A.ahora(), unidades: 'metros', coordenadas: 'X este, Y arriba, Z sur (Godot). En Unity: x = X, y = Y, z = -Z (y el cuaternión con x e y cambiados de signo).', zona: opts.zona ? { nombre: opts.zona.nombre, puntos: opts.zona.puntos } : null, materiales: window.OOMateriales ? OOMateriales.listaExport() : [], terreno: opts.todo && window.OOTerreno ? OOTerreno.terrenoJSON() : null, objetos, luces };
   }
   function exportarJSON(keys?, nombre?, zona?) { const j = escenaJSON(keys, { zona }); const fn = nombreArchivo(nombre) + '_escena.json'; descargar(JSON.stringify(j, null, 1), fn, 'application/json'); A.pista('Exportado ' + fn + ': ' + j.objetos.length + ' objetos.'); return j; }
   /* ---------- Godot 4.4: .tscn que instancia el .glb ---------- */
@@ -353,17 +376,83 @@
       }
     }
     if (marcas.length) { nodos.push(`[node name="Comportamientos" type="Node3D" parent="."]\n`); nodos.push(...marcas); }
+    const nJuego = nodosJuegoGodot(keys, sub, nodos);
     const cab = `[gd_scene load_steps=${sub.length + 2} format=3]\n\n[ext_resource type="PackedScene" path=${cadenaGd(glbNombre)} id="1_glb"]\n`;
-    return { texto: cab + '\n' + sub.join('\n') + '\n' + nodos.join('\n'), nCol, nMarcas: marcas.length, recortado: nCol >= MAX };
+    return { texto: cab + '\n' + sub.join('\n') + '\n' + nodos.join('\n'), nCol, nMarcas: marcas.length, recortado: nCol >= MAX, nUtilizables: nJuego.u, nEfectos: nJuego.e };
+  }
+  /* Godot: «Utilizables» (un Marker3D por objeto con metadata/utilizable y marcadores en sus puntos) y «Efectos» con nodos nativos:
+     OmniLight3D, SpotLight3D, GPUParticles3D (partículas y estelas con trail), Decal, FogVolume y WorldEnvironment (postprocesado global;
+     el local es un Area3D con sus datos: Godot no tiene volúmenes locales). */
+  const colorGd = (h?, a?) => { const c = new T.Color(h || '#ffffff'); return `Color(${fx(c.r)}, ${fx(c.g)}, ${fx(c.b)}, ${fx(a == null ? 1 : a)})`; };
+  const v3 = (v?) => `Vector3(${v.map(fx).join(', ')})`;
+  const variante = (v?) => JSON.stringify(v);   /* JSON vale como Dictionary/Array de Godot */
+  function nodosJuegoGodot(keys?, sub?, nodos?) {
+    const dj = datosJuego(keys); let nSub = 0;
+    const res = (tipo?, cuerpo?) => { const id = 'Juego_' + (++nSub); sub.push(`[sub_resource type="${tipo}" id="${id}"]\n${cuerpo}`); return id; };
+    const trs = (pos?, giro?, look?) => { const m = new T.Matrix4(); if (look) m.lookAt(new T.Vector3(...pos), new T.Vector3(...pos).add(new T.Vector3(...look)), Math.abs(look[1]) > 0.99 ? new T.Vector3(0, 0, -1) : new T.Vector3(0, 1, 0)); else m.makeRotationY((giro || 0) * A.DEG); m.setPosition(pos[0], pos[1], pos[2]); return transformGodot(m).t; };
+    if (dj.utilizables.length) {
+      nodos.push(`[node name="Utilizables" type="Node3D" parent="."]\n`);
+      dj.utilizables.forEach((u?, j?) => {
+        const nn = limpio(u.nombre) + '_' + (j + 1), U = u.utilizable;
+        nodos.push(`[node name=${cadenaGd(nn)} type="Marker3D" parent="Utilizables"]\ntransform = ${trs(u.posicion, u.giroY)}\nmetadata/oo_objeto = ${cadenaGd(u.objeto)}\nmetadata/utilizable = ${variante(U)}\n`);
+        const pts = [];
+        if (Array.isArray(U.agarre) && (U.clase === 'arma' || U.clase === 'herramienta')) pts.push(['Agarre', U.agarre]);
+        if (Array.isArray(U.disparo) && U.clase === 'arma') pts.push(['Disparo', U.disparo]);
+        if (U.clase === 'vehiculo') {
+          pts.push(['Camara', U.camara], ['Camara_Mira', U.camara_mira]);
+          (U.asientos || []).forEach((p?, i?) => pts.push([i ? 'Asiento_' + (i + 1) : 'Asiento_Conductor', p]));
+          (U.entradas || []).forEach((p?, i?) => pts.push(['Entrada_' + (i + 1), p]));
+          (U.ruedas || []).forEach((r?, i?) => pts.push(['Rueda_' + (i + 1) + (r.motriz ? '_Motriz' : '') + (r.gira ? '_Gira' : ''), r.p]));
+        }
+        for (const [n, p] of pts) if (Array.isArray(p)) nodos.push(`[node name=${cadenaGd(n)} type="Marker3D" parent=${cadenaGd('Utilizables/' + nn)}]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, ${p.map(fx).join(', ')})\n`);
+      });
+    }
+    if (dj.efectos.length) {
+      nodos.push(`[node name="Efectos" type="Node3D" parent="."]\n`);
+      dj.efectos.forEach((f?, j?) => {
+        const nn = limpio(f.nombre) + '_' + (j + 1), meta = `metadata/oo_efecto = ${variante(f)}\n`, at = `parent="Efectos"`;
+        switch (f.clase) {
+          case 'luz': nodos.push(`[node name=${cadenaGd(nn)} type="OmniLight3D" ${at}]\ntransform = ${trs(f.posicion, 0)}\nlight_color = ${colorGd(f.color)}\nlight_energy = ${fx(f.intensidad)}\nshadow_enabled = ${!!f.sombras}\nomni_range = ${fx(f.alcance)}\n${meta}`); break;
+          case 'area': nodos.push(`[node name=${cadenaGd(nn)} type="OmniLight3D" ${at}]\ntransform = ${trs([f.posicion[0], f.posicion[1] - 0.2, f.posicion[2]], 0)}\nlight_color = ${colorGd(f.color)}\nlight_energy = ${fx(f.intensidad)}\nlight_size = ${fx(Math.max(f.caja[0], f.caja[2]))}\nomni_range = ${fx(Math.max(4, f.caja[0] * 4))}\n${meta}`); break;
+          case 'foco': nodos.push(`[node name=${cadenaGd(nn)} type="SpotLight3D" ${at}]\ntransform = ${trs(f.posicion, 0, f.direccion)}\nlight_color = ${colorGd(f.color)}\nlight_energy = ${fx(f.intensidad)}\nshadow_enabled = ${!!f.sombras}\nspot_range = ${fx(f.alcance)}\nspot_angle = ${fx(f.angulo / 2)}\n${meta}`); break;
+          case 'particulas': case 'estela': {
+            const est = f.clase === 'estela', aditivo = est || ['fuego', 'chispas', 'magia'].includes(f.preset);
+            const pm = res('ParticleProcessMaterial', est ? `gravity = Vector3(0, 0, 0)\ninitial_velocity_min = 0.0\ninitial_velocity_max = 0.0\ncolor = ${colorGd(f.color)}\n`
+              : `emission_shape = 3\nemission_box_extents = ${v3([f.caja[0] * 0.25, 0.01, f.caja[2] * 0.25])}\ndirection = Vector3(0, 1, 0)\nspread = ${f.preset === 'chispas' ? 60 : 15}.0\ninitial_velocity_min = ${fx(f.velocidad * 0.6)}\ninitial_velocity_max = ${fx(f.velocidad * 1.2)}\ngravity = ${v3([0, -f.gravedad, 0])}\ncolor = ${colorGd(f.color)}\n`);
+            const mat = res('StandardMaterial3D', `transparency = 1\nblend_mode = ${aditivo ? 1 : 0}\nshading_mode = 0\nvertex_color_use_as_albedo = true\nalbedo_color = ${colorGd(f.color)}\n` + (est ? 'use_particle_trails = true\n' : 'billboard_mode = 3\n'));
+            const malla = est ? res('RibbonTrailMesh', `material = SubResource("${mat}")\nsize = ${fx(Math.max(0.01, f.ancho_inicio))}\n`) : res('QuadMesh', `material = SubResource("${mat}")\nsize = Vector2(${fx(f.tamano)}, ${fx(f.tamano)})\n`);
+            nodos.push(`[node name=${cadenaGd(nn)} type="GPUParticles3D" ${at}]\ntransform = ${trs(f.posicion, f.giroY)}\namount = ${est ? 1 : Math.max(1, Math.min(2000, Math.round(f.tasa * f.vida)))}\nlifetime = ${fx(est ? f.duracion : f.vida)}\none_shot = ${est ? false : !f.bucle}\n` +
+              (est ? `trail_enabled = true\ntrail_lifetime = ${fx(f.duracion)}\n` : '') + `process_material = SubResource("${pm}")\ndraw_pass_1 = SubResource("${malla}")\n${meta}`);
+            break;
+          }
+          case 'decal': nodos.push(`[node name=${cadenaGd(nn)} type="Decal" ${at}]\ntransform = ${trs(f.posicion, f.giroY)}\nsize = ${v3(f.caja)}\nmodulate = ${colorGd(f.color, f.opacidad)}\n${meta}`); break;
+          case 'niebla': { const fm = res('FogMaterial', `density = ${fx(f.densidad)}\nalbedo = ${colorGd(f.color)}\nedge_fade = ${fx(Math.max(0.01, f.suave))}\n`); nodos.push(`[node name=${cadenaGd(nn)} type="FogVolume" ${at}]\ntransform = ${trs(f.posicion, f.giroY)}\nsize = ${v3(f.caja)}\nmaterial = SubResource("${fm}")\n${meta}`); break; }
+          case 'postpro': {
+            if (f.global) {
+              const env = res('Environment', `glow_enabled = ${f.bloom > 0}\nglow_intensity = ${fx(f.bloom)}\nglow_hdr_threshold = ${fx(f.bloom_umbral)}\nadjustment_enabled = true\nadjustment_brightness = ${fx(Math.pow(2, f.exposicion))}\nadjustment_contrast = ${fx(1 + f.contraste / 100)}\nadjustment_saturation = ${fx(Math.max(0, 1 + f.saturacion / 100))}\nssao_enabled = ${f.oclusion > 0}\nssao_intensity = ${fx(Math.max(0.01, f.oclusion))}\n`);
+              const cam = res('CameraAttributesPractical', `dof_blur_far_enabled = ${f.desenfoque > 0}\ndof_blur_far_distance = ${fx(f.enfoque)}\ndof_blur_amount = ${fx(f.desenfoque * 0.2)}\n`);
+              nodos.push(`[node name=${cadenaGd(nn)} type="WorldEnvironment" ${at}]\nenvironment = SubResource("${env}")\ncamera_attributes = SubResource("${cam}")\n${meta}`);
+            } else {
+              const caja = res('BoxShape3D', `size = ${v3(f.caja)}\n`);
+              nodos.push(`[node name=${cadenaGd(nn)} type="Area3D" ${at}]\ntransform = ${trs(f.posicion, f.giroY)}\nmetadata/oo_postpro_local = true\n${meta}`, `[node name="Forma" type="CollisionShape3D" parent=${cadenaGd('Efectos/' + nn)}]\nshape = SubResource("${caja}")\n`);
+            }
+            break;
+          }
+        }
+      });
+    }
+    return { u: dj.utilizables.length, e: dj.efectos.length };
   }
   async function exportarGodot(keys?, nombre?, zona?) {
     const todo = !(keys && keys.length); keys = todo ? todasLasClaves() : keys; const base = nombreArchivo(nombre);
     const r = await glbDe(keys, { zona, todo }); if (!r) return null;
     const t = tscnDe(keys, base + '.glb', nombre || limpio(nombreMapa()));
     /* un .zip con una carpeta: el .glb y el .tscn juntos (el .tscn busca el .glb a su lado) */
-    const z = await zip([{ nombre: base + '/' + base + '.glb', datos: r.buf }, { nombre: base + '/' + base + '.tscn', datos: t.texto }]);
+    const archivos = [{ nombre: base + '/' + base + '.glb', datos: r.buf }, { nombre: base + '/' + base + '.tscn', datos: t.texto }];
+    if (t.nUtilizables || t.nEfectos) archivos.push({ nombre: base + '/mapcreator.json', datos: JSON.stringify(juegoJSON(keys), null, 1) });
+    const z = await zip(archivos);
     descargar(z, base + '_godot.zip', 'application/zip');
-    A.pista('Godot: ' + base + '_godot.zip (' + t.nCol + ' colisiones' + (t.recortado ? ', recortadas' : '') + ', ' + t.nMarcas + ' comportamientos).');
+    A.pista('Godot: ' + base + '_godot.zip (' + t.nCol + ' colisiones' + (t.recortado ? ', recortadas' : '') + ', ' + t.nMarcas + ' comportamientos' + (t.nUtilizables ? ', ' + t.nUtilizables + ' utilizables' : '') + (t.nEfectos ? ', ' + t.nEfectos + ' efectos' : '') + ').');
     setTimeout(() => guia('godot', base + '_godot.zip descargado'), 600);
     return { glb: r, tscn: t, zip: z };
   }
@@ -436,7 +525,7 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   async function archivosNivel(formato?) {
     const keys = todasLasClaves(), r = await glbDe(keys, { todo: true }); if (!r) throw new Error('No se pudo exportar el mapa a glTF.');
     const glb = new Uint8Array(r.buf), out = [];
-    if (formato === 'godot') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel.tscn', datos: tscnDe(keys, 'nivel.glb', limpio(nombreMapa())).texto });
+    if (formato === 'godot') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel.tscn', datos: tscnDe(keys, 'nivel.glb', limpio(nombreMapa())).texto }, { nombre: 'mapcreator.json', datos: JSON.stringify(juegoJSON(keys), null, 1) });
     else if (formato === 'unity') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel_escena.json', datos: JSON.stringify(escenaJSON(keys, { todo: true }), null, 1) });
     else if (formato in FORMATOS) {
       if (!window.OOMotor || !(await OOMotor.listo) || !OOMotor.activo()) throw new Error('Para exportar en ' + FORMATOS[formato].txt + ' hace falta el motor (WebAssembly) y no cargó.');
@@ -553,5 +642,5 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   };
   ACC['exp-ayuda'] = (b?) => guia(b && b.dataset.motor);
   document.addEventListener('click', (e?) => { const b = e.target.closest('[data-a]'); if (!b || !ACC[b.dataset.a]) return; e.preventDefault(); ACC[b.dataset.a](b); });
-  window.OOExportar = { guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, exportarFormato, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, archivosNivel, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
+  window.OOExportar = { datosJuego, juegoJSON, guia, nombreMapa, nombreArchivo, zip, exportarEscena, glbDe, exportarGLB, exportarFormato, escenaJSON, exportarJSON, tscnDe, exportarGodot, exportarUnity, archivosNivel, cambiosJuego, exportarJuego, importarEscena, importarGLBEscena, todasLasClaves, entidades };
 })();

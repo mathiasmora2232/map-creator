@@ -157,11 +157,13 @@
           <button role="tab" data-tab="obj" aria-selected="true">Objeto</button>
           <button role="tab" data-tab="material" aria-selected="false">Material</button>
           <button role="tab" data-tab="luz" aria-selected="false">Iluminación</button>
+          <button role="tab" data-tab="juego" aria-selected="false">Juego</button>
           <button role="tab" data-tab="mas" aria-selected="false">Más</button>
         </div>
         <div class="pnl-cuerpo" data-panel="obj"><div id="objCuerpo"></div></div>
         <div class="pnl-cuerpo" data-panel="material" hidden><div id="insMaterial"></div></div>
         <div class="pnl-cuerpo" data-panel="luz" hidden><div id="insLuz"></div></div>
+        <div class="pnl-cuerpo" data-panel="juego" hidden><div id="insJuego"></div></div>
         <div class="pnl-cuerpo" data-panel="mas" hidden><div id="insMas"></div></div>
       </section>
       <section class="pnl" data-pnl="recursos" data-titulo="Recursos" data-tabs>
@@ -268,9 +270,11 @@
 <script src="js/lib/recorte.js"></script>
 <script src="js/lib/adjuntos.js"></script>
 <script src="js/lib/mejoras.js"></script>
+<script src="js/lib/componentes.js"></script>
 <script src="js/catalogo/aberturas_pro.js"></script>
 <script src="js/catalogo/catalogo.js"></script>
 <script src="js/catalogo/catalogo_extra.js"></script>
+<script src="js/catalogo/catalogo_juego.js"></script>
 <script src="js/catalogo/presets_muro.js"></script>
 <script src="js/juego/modelos_juego.js"></script>
 <script src="js/juego/carteles.js"></script>
@@ -300,7 +304,9 @@
 <script src="js/apariencia/texturas_proc.js"></script>
 <script src="js/apariencia/materiales_pro.js"></script>
 <script src="js/apariencia/iluminacion.js"></script>
+<script src="js/escena/efectos.js"></script>
 <script src="js/juego/comportamientos.js"></script>
+<script src="js/juego/utilizables.js"></script>
 <script src="js/juego/destruccion.js"></script>
 <script src="js/mapa/terreno.js"></script>
 <script src="js/construccion/asas.js"></script>

@@ -15,6 +15,8 @@ import { chatGuardado, iniciarChat } from './chat';
 import { ACABADOS, acabadoDe, CATEGORIAS, EJEMPLOS_IA, PALETA, PLANTILLAS } from './plantillas';
 import { iniciarEdicion } from './edicion';
 import { iniciarPiezas } from './piezas';
+import { iniciarUtilizable } from './utilizable';
+import { nombreUtilizable } from '../componentes';
 import * as MD from './modelado';
 
 const FORMAS: FormaPieza[] = ['caja', 'cilindro', 'cono', 'esfera', 'cupula', 'prisma', 'torno', 'extrusion', 'tubo', 'loft'];
@@ -40,7 +42,7 @@ let mallas: THREE.Mesh[] = [];
 let sel: number[] = [];
 let assetId: string | null = null;     // asset que se está editando (si es mío, Guardar lo actualiza)
 let assetMio = false;
-type Meta = { descripcion: string; categoria: string; visibilidad: string; uso?: string; apoyo?: string; subcategoria?: string; estilo?: string; materiales?: string[]; version?: number; mini?: string };
+type Meta = { descripcion: string; categoria: string; visibilidad: string; uso?: string; apoyo?: string; subcategoria?: string; estilo?: string; materiales?: string[]; version?: number; mini?: string; utilizable?: Record<string, any> | null };
 const META0: Meta = { descripcion: '', categoria: 'general', visibilidad: 'privada' };
 let meta: Meta = { ...META0 };
 const USOS: [string, string][] = [['', '—'], ['puerta', 'Puerta'], ['ventana', 'Ventana'], ['baranda', 'Baranda'], ['mueble', 'Mueble'], ['decoracion', 'Decoración'], ['iluminacion', 'Iluminación'], ['vegetacion', 'Vegetación'], ['vehiculo', 'Vehículo'], ['estructura', 'Estructura'], ['señal', 'Señal'], ['equipo', 'Equipo'], ['otro', 'Otro']];
@@ -181,6 +183,17 @@ function bucle(): void {
 /* ───────────── piezas ↔ mallas ───────────── */
 const grupo = new THREE.Group();
 escena.add(grupo);
+
+/* «Uso en el juego» (utilizable.ts): se guarda con el asset; si ya es mío y está guardado, al momento */
+async function ponerUtilizable(u: Record<string, any> | null): Promise<void> {
+  meta = { ...meta, utilizable: u }; guardarBorrador(); botonJuego();
+  if (assetId && assetMio) {
+    try { await api('/api/biblioteca/assets/' + encodeURIComponent(assetId), { method: 'PATCH', json: { utilizable: u } }); aviso(u ? 'Guardado como ' + nombreUtilizable(u.clase).toLowerCase() + '.' : 'Guardado como prop.'); }
+    catch (e) { aviso((e as Error).message || 'No se pudo guardar el uso en el juego.', 'err'); }
+  }
+}
+function botonJuego(): void { const b = document.querySelector<HTMLElement>('[data-a=juego]'); if (b) b.textContent = meta.utilizable ? nombreUtilizable(meta.utilizable.clase) : 'Uso en el juego'; }
+const utilCr = iniciarUtilizable({ escena, piezas: () => piezas, sel: () => sel, obtener: () => meta.utilizable || null, poner: u => { void ponerUtilizable(u); } });
 
 function pintarTodo(): void {
   for (const m of mallas) { grupo.remove(m); for (const x of ([] as THREE.Material[]).concat(m.material)) x.dispose(); }
@@ -713,15 +726,16 @@ async function guardar(comoNuevo: boolean): Promise<void> {
   meta = { ...meta, descripcion: String(fd.get('descripcion') || ''), categoria: String(fd.get('categoria') || 'general'), uso: String(fd.get('uso') || ''), apoyo: String(fd.get('apoyo') || ''),
     subcategoria: String(fd.get('subcategoria') || ''), estilo: String(fd.get('estilo') || ''), materiales: String(fd.get('materiales') || '').split(',').map(x => x.trim()).filter(Boolean) };
   const ficha = { uso: meta.uso, apoyo: meta.apoyo, subcategoria: meta.subcategoria, estilo: meta.estilo, materiales: meta.materiales }, borrador = fd.get('borrador') === 'on';
+  const utilizable = meta.utilizable || null;
   ($('#crNombre') as HTMLInputElement).value = nom;
   const btns = $$('#crGuardar .cr-dialogo-pie .btn'); btns.forEach(b => b.setAttribute('disabled', ''));
   try {
     const actualizar = assetId && assetMio && !comoNuevo;
     const r = actualizar
       ? await api(`/api/biblioteca/modelos/${encodeURIComponent(assetId as string)}`, { method: 'PUT', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto } })
-      : await api('/api/biblioteca/modelos', { method: 'POST', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto, ficha, borrador } });
+      : await api('/api/biblioteca/modelos', { method: 'POST', json: { piezas, nombre: nom, descripcion: meta.descripcion, categoria: meta.categoria, proyecto, ficha, borrador, utilizable } });
     assetId = r.asset.id; assetMio = true;
-    if (actualizar) await api('/api/biblioteca/assets/' + encodeURIComponent(assetId as string), { method: 'PATCH', json: { ...ficha, ...(borrador ? { estado: 'borrador' } : {}) } });
+    if (actualizar) await api('/api/biblioteca/assets/' + encodeURIComponent(assetId as string), { method: 'PATCH', json: { ...ficha, utilizable, ...(borrador ? { estado: 'borrador' } : {}) } });
     meta.visibilidad = r.asset.visibilidad; meta.version = r.asset.version; meta.mini = r.asset.mini;
     botonPublicar();
     chatGuardado(r.asset.id);
@@ -781,6 +795,7 @@ document.addEventListener('click', e => {
     case 'todo': seleccionar(piezas.map((_, i) => i)); break;
     case 'guardar': abrirGuardar(); break;
     case 'publicar': abrirPublicarCr(); break;
+    case 'juego': utilCr.abrir(); break;
     case 'descargar': descargar(); break;
     case 'editar-malla': edicion.entrar(); break;
     case 'unir': unirElegidas(); break;
@@ -791,7 +806,7 @@ document.addEventListener('click', e => {
     case 'ver-plantillas': e.preventDefault(); (document.querySelector('[data-pestana=plantillas]') as HTMLElement).click(); break;
     case 'nuevo':
       if (piezas.length && guardadoEn !== JSON.stringify(piezas) + nombre() && !confirm('¿Empezar un objeto nuevo? Lo que no hayas guardado se pierde.')) return;
-      assetId = null; assetMio = false; meta = { ...META0 }; guardadoEn = ''; botonPublicar();
+      assetId = null; assetMio = false; meta = { ...META0 }; guardadoEn = ''; botonPublicar(); utilCr.pintarPuntos();
       history.replaceState(null, '', urlAqui());
       cargar([], { nombre: 'Mi objeto', reiniciar: true });
       $('#crIaMsj').hidden = true;
@@ -913,8 +928,8 @@ async function arrancar(): Promise<void> {
       const copia = params.get('copia') === '1' || !a.mio;
       assetId = copia ? null : a.id; assetMio = !copia;
       meta = { descripcion: a.descripcion, categoria: a.categoria, visibilidad: copia ? 'privada' : a.visibilidad };
-      if (!copia) { try { const f = await api<Meta & { uso: string }>(`/api/biblioteca/assets/${encodeURIComponent(id)}`); meta = { ...meta, uso: f.uso, apoyo: f.apoyo, subcategoria: f.subcategoria, estilo: f.estilo, materiales: f.materiales, version: f.version, mini: f.mini }; } catch { /* sin ficha */ } }
-      botonPublicar();
+      if (!copia) { try { const f = await api<Meta & { uso: string }>(`/api/biblioteca/assets/${encodeURIComponent(id)}`); meta = { ...meta, uso: f.uso, apoyo: f.apoyo, subcategoria: f.subcategoria, estilo: f.estilo, materiales: f.materiales, version: f.version, mini: f.mini, utilizable: f.utilizable || null }; } catch { /* sin ficha */ } }
+      botonPublicar(); botonJuego(); utilCr.pintarPuntos();
       cargar(a.piezas, { nombre: copia ? a.nombre + ' (copia)' : a.nombre, reiniciar: true });
       if (!copia) guardadoEn = JSON.stringify(piezas) + nombre();
       estado();
@@ -930,7 +945,7 @@ async function arrancar(): Promise<void> {
       const a = await api<{ mio: boolean }>(`/api/biblioteca/assets/${encodeURIComponent(assetId)}`, { sinRedirigir: true }).catch(() => null);
       if (!a || !a.mio) { assetId = null; assetMio = false; }
     }
-    cargar(b.piezas, { nombre: b.nombre, reiniciar: true });
+    cargar(b.piezas, { nombre: b.nombre, reiniciar: true }); botonJuego(); utilCr.pintarPuntos();
     if (assetId) history.replaceState(null, '', urlAqui());
     aviso('Recuperado tu último borrador.');
   } else cargar([], { reiniciar: true, encuadrar: true });
@@ -945,6 +960,7 @@ arrancar().finally(() => {
       seleccionar: (indices) => seleccionar(indices.filter((i) => i < piezas.length)),
       definir: (ps, n) => { const vacio = !piezas.length; cargar(ps, { nombre: n && (vacio || nombre() === 'Mi objeto') ? n : undefined, encuadrar: vacio }); iaOpciones(); },
       asset: () => assetMio ? assetId : null,
+      marcarUtilizable: async (u) => utilCr.poner(u),
       insertarPieza: async (id, donde) => {
         if (!piezasCr) throw new Error('Las piezas no están disponibles.');
         const r = await piezasCr.insertarEn(id, donde); return { nombre: r.pieza.nombre, version: r.pieza.version, indices: r.indices };
