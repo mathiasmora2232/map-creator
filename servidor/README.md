@@ -37,8 +37,21 @@ Cuando cambien las rutas de Python:
 docker compose exec app python -c "import json; from app.main import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=1, sort_keys=True))" > servidor/contrato/openapi.json
 ```
 
-## Encenderla (no está activa todavía)
+## Motor de operaciones (`/interno/operaciones`)
 
-En `docker-compose.yml` está el servicio `puerta` con el perfil `rust`: no arranca si no se pide (`--profile rust`). Para que reciba el
-tráfico, el túnel de Cloudflare tiene que apuntar a la puerta (puerto 8080) en vez de a la app (8000). Ese cambio es aparte y se decide
+`puerta` arranca siempre con el stack (sin perfil) y sin puerto publicado en el host: la app la llama por la red interna
+(`OO_NUCLEO_URL`, por defecto `http://puerta:8080`) para editar mapas con el motor de `nucleo::operaciones` (el MCP y el asistente).
+
+- `GET /interno/operaciones`: el registro (nombre, familia, descripción, esquema JSON de cada operación).
+- `POST /interno/operaciones/aplicar`: aplica una lista de operaciones, todo o nada; devuelve los documentos antes y después.
+- `POST /interno/operaciones/calcular`: cuentas sueltas (caja, puntos, formas, firma de copias).
+
+No guardan nada: la base, el historial y los permisos los pone Python (`api/app/operaciones.py`). Lo que llega con `cf-connecting-ip` o
+`x-forwarded-for` (es decir, desde fuera) se rechaza con 403. La imagen se compila desde la raíz del repo
+(`docker build -f servidor/Dockerfile .`) porque usa `nucleo/`.
+
+## Encenderla como puerta de entrada (no está activa todavía)
+
+El túnel de Cloudflare sigue apuntando a la app (8000). Para que la puerta reciba el tráfico habría que publicar su puerto en un override
+y apuntar el túnel a él (8080). Ese cambio es aparte y se decide
 con el dueño. Volver atrás es apuntar otra vez a 8000.

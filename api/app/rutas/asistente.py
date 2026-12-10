@@ -175,7 +175,7 @@ HERRAMIENTAS = [
     {"name": "guardar_version", "description": "Guarda una versión del mapa (objetos y terreno) a la que el usuario puede volver desde Historial → Versiones.",
      "input_schema": {"type": "object", "properties": {"nombre": {"type": "string"}}, "required": ["nombre"], "additionalProperties": False}},
     {"name": "crear_modelo", "description": "Diseña un objeto que no está en el catálogo con piezas simples: lo guarda en la biblioteca del usuario "
-     "(privado), lo añade al proyecto y devuelve el tipo para colocar_objetos. " + INSTRUCCIONES_MODELO.replace("con proyecto, lo añade", "aquí siempre lo añade"),
+     "(privado), lo añade al proyecto y devuelve el tipo para colocar_objetos. " + INSTRUCCIONES_MODELO,
      "input_schema": {"type": "object", "properties": {
          "nombre": {"type": "string"}, "descripcion": {"type": "string"}, "categoria": {"type": "string"},
          "estilo": {"type": "string", "enum": ["realista", "caricatura"]}, "detalle": {"type": "string", "enum": list(modelos.DETALLES)},
@@ -334,6 +334,10 @@ def unir_turnos(mensajes: list) -> list:
     return out
 
 
+# Herramientas del MCP que crean objetos (lo que revisa _revisar_encargo al terminar)
+CREAN = ("colocar_asset", "crear_objeto", "construir", "duplicar_objetos")
+
+
 async def _revisar_encargo(usuario, mensajes: list) -> str:
     """Al terminar un encargo del panel: revisa lo que se creó desde el último texto del usuario y arregla lo seguro. No llama a Claude."""
     usos, creados = {}, {}
@@ -344,17 +348,18 @@ async def _revisar_encargo(usuario, mensajes: list) -> str:
                 usos[b["id"]] = (b.get("name"), b.get("input") or {})
             elif b.get("type") == "tool_result" and not b.get("is_error"):
                 nombre, ent = usos.get(b["tool_use_id"], ("", {}))
-                if nombre in ("colocar_objetos", "crear_paredes", "construir"):
-                    creados.setdefault(str(ent.get("proyecto")), []).extend(espacio.ids_de(b.get("content") or ""))
+                if nombre in CREAN:
+                    clave = (str(ent.get("mapa") or ent.get("proyecto")), str(ent.get("submapa") or ""))
+                    creados.setdefault(clave, []).extend(espacio.ids_de(b.get("content") or ""))
     frases = []
-    for proy, ids in list(creados.items())[:5]:
+    for (proy, sub), ids in list(creados.items())[:5]:
         pid = parsear_uuid(proy)
         if not pid or not ids:
             continue
         await exigir_rol(proy, usuario, escritura=True)
         async with db.pool.acquire() as con:
             p = await plataforma.proyecto(con, pid)
-        r = await espacio.revisar_y_guardar(pid, p["mapa_inicial"], usuario, ids, set(ids))
+        r = await espacio.revisar_y_guardar(pid, sub or p["mapa_inicial"], usuario, ids, set(ids))
         frases.append(("«%s»: " % p["nombre"] if len(creados) > 1 else "") + r["resumen"])
     return " ".join(frases)
 
@@ -495,35 +500,40 @@ async def _llamar_una_vez(sistema: str, herramientas: list, mensajes: list, mode
 panel = APIRouter(prefix="/api/asistente", tags=["asistente"])
 
 SISTEMA_PANEL = """Eres el asistente de Map Creator, una plataforma para crear mapas 3D de juegos (se exportan a Unity y Godot) y planos. \
-Estás en el panel del usuario y trabajas con las herramientas de la plataforma, con sus mismos permisos: crear y organizar proyectos \
-(mapas en blanco con relieve, desde plantillas o desde la biblioteca), colocar objetos del catálogo, levantar paredes, pedir terreno \
-procedural, guardar y restaurar versiones, buscar y publicar en la biblioteca, y crear modelos 3D nuevos (assets) con piezas simples y crear personajes.
+Estás en el panel del usuario y trabajas con las herramientas de la plataforma, con sus mismos permisos: crear y organizar mapas (en \
+blanco con relieve, desde plantillas o desde la biblioteca), colocar objetos del catálogo, modelos y piezas, construir paredes, pisos, \
+techos, escaleras, puertas y ventanas, editar con precisión, pedir terreno procedural, guardar y restaurar versiones, deshacer, buscar en \
+la biblioteca, crear modelos 3D nuevos (assets) con piezas simples y crear personajes.
 
 Cómo trabajar:
-- Para cosas de un mapa: identifica el proyecto (listar_proyectos; si hay varios posibles, pregunta), mira ver_proyecto (tamaño del suelo \
-base, centrado en 0,0) y busca los ids en buscar_catalogo antes de colocar. Distribuye con criterio (separaciones reales, alineado a \
-caminos o paredes, sin amontonar) y respeta los límites del mapa.
-- Antes de construir algo que se repite, mira buscar_piezas (piezas reutilizables guardadas o publicadas) e insértala con insertar_pieza; \
-lo que vayas a repetir, guárdalo con guardar_pieza.
-- Si el catálogo no tiene lo que pide, diseña el objeto con crear_modelo (pasa proyecto para añadirlo y colócalo con su tipo modelo:<id>). \
+- Para cosas de un mapa: identifica el mapa (listar_mapas; si hay varios posibles, pregunta), mira ver_mapa (tamaño del suelo base, \
+centrado en 0,0, capas y qué hay) y busca los ids en buscar_catalogo o listar_assets antes de colocar. Distribuye con criterio \
+(separaciones reales, alineado a caminos o paredes, sin amontonar) y respeta los límites del mapa.
+- Coloca con colocar_asset (tipo del catálogo, asset de la biblioteca o pieza reutilizable). Antes de construir algo que se repite, mira \
+listar_assets(clase="pieza") e insértala con colocar_asset(pieza=…); lo que vayas a repetir, guárdalo con crear_asset_desde_seleccion.
+- Si el catálogo no tiene lo que pide, diseña el objeto con crear_asset (pasa mapa para añadirlo y colócalo con su tipo modelo:<id>). \
 Piensa las medidas reales y hazlo realista (formas curvas, bordes suaves, materiales creíbles, detalle por capas), no de caricatura salvo que \
 la pida. Si pide mucho detalle, detalle="alto".
-- Usa las medidas exactas de las herramientas (medir_objetos, medir_distancias, buscar_espacio_libre, altura_terreno, alinear_objetos) en vez \
-de calcular a ojo, y corrige lo que digan las «revision» de los resultados antes de terminar.
-- Antes de cambios grandes en un mapa existente (muchos objetos, borrar, restaurar) guarda una versión. Pregunta antes de borrar o mandar \
-a la papelera algo que el usuario no haya nombrado claramente.
+- Cambia lo que ya está con editar_objetos (valores exactos o relativos «+2», tamaño por lado con ancla, giro con pivote, capa, material), \
+editar_vertices, duplicar_objetos, agrupar y las capas. Usa las medidas exactas de las herramientas (ver_objeto, medir_objetos, \
+medir_distancias, buscar_espacio_libre, altura_terreno, alinear_objetos) en vez de calcular a ojo, y corrige lo que digan las «revision» de \
+los resultados antes de terminar.
+- Antes de cambios grandes en un mapa existente (muchos objetos, borrar, restaurar) guarda una versión o prueba con dry_run=true. Si algo \
+salió mal, deshacer vuelve atrás el último cambio. Pregunta antes de borrar o mandar a la papelera algo que el usuario no haya nombrado \
+claramente.
 - El terreno y las exportaciones 3D los calcula el editor del navegador: dilo y da el enlace del editor que devuelven las herramientas.
 - Responde en el idioma del usuario (normalmente español), breve y claro, también en los comentarios entre herramientas. Al terminar, \
 resume qué hiciste y deja los enlaces al editor en formato [texto](url), con la url tal cual la devuelve la herramienta (es una ruta como \
 /editor/?p=…: no le pongas dominio delante). Si creas o cambias un asset, enlaza sus «ver» (Mis assets) y «editar» (creador), no la biblioteca. Si la persona pide \
-cambios sobre un asset que ya existe («mejora el Mustang»), búscalo (buscar_biblioteca con solo_mios), léelo con leer_modelo y guárdalo con \
-cambiar_modelo: es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas.
+cambios sobre un asset que ya existe («mejora el Mustang»), búscalo (listar_assets con de="mios"), léelo con ver_asset y guárdalo con \
+editar_asset (piezas y nota): es una versión nueva del mismo asset, con historial. Crea otro solo si lo pide. No inventes ids: salen de las herramientas.
 - Personajes (personas realistas con esqueleto y animaciones): se hacen con parámetros, no con piezas. Créalos con crear_personaje, cámbialos con leer_personaje + cambiar_personaje (versión nueva, con historial) y llévalos a un mapa con personaje_a_proyecto cuando su modelo esté armado (si no, da el enlace «editar» para abrirlo en Personajes). Nunca copies la cara de una persona real a partir de una foto.
 
-""" + INSTRUCCIONES_MEJORAS % ("ver_proyecto, analizar_mapa y revisar_mapa (o leer_modelo si es un asset)", "los ids que toca (o la zona) y el proyecto")
+""" + INSTRUCCIONES_MEJORAS % ("ver_mapa, analizar_mapa y revisar_mapa (o ver_asset si es un asset)", "los ids que toca (o la zona) y el mapa")
 
 # Herramientas del MCP que no tienen sentido en el chat (JSON enormes o archivos en base64)
-FUERA_DEL_PANEL = {"exportar_proyecto", "importar_proyecto", "subir_asset"}
+# y las que devuelven imágenes (el chat del panel guarda solo texto en la conversación)
+FUERA_DEL_PANEL = {"exportar_mapa", "importar_mapa", "renderizar_mapa", "renderizar_asset"}
 MAX_RESULTADO = 60_000
 _herr_panel: list | None = None
 

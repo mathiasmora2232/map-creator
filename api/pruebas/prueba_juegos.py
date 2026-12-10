@@ -171,7 +171,7 @@ st, v = turno(ana, s2["id"], "qué hago aquí")
 t = "\n".join(textos_usuario(v["mensajes"][0]))
 comprobar('<juego titulo="La Última Cosecha">' in t and "1. «El asalto»" in t and "Objetivo: Abrir la puerta" in t and "← esta conversación es de este nivel" in t,
           "el bloque <juego> trae los niveles en orden, sus objetivos y marca este nivel")
-comprobar("«Banca»" in t and "Personajes:" in t and "«Héroe»" in t and "anadir_al_juego" in t, "…y los recursos, los personajes y la regla de reutilizarlos")
+comprobar("«Banca»" in t and "Personajes:" in t and "«Héroe»" in t and "editar_juego" in t, "…y los recursos, los personajes y la regla de reutilizarlos")
 # quien colabora: el juego y su nivel, no los otros niveles ni los recursos
 s3 = beto.j("POST", SES, {"origen": "panel", "proyecto": p2})[1]
 st, v = turno(beto, s3["id"], "hola")
@@ -190,7 +190,7 @@ comprobar(beto.j("PATCH", f"{SES}/{s3['id']}", {"carpeta": cid})[0] == 404, "no 
 
 # ── herramientas del MCP en el chat del panel (las ejecuta el servidor con los permisos de la persona)
 herr = falso().get("herramientas") or []
-comprobar({"ver_juego", "crear_juego", "cambiar_juego", "anadir_al_juego"} <= set(herr), "el chat del panel tiene ver_juego, crear_juego, cambiar_juego y anadir_al_juego")
+comprobar({"ver_juego", "crear_juego", "editar_juego"} <= set(herr), "el chat del panel tiene ver_juego, crear_juego y editar_juego")
 
 # ── exportar el juego entero: la lista que arma el navegador
 st, m = ana.j("GET", f"/api/juegos/{jid}/exportar")

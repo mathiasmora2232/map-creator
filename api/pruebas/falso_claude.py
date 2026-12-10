@@ -2,7 +2,7 @@
 
     python falso_claude.py        y la app con ANTHROPIC_BASE_URL=http://127.0.0.1:18080 ANTHROPIC_API_KEY=sk-falso
 
-Lo que hace depende del último mensaje: «crea …» → crear_proyecto y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
+Lo que hace depende del último mensaje: «crea …» → crear_mapa y al final enlaza su `editor`; «coloca <proyecto>» → coloca una silla flotando y dos coches metidos (para el revisor); «editor …» → pide estado_mapa (la ejecuta
 el editor); «modelo …» → definir_modelo (la ejecuta el creador); «construye y mueve» → construir y después editar_objetos (vista en vivo del editor); «falla» → error 400; «lento [s]» → tarda 3 s (o los que diga); lo demás → repite el texto y dice cuántos mensajes recibió. GET / devuelve la última petición.
 
 Firmas de los bloques thinking, como la API real: cada firma queda atada al modelo y a lo que había antes del bloque (system, tools y mensajes).
@@ -99,7 +99,7 @@ def responder(c):
              "como": "una banca en el centro", "zona": {"x": 0, "z": 0, "radio": 3}},
             {"titulo": "Añadir farolas", "categoria": "iluminacion", "prioridad": "media", "por_que": "no hay luces", "como": "4 farolas"},
             {"titulo": "Quitar objetos repetidos", "categoria": "rendimiento", "prioridad": "baja", "por_que": "sobran", "como": "borrar 2"}]}
-        if "ver_proyecto" in nombres:
+        if "ver_mapa" in nombres:
             prop["proyecto"] = json.loads(r0txt).get("_proyecto", "") or ultimo_proyecto[0]
         return [{"type": "text", "text": "Revisé el mapa. Elige qué mejoras aplico:"},
                 {"type": "tool_use", "id": "tu_%d" % len(ms), "name": "proponer_mejoras", "input": prop}], "tool_use"
@@ -113,9 +113,9 @@ def responder(c):
                                 for b in ms[-2]["content"] if isinstance(b, dict)):
         return siguientes("Puse la banca en la plaza.", ms)
     if "mejora este" in dice and "analizar_mapa" in nombres:
-        if "ver_proyecto" in nombres:
+        if "ver_mapa" in nombres:
             ultimo_proyecto[0] = dice.split("mejora este mapa", 1)[-1].strip().split()[0] if dice.split("mejora este mapa", 1)[-1].strip() else ""
-            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "analizar_mapa", "input": {"proyecto": ultimo_proyecto[0]}}], "tool_use"
+            return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "analizar_mapa", "input": {"mapa": ultimo_proyecto[0]}}], "tool_use"
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "analizar_mapa", "input": {}}], "tool_use"
     if res and not dice:
         # vista en vivo: tras construir, mueve la primera pared (dos pasos en un encargo)
@@ -137,10 +137,11 @@ def responder(c):
             "pisos": [{"x": 2, "z": 1.5, "ancho": 4, "fondo": 3}]}}], "tool_use"
     if "coloca " in dice:
         pid = dice.split("coloca ")[1].split()[0]
-        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_objetos", "input": {"proyecto": pid, "objetos": [
+        panel = "colocar_asset" in nombres      # panel: herramientas del MCP; editor: las suyas
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "colocar_asset" if panel else "colocar_objetos", "input": {"mapa" if panel else "proyecto": pid, "objetos": [
             {"tipo": "silla", "x": 0, "z": 0, "y": 2, "nombre": "Silla volante"}, {"tipo": "sedan", "x": 8, "z": 0}, {"tipo": "sedan", "x": 9, "z": 0}]}}], "tool_use"
     if "crea " in dice:
-        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "crear_proyecto", "input": {"nombre": "Parque falso", "ancho": 60, "largo": 40}}], "tool_use"
+        return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "crear_mapa", "input": {"nombre": "Parque falso", "ancho": 60, "largo": 40}}], "tool_use"
     if "modelo " in dice:
         return [{"type": "tool_use", "id": "tu_%d" % len(ms), "name": "definir_modelo", "input": {"nombre": "Buzón", "piezas": [
             {"forma": "caja", "centro": [0, 0.5, 0], "tamano": [1, 1, 1], "color": "#c0392b"}]}}], "tool_use"

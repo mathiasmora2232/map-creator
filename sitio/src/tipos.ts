@@ -314,6 +314,19 @@ export interface TexturaPieza {
 export interface TexturaBiblioteca { id: string; nombre: string; base: boolean; mia?: boolean; color_medio: string; escala: number; color: string; publicada?: boolean }
 
 /* Tokens de acceso personales (api/app/rutas/tokens.py) */
+/** Cuenta → Conexiones: una app conectada por OAuth (conector de claude.ai u otro cliente). */
+export interface ConexionApp {
+  id: string;
+  app: string;
+  sitio: string | null;
+  creado: string;
+  ultimo_uso: string | null;
+}
+export interface Conexiones {
+  url_mcp: string | null;
+  conexiones: ConexionApp[];
+}
+
 export interface TokenApi {
   id: string;
   nombre: string;

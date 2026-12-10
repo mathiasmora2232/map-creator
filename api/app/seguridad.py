@@ -221,6 +221,10 @@ async def usuario_opcional(request: Request):
         if cab[:7].lower() == "bearer " and cab[7:].strip().startswith("mc_"):
             usuario = await usuario_de_token(cab[7:].strip())
             request.state.con_token = usuario is not None
+        elif cab[:7].lower() == "bearer " and cab[7:].strip().startswith("mco_") and request.scope["path"].startswith("/mcp/"):
+            from .oauth import usuario_de_acceso     # token OAuth: solo vale para el MCP (su recurso), no para la API REST
+            usuario = await usuario_de_acceso(cab[7:].strip())
+            request.state.con_token = usuario is not None
     request.state.usuario = usuario
     return usuario
 

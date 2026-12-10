@@ -51,6 +51,11 @@ jobs:
             VAULT=/root/.config/panel-vault/map-creator-app.env
             if [ -f "$VAULT" ]; then set -a; . "$VAULT"; set +a; echo "Variables de la bóveda cargadas"; else echo "Sin $VAULT: el correo queda desactivado"; fi
 
+            # Dirección pública (enlaces de los correos y OAuth del conector del MCP en claude.ai). Exportada en la shell gana al
+            # .env, como la bóveda; si la bóveda ya la trae, se respeta.
+            export OO_URL_PUBLICA="${OO_URL_PUBLICA:-https://map-creator.stellarcodestudio.com}"
+            echo "OO_URL_PUBLICA=$OO_URL_PUBLICA"
+
             # Mismo nombre de proyecto Docker que el stack del panel: reutiliza sus volúmenes (la base no se pierde)
             COMPOSE="docker compose -p map-creator -f docker-compose.yml -f override.yaml"
             $COMPOSE build

@@ -50,7 +50,16 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 ## MCP y biblioteca
 
-- Servidor MCP en `/mcp` (`api/app/mcp_servidor.py`) con tokens de acceso personales (`tokens_api`, Cuenta → Conexiones). Las
+- Catálogo de herramientas (fase 2, `docs/mcp/catalogo.md`): el parámetro del mapa se llama `mapa` (id del proyecto) y `submapa` (mapa interno,
+  opcional). Las escrituras de objetos van por el motor (`_ops` → `OPS.aplicar`: todo o nada, lote, papelera, `dry_run`, `si_version`).
+  Los chats del editor y del creador tienen sus PROPIAS herramientas (`HERRAMIENTAS` en `asistente.py`): no las renombres con las del MCP.
+  `renderizar_mapa` (`api/app/vista_planta.py`, Pillow) y `renderizar_asset` devuelven imagen: están fuera del chat del panel (`FUERA_DEL_PANEL`).
+
+- Servidor MCP en `/mcp` (`api/app/mcp_servidor.py`) con tokens de acceso personales (`tokens_api`, Cuenta → Conexiones) y OAuth 2.1
+  para el conector de claude.ai (`api/app/oauth.py`, migración 022, necesita `OO_URL_PUBLICA`; tokens `mco_` solo valen en `/mcp`;
+  prueba `prueba_oauth.py`). Cada herramienta que escribe acepta `dry_run` (el envoltorio `herramienta` lo añade; las de `_ENSAYO_REAL`
+  se ejecutan sin escribir, el resto solo comprueba) y todo lo que escribe una llamada va a un lote (`operaciones.contexto`). Escenarios
+  del encargo: `prueba_mcp_completo.py`; `docs/mcp/herramientas.md` lo genera `gen_herramientas_md.py` (correrlo si cambias herramientas). Las
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
@@ -62,12 +71,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Panel: Mis assets (`sitio/src/panel/vistas/assets.ts`) y Biblioteca (`biblioteca.ts`). Editor: Construir → Mis assets
   (`editor/src/construccion/mis_assets.ts`); una puerta o ventana con `modelo` se dibuja con el GLB del asset dentro del hueco.
 - Versiones en vez de duplicados: cada guardado de un asset con piezas (creador, asistente o «volver») queda en `asset_historial`
-  (`_apuntar`, `historial_trabajo`, `volver_a` en `biblioteca.py`). El asistente cambia lo que ya existe con `leer_modelo` + `cambiar_modelo`
-  (no `crear_modelo`). No confundir con `asset_versiones`: esas son las fijas que se publican.
+  (`_apuntar`, `historial_trabajo`, `volver_a` en `biblioteca.py`). El asistente cambia lo que ya existe con `ver_asset` + `editar_asset` (MCP) o
+  `leer_modelo` + `cambiar_modelo` (chats del editor y del creador), nunca creando otro. No confundir con `asset_versiones`: esas son las fijas que se publican.
 - Biblioteca de assets: `api/app/rutas/biblioteca.py`; los `.glb` de `api/biblioteca/` se publican al arrancar. Modelos con piezas
-  (`crear_modelo`): `api/app/modelos.py` (GLB y miniatura SVG sin dependencias).
+  (`crear_asset` del MCP, `crear_modelo` del editor): `api/app/modelos.py` (GLB y miniatura SVG sin dependencias).
 - Creador de assets: página `/creador` (`sitio/src/creador/`, con `three` de npm empaquetado). Sus formas (`mallas.ts`) tienen que coincidir
-  con las de `api/app/mallas.py`; si añades una forma, va en los dos sitios (y en los esquemas de `crear_modelo`). Detalles en `docs/MCP.md`.
+  con las de `api/app/mallas.py`; si añades una forma, va en los dos sitios (y en los esquemas de `crear_asset`/`crear_modelo`). Detalles en `docs/MCP.md`.
 - El chat del panel (`sitio/src/panel/vistas/asistente.ts` → `POST /api/asistente`) usa las herramientas del MCP: una herramienta nueva
   del MCP aparece sola en el chat. Lanza `ToolError` (no `ValueError`) para que el mensaje llegue al cliente.
 
@@ -75,7 +84,8 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   permisos «piezas». Contenido relativo a su base: `objetos` (del editor) y/o `partes` (del creador). Cada copia lleva `props.pieza = {id, v,
   ins, o: [x, y, z, giro]}` (en el creador, `pieza` en la parte); el giro se cuenta igual en `objetos_para` (Python) y `colocar`
   (`editor/src/construccion/piezas.ts`, `OOPiezas`): si cambias una, cambia la otra. Creador: `sitio/src/creador/piezas.ts`; panel:
-  `sitio/src/panel/vistas/piezas.ts`. Asistente: MCP `buscar_piezas`/`insertar_pieza`/`guardar_pieza` y las mismas en los chats del editor
+  `sitio/src/panel/vistas/piezas.ts`. Asistente: MCP `listar_assets(clase=pieza)`/`colocar_asset(pieza)`/`crear_asset_desde_seleccion` (y
+  `aplicar_override_a_prefab`, `revertir_instancia`, `desvincular_instancia`); `buscar_piezas`/`insertar_pieza`/`guardar_pieza` en los chats del editor
   (`asistente.ts`) y del creador (`chat.ts`). Pruebas: `prueba_piezas.py`, `prueba_mcp.py` y `node editor/pruebas/prueba_piezas_nav.mjs <url>`.
 - Forma `malla` (vertices de −0.5 a 0.5, `poligonos`, `simetria`): gemelas `malla` en `mallas.py` y `mallas.ts`. La deja el modelado del
   creador (Tab: `sitio/src/creador/edicion.ts` la interfaz, `modelado.ts` las operaciones puras: extruir, biselar, corte en bucle, medidas,
@@ -124,7 +134,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   «Ocultar techos» (T) es opcional y se recuerda (`cortaTechos` en `localStorage['oo-caminar']`). Prueba con captura:
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
-  Mismas cuentas en `colocar`/`editar` de `plataforma.py` y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+  Mismas cuentas en `colocar` de `plataforma.py` y `_ops_de_cambio` (`editar_objetos` del MCP) y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
 - Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
   Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
   y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),
@@ -210,7 +220,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Un juego es una carpeta con `es_juego` (tabla `carpetas`): sus mapas (`carpeta_mapas`, con `juego` y un índice parcial: un mapa en un
   solo juego) son los niveles en orden, y sus assets (`carpeta_assets`) los recursos; los personajes son assets de categoría «personaje».
   Lógica en `api/app/juegos.py`; rutas `/api/juegos` y `/api/carpetas` (las dos llevan a lo mismo) en `rutas/juegos.py`; MCP:
-  `ver_juego`, `crear_juego`, `cambiar_juego`, `anadir_al_juego`.
+  `ver_juego`, `crear_juego`, `editar_juego` (también añade recursos).
 - Contexto para la IA: `bloque_contexto` (`<juego>` o `<carpeta>`) va dentro del `<contexto>` del mensaje del usuario en
   `encargos._crear`, para los tres chats, solo cuando cambia; los archivos de la carpeta, una vez (`asistente_sesiones.carpeta_vistos`).
   El prompt del sistema no cambia.
@@ -256,6 +266,15 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - `nucleo/`: cálculo puro sin dependencias que comparten el motor (WASM) y el servidor. Hoy: exportar a FBX 7.4, OBJ y .unitypackage
   (`nucleo::convertir`; el script de Unity que va dentro está en `nucleo/src/unity/`). Probar a mano: `cargo run --example exportar --
   mapa.glb carpeta`. Prueba en el navegador: `node editor/pruebas/prueba_exportar.mjs <url>`. Detalles en `nucleo/README.md`.
+- Motor de operaciones del mapa (`nucleo/src/operaciones/`, docs/mcp/catalogo.md): **una sola implementación** de mover, escalar con ancla,
+  puntos, formas, grupos, capas y copias de piezas. Lo usan el MCP (`aplicar_operaciones`, por `servidor/` en `/interno/operaciones`
+  desde `api/app/operaciones.py`, `OO_NUCLEO_URL`) y el editor por WASM (`OOMotor.calcular`/`operar` en `edicion_pro.ts` y `piezas.ts`).
+  Excepción decidida por el dueño a la regla del respaldo en TypeScript: aquí no hay copia; sin motor, esas herramientas avisan.
+  Una operación nueva: `ejecutar` + `registro.rs` + prueba en `nucleo/src/operaciones/pruebas.rs`. El servicio `puerta` arranca siempre.
+- Historial del servidor y papelera de objetos (migración 021, `api/app/operaciones.py`, rutas `rutas/historial.py`): cada llamada que
+  escribe con el motor es un lote (`historial_lotes`/`historial_cambios`); deshacer solo si nadie tocó después esos documentos. El editor
+  los muestra en Historial → «Cambios del MCP y del asistente». `si_version` (versión corta por objeto) evita pisar cambios ajenos.
+  Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el

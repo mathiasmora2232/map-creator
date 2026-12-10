@@ -37,9 +37,9 @@ const USOS: [string, string, string[]][] = [
     '¿Qué mapas tengo y qué hay en el último que edité?',
     'En mi último mapa, pon una fila de árboles cada 8 m en el borde norte',
     'Levanta una casa de 10 × 8 m con dos habitaciones en mi último mapa']],
-  ['Biblioteca y publicar', 'Busca modelos y mapas publicados, añádelos a un proyecto o publica los tuyos.', [
+  ['Biblioteca y publicar', 'Busca modelos, piezas y plantillas, colócalos en un mapa o guarda los tuyos.', [
     '¿Qué modelos hay en la biblioteca?',
-    'Publica mi último mapa en la biblioteca como plantilla',
+    'Guarda mi último mapa como plantilla',
     'Guarda una versión de todos mis mapas con el nombre «copia de hoy»']],
 ];
 
@@ -52,16 +52,29 @@ const ETIQUETAS: Record<string, string> = {
   crear_modelo: 'Diseñando el modelo', anadir_asset_a_proyecto: 'Añadiendo el modelo al proyecto', editar_asset: 'Cambiando el asset',
   publicar_asset_de_proyecto: 'Publicando el modelo', publicar_mapa: 'Publicando el mapa', medir_objetos: 'Midiendo objetos', medir_distancias: 'Midiendo distancias',
   altura_terreno: 'Mirando la altura del terreno', buscar_espacio_libre: 'Buscando un sitio libre', alinear_objetos: 'Alineando objetos', revisar_mapa: 'Revisando el mapa', analizar_mapa: 'Analizando el mapa',
+  // catálogo nuevo del MCP (las de arriba siguen para leer conversaciones guardadas antes del cambio de nombres)
+  listar_mapas: 'Mirando tus mapas', crear_mapa: 'Creando el mapa', ver_mapa: 'Mirando el mapa', editar_mapa: 'Cambiando el mapa',
+  duplicar_mapa: 'Duplicando el mapa', borrar_mapa: 'Mandando a la papelera', restaurar_papelera: 'Sacando de la papelera',
+  listar_plantillas: 'Mirando las plantillas', guardar_plantilla: 'Guardando la plantilla', ver_objeto: 'Mirando los objetos',
+  colocar_asset: 'Colocando', crear_objeto: 'Creando la forma', editar_vertices: 'Editando los puntos', duplicar_objetos: 'Duplicando objetos',
+  agrupar: 'Agrupando', desagrupar: 'Desagrupando', crear_capa: 'Creando la capa', editar_capa: 'Cambiando la capa', borrar_capa: 'Borrando la capa',
+  listar_operaciones: 'Mirando las operaciones', aplicar_operaciones: 'Aplicando cambios', ver_historial: 'Mirando el historial',
+  listar_assets: 'Buscando assets', ver_asset: 'Mirando el asset', crear_asset: 'Diseñando el asset',
+  crear_asset_desde_seleccion: 'Guardando como asset', aplicar_override_a_prefab: 'Llevando los cambios a la pieza',
+  revertir_instancia: 'Dejando la copia como la pieza', desvincular_instancia: 'Desvinculando la copia', editar_juego: 'Cambiando el juego',
+  exportar_mapa: 'Exportando el mapa', importar_mapa: 'Importando el mapa',
   // las del editor y el creador (sus conversaciones también se leen aquí)
   estado_mapa: 'Mirando el mapa', construir: 'Construyendo', pintar_vegetacion: 'Pintando vegetación', medir: 'Midiendo', deshacer: 'Deshaciendo',
   ver_modelo: 'Mirando el modelo', definir_modelo: 'Cambiando el modelo',
   ver_juego: 'Mirando el juego', crear_juego: 'Creando el juego', cambiar_juego: 'Cambiando el juego', anadir_al_juego: 'Añadiendo al juego',
 };
+// las que dejan un modelo nuevo o cambiado (las tres primeras, de conversaciones viejas)
+const MODELO_HECHO = new Set(['crear_modelo', 'cambiar_modelo', 'volver_a_version', 'crear_asset', 'editar_asset', 'restaurar_version']);
 function etiqueta(b: any): string {
   const e = b.input || {}, n = Array.isArray(e.objetos) ? e.objetos.length : Array.isArray(e.paredes) ? e.paredes.length : Array.isArray(e.ids) ? e.ids.length : 0;
   let t = ETIQUETAS[b.name] || b.name;
-  if (b.name === 'crear_modelo') t += ' «' + (e.nombre || '') + '» (' + ((e.piezas || []).length) + ' piezas)';
-  else if (b.name === 'crear_proyecto' && e.nombre) t += ' «' + e.nombre + '»';
+  if ((b.name === 'crear_modelo' || b.name === 'crear_asset') && Array.isArray(e.piezas)) t += ' «' + (e.nombre || '') + '» (' + e.piezas.length + ' piezas)';
+  else if ((b.name === 'crear_proyecto' || b.name === 'crear_mapa') && e.nombre) t += ' «' + e.nombre + '»';
   else if (b.name === 'buscar_catalogo' && e.texto) t += ': «' + e.texto + '»';
   else if (n) t += ' (' + n + ')';
   return t;
@@ -85,7 +98,7 @@ function añadir(clase: string, html: string): HTMLElement | null {
   const c = caja(); if (!c) return null;
   const d = document.createElement('div'); d.className = clase; d.innerHTML = html; c.appendChild(d); c.scrollTop = c.scrollHeight; return d;
 }
-/* Tarjeta con la miniatura de un modelo recién creado (sale del resultado de crear_modelo). */
+/* Tarjeta con la miniatura de un modelo recién creado o cambiado (sale del resultado de crear_asset, editar_asset o restaurar_version). */
 function tarjetaModelo(resultado: string): void {
   let j: any; try { j = JSON.parse(resultado); } catch { return; }
   const id = j && j.asset && j.asset.id; if (!id) return;
@@ -118,7 +131,7 @@ function pintar(): void {
       } else if (b.type === 'tool_use') {
         const r = resultados.get(b.id), el = añadir('m-her ' + (r ? (r.is_error ? 'err' : 'ok') : activo(encargo) ? 'va' : 'err'), esc(etiqueta(b)));
         if (el && r && r.is_error) el.title = String(r.content || '');
-        if ((b.name === 'crear_modelo' || b.name === 'cambiar_modelo' || b.name === 'volver_a_version') && r && !r.is_error) tarjetaModelo(String(r.content || ''));
+        if (MODELO_HECHO.has(b.name) && r && !r.is_error) tarjetaModelo(String(r.content || ''));
       }
     }
   }

@@ -78,32 +78,32 @@ def terreno(lado=60, paso=1):
 async def main():
     ana, t = cuenta("Relieve")
     async with Mcp(t["token"]) as m:
-        p = await m.llamar("crear_proyecto", nombre="Loma", ancho=60, largo=40)
-        pid, mapa = p["id"], p["mapa"]
+        p = await m.llamar("crear_mapa", nombre="Loma", ancho=60, largo=40)
+        pid, mapa = p["id"], p["mapa_interno"]
         st, _ = ana.j("PUT", "/api/db/terreno/hm-" + mapa, dict(terreno(), mapa=mapa), cab={"X-OO-Proyecto": pid})
         comprobar(st == 200, "guarda un terreno con una loma de 3 m (%s)" % st)
 
-        r = await m.llamar("colocar_objetos", proyecto=pid, objetos=[
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[
             {"tipo": "banca", "x": 10, "z": 0, "y": 0, "nombre": "Con y=0 en la cima"},
             {"tipo": "banca", "x": 12, "z": 0, "nombre": "Sin y en la ladera"},
             {"tipo": "banca", "x": 10, "z": 0, "y": 6, "en_alto": True, "nombre": "En alto"},
             {"tipo": "banca", "x": -10, "z": 0, "y": 0, "nombre": "En el llano"}])
         comprobar(r.get("colocados") == 4, "coloca 4 objetos (%s)" % str(r)[:200])
         ids = r["ids"]
-        v = await m.llamar("listar_objetos", proyecto=pid)
+        v = await m.llamar("listar_objetos", mapa=pid)
         ys = {o["id"]: o.get("y") for o in v["objetos"]}
         comprobar(abs(ys[ids[0]] - 3) < 0.05, "y=0 en la cima de la loma: queda apoyado a 3 m, no enterrado (%s)" % ys[ids[0]])
         comprobar(abs(ys[ids[1]] - loma(12, 0)) < 0.1, "sin y en la ladera: a la altura del terreno (%s)" % ys[ids[1]])
         comprobar(abs(ys[ids[2]] - 6) < 0.01, "en_alto respeta la y pedida (%s)" % ys[ids[2]])
         comprobar(abs(ys[ids[3]]) < 0.01, "en el llano, y=0 sigue en 0 (%s)" % ys[ids[3]])
 
-        r = await m.llamar("editar_objetos", proyecto=pid, cambios=[{"id": ids[3], "x": 10, "z": 0}, {"id": ids[0], "x": -10}])
-        v = await m.llamar("listar_objetos", proyecto=pid)
+        r = await m.llamar("editar_objetos", mapa=pid, cambios=[{"id": ids[3], "x": 10, "z": 0}, {"id": ids[0], "x": -10}])
+        v = await m.llamar("listar_objetos", mapa=pid)
         ys = {o["id"]: o.get("y") for o in v["objetos"]}
         comprobar(abs(ys[ids[3]] - 3) < 0.05, "mover del llano a la cima: sube con el terreno (%s)" % ys[ids[3]])
         comprobar(abs(ys[ids[0]]) < 0.05, "mover de la cima al llano: baja con el terreno, no queda flotando (%s)" % ys[ids[0]])
-        r = await m.llamar("editar_objetos", proyecto=pid, cambios=[{"id": ids[1], "y": -2}])
-        v = await m.llamar("listar_objetos", proyecto=pid)
+        r = await m.llamar("editar_objetos", mapa=pid, cambios=[{"id": ids[1], "y": -2}])
+        v = await m.llamar("listar_objetos", mapa=pid)
         y1 = next(o["y"] for o in v["objetos"] if o["id"] == ids[1])
         comprobar(abs(y1 - loma(12, 0)) < 0.1, "pedir una y bajo el terreno no lo entierra (%s)" % y1)
 
@@ -111,9 +111,9 @@ async def main():
         st, _ = ana.j("PUT", "/api/db/cambios/zombi", {"esquema": 2, "mapa": mapa, "accion": "agregar", "id_objeto": "zombi", "tipo": "objeto:caja",
                                                        "datos": {"x": 9, "y": 0, "z": 0, "sx": 0.5, "sy": 1.8, "sz": 0.4, "giroY": 0},
                                                        "props": {"ia": True, "nombre": "Zombi"}}, cab={"X-OO-Proyecto": pid})
-        rv = await m.llamar("revisar_mapa", proyecto=pid, aplicar=True)
+        rv = await m.llamar("revisar_mapa", mapa=pid, dry_run=False)
         txt = str(rv)
-        v = await m.llamar("listar_objetos", proyecto=pid)
+        v = await m.llamar("listar_objetos", mapa=pid)
         yz = next((o["y"] for o in v["objetos"] if o["id"] == "zombi"), None)
         comprobar("hundido" in txt or "apoyado" in txt, "el revisor ve el zombi enterrado (%s)" % txt[:300])
         comprobar(yz is not None and abs(yz - loma(9, 0)) < 0.15, "…y lo sube al terreno solo (%s)" % yz)

@@ -19,7 +19,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -419,6 +419,66 @@ pub unsafe extern "C" fn revision_soltar() {
     *core::ptr::addr_of_mut!(ULTIMA_REVISION) = Vec::new();
 }
 
+/// Última respuesta en texto (JSON) de `operar`, `calcular` u `operaciones_registro`: la lee el editor con `texto_ptr` y la longitud
+/// que devolvió la llamada, y la suelta con `texto_soltar`.
+static mut ULTIMO_TEXTO: Vec<u8> = Vec::new();
+
+unsafe fn guardar_texto(t: String) -> usize {
+    let v = t.into_bytes();
+    let n = v.len();
+    *core::ptr::addr_of_mut!(ULTIMO_TEXTO) = v;
+    n
+}
+
+unsafe fn entrada<'a>(p: *const u8, n: usize) -> &'a [u8] {
+    if n == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(p, n)
+    }
+}
+
+/// Motor de operaciones del mapa (`nucleo::operaciones`): `p..p+n` es el JSON de entrada. Devuelve la longitud del JSON de salida.
+///
+/// # Safety
+/// `p..p+n` tiene que ser memoria válida del módulo (reservada con `reservar`); solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn operar(p: *const u8, n: usize) -> usize {
+    guardar_texto(nucleo::operaciones::aplicar_json(entrada(p, n)))
+}
+
+/// Cuentas sueltas de la edición (`nucleo::operaciones::calc`): caja, escalar, puntos, formas, firma de copias… Igual que `operar`.
+///
+/// # Safety
+/// Como `operar`.
+#[no_mangle]
+pub unsafe extern "C" fn calcular(p: *const u8, n: usize) -> usize {
+    guardar_texto(nucleo::operaciones::calc::calcular_json(entrada(p, n)))
+}
+
+/// Registro de las operaciones (nombre, familia, descripción y esquema) en JSON. Devuelve su longitud.
+///
+/// # Safety
+/// Solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn operaciones_registro() -> usize {
+    guardar_texto(nucleo::operaciones::registro::registro_json())
+}
+
+/// # Safety
+/// Solo desde el hilo del editor (el módulo WASM no tiene hilos).
+#[no_mangle]
+pub unsafe extern "C" fn texto_ptr() -> *const u8 {
+    (*core::ptr::addr_of!(ULTIMO_TEXTO)).as_ptr()
+}
+
+/// # Safety
+/// Solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn texto_soltar() {
+    *core::ptr::addr_of_mut!(ULTIMO_TEXTO) = Vec::new();
+}
+
 #[cfg(test)]
 mod pruebas_revisar {
     use super::*;
@@ -459,5 +519,26 @@ mod pruebas_convertir {
             convertir_seguro(FORMATO_FBX, b"no es un glb, es texto", "x", 0),
             Err(2)
         );
+    }
+}
+
+#[cfg(test)]
+mod pruebas_operaciones {
+    use super::*;
+
+    #[test]
+    fn operar_y_calcular_por_la_interfaz_del_modulo() {
+        let e = br#"{"objetos":[{"id":"a","tipo":"objeto:caja","datos":{"x":0,"sx":2,"sy":1,"sz":1}}],"operaciones":[{"op":"mover","ids":["a"],"dx":1}]}"#;
+        unsafe {
+            let n = operar(e.as_ptr(), e.len());
+            let t = core::str::from_utf8(core::slice::from_raw_parts(texto_ptr(), n))
+                .unwrap()
+                .to_string();
+            assert!(t.starts_with("{\"ok\":true"), "{}", t);
+            let n = calcular(b"{\"calc\":\"x\"}".as_ptr(), 12);
+            assert!(n > 0);
+            assert!(operaciones_registro() > 1000);
+            texto_soltar();
+        }
     }
 }

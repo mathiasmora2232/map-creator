@@ -1,6 +1,6 @@
 """Modelos 3D hechos con piezas: de una lista de piezas a un .glb y su miniatura.
 
-Lo usan la herramienta `crear_modelo` (MCP y asistente), el creador de assets y `POST /api/biblioteca/modelos`. Sin dependencias: mallas
+Lo usan las herramientas `crear_asset`/`editar_asset` (MCP y panel) y `crear_modelo` (chat del editor), el creador de assets y `POST /api/biblioteca/modelos`. Sin dependencias: mallas
 (mallas.py), glTF binario y miniatura PNG se calculan aquí en Python.
 
 Pieza: {"forma": …, "centro": [x, y, z], "tamano": [ancho X, alto Y, fondo Z], "giro": [rx, ry, rz] (grados, orden XYZ), "color": "#rrggbb",
