@@ -148,6 +148,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   - Los grupos entran en Deshacer con `A.guardarColPaso` (no uses `guardarCol('grupos', …)` directo). Las copias de pieza llevan una
     firma (`props.pieza.f`, `rf`): con cambios locales, «Actualizar copias» no las pisa; en su panel hay «Revertir» y «Aplicar al original».
   - Prueba: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]`.
+- Puntos de pared (Tab con una pared elegida): `construccion/paredes_puntos.ts` (`OOParedesPuntos`). La pared y las unidas por los
+  extremos se editan como una línea: mover puntos, doble clic parte la pared (también curva), cubo verde para curvar, Supr quita un punto.
+  Las cuentas son puras en `paredes_calc.ts` (`OOParedesCalc.calcular({calc: 'pared_…'})`, mismo contrato que `nucleo/src/operaciones`,
+  pensado para pasar a Rust). `anclajes.ts` pega las puertas y ventanas con `OOParedesCalc.pegar`/`reubicar` (también sobre el arco),
+  y `partesCurva` abre sus vanos en las paredes curvas. Pruebas: `node editor/pruebas/prueba_paredes_calc.mjs` (casos de paridad en
+  `casos_paredes_calc.json`; `--grabar` los reescribe) y `node editor/pruebas/prueba_paredes_puntos_nav.mjs <url> [capturas]`.
 - Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
