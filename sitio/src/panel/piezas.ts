@@ -12,6 +12,18 @@ const estrella = (p: Proyecto): string => `<button class="estrella${p.favorito ?
     aria-label="${p.favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'}" title="${p.favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'}">${ICONO_ESTRELLA}</button>`;
 const quien = (p: Proyecto): string => p.rol !== 'dueno' ? `<span class="rol ${esc(p.rol)}">${esc(ROL[p.rol])}</span><span>de ${esc(p.dueno_nombre)}</span>` : '';
 const nombrePlantilla = (id: string): string => esc(NOMBRE_PLANTILLA[id] || id);
+/** Plano limpio para los mapas sin miniatura: rejilla y un rótulo centrado, sin cuartos inventados ni cotas diminutas. */
+function planoVacio(p: Proyecto, conTexto = true): string {
+  const texto = p.plantilla && p.plantilla !== 'vacio' ? 'Plantilla «' + nombrePlantilla(p.plantilla) + '»' : 'Mapa vacío';
+  const sub = p.plantilla && p.plantilla !== 'vacio' ? 'Ábrelo para ver su vista' : 'Todavía sin nada construido';
+  return `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><pattern id="pv-r" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="rgba(159,179,200,.16)" stroke-width=".8"/></pattern></defs>
+    <rect width="320" height="180" fill="url(#pv-r)"/><rect x="60" y="40" width="200" height="100" rx="6" fill="none" stroke="rgba(214,226,238,.45)" stroke-width="1.5" stroke-dasharray="6 5"/>
+    ${conTexto ? `<text x="160" y="90" fill="#e6edf5" font-family="IBM Plex Sans,system-ui,sans-serif" font-size="15" font-weight="600" text-anchor="middle">${texto}</text>
+    <text x="160" y="110" fill="#9fb3c8" font-family="IBM Plex Sans,system-ui,sans-serif" font-size="11.5" text-anchor="middle">${sub}</text>` : ''}</svg>`;
+}
+/** Miniatura de un mapa: la vista real que sube el editor o, si no hay, el plano de «mapa vacío». */
+export const vistaMapa = (p: Proyecto, conTexto = true): string => p.miniatura
+  ? `<img src="${esc(p.miniatura)}" alt="" loading="lazy" decoding="async" width="480" height="270">` : planoVacio(p, conTexto);
 /** «Nivel 2 · La Última Cosecha» si el mapa es un nivel de un juego. */
 export const marcaJuego = (p: Proyecto): string => p.juego
   ? `<a class="marca-juego" href="#juegos?id=${esc(p.juego.id)}" title="Nivel ${p.juego.nivel} de ${p.juego.total} del juego «${esc(p.juego.titulo)}»">Nivel ${p.juego.nivel} · ${esc(p.juego.titulo)}</a>` : '';
@@ -21,7 +33,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
     ? `<span>En la papelera ${fechaRel(p.archivado || '')}</span>`
     : `<span>Editado ${fechaRel(p.actualizado)}</span><span>${p.n_cambios} cambios</span>${p.n_miembros > 1 ? `<span>${p.n_miembros} personas</span>` : ''}`;
   return `<article class="tarjeta" data-id="${esc(p.id)}"${papelera ? ' data-papelera="1"' : ''}>
-    <a class="mini" href="${papelera ? '#papelera' : urlEditor(p)}" tabindex="-1" aria-hidden="true">${miniatura(p.id, { banda: true })}<span class="etq">${nombrePlantilla(p.plantilla)}</span></a>
+    <a class="mini" href="${papelera ? '#papelera' : urlEditor(p)}" tabindex="-1" aria-hidden="true">${vistaMapa(p)}${p.miniatura && p.plantilla && p.plantilla !== 'vacio' ? `<span class="etq">${nombrePlantilla(p.plantilla)}</span>` : ''}</a>
     ${papelera ? '' : estrella(p)}
     <div class="info">
       <h3>${papelera ? esc(p.nombre) : `<a href="${urlEditor(p)}">${esc(p.nombre)}</a>`}</h3>
@@ -32,7 +44,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
 }
 function fila(p: Proyecto): string {
   return `<div class="fila-mapa" role="row" data-id="${esc(p.id)}">
-    <span class="fm-mini" aria-hidden="true">${miniatura(p.id, { ancho: 320, alto: 200, cota: false })}</span>
+    <span class="fm-mini" aria-hidden="true">${vistaMapa(p, false)}</span>
     <span class="fm-nombre" role="cell"><a href="${urlEditor(p)}">${esc(p.nombre)}</a><small>${marcaJuego(p)}${nombrePlantilla(p.plantilla)}${p.descripcion ? ' · ' + esc(p.descripcion) : ''}</small></span>
     <span class="fm-quien" role="cell">${p.rol === 'dueno' ? 'Tú' : esc(p.dueno_nombre)}${p.n_miembros > 1 ? ` · ${p.n_miembros} personas` : ''}</span>
     <span class="fm-fecha" role="cell">${fechaRel(p.actualizado)}</span>

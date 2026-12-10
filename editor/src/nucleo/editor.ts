@@ -1913,7 +1913,7 @@ function minimapaFondo() {
 let mmRT = null, mmCam = null, mmSinGL = false;
 function minimapaCenital(g?, N?, L?, lado?) {
   if (mmSinGL) return false;
-  const ocultos = [tc, grid3, grupoTextos, grupoFormas, grupoCalcos, grupoGuias, previa, marcas, contorno, cotas, medidasL, ejes, cielo, pivote].filter((o?) => o && o.visible);
+  const ocultos = [tc, grid3, grupoTextos, grupoCalcos, grupoGuias, previa, marcas, contorno, cotas, medidasL, ejes, cielo, pivote].filter((o?) => o && o.visible);
   const niebla = scene.fog, antes = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
   try {
     if (!mmRT) { mmRT = new THREE.WebGLRenderTarget(N, N); mmCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000); mmCam.up.set(0, 0, -1); }
@@ -1921,7 +1921,7 @@ function minimapaCenital(g?, N?, L?, lado?) {
     const cx = (L.min.x + L.max.x) / 2, cz = (L.min.z + L.max.z) / 2;
     Object.assign(mmCam, { left: -lado / 2, right: lado / 2, top: lado / 2, bottom: -lado / 2 }); mmCam.updateProjectionMatrix();
     mmCam.position.set(cx, 3000, cz); mmCam.lookAt(cx, 0, cz); mmCam.updateMatrixWorld();
-    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null;
+    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null; renderer.localClippingEnabled = false;   /* sin el corte de planta: la casa entera, con techo */
     renderer.setRenderTarget(mmRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, mmCam);
     const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(mmRT, 0, 0, N, N, px);
     const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; const tg = tmp.getContext('2d'), img = tg.createImageData(N, N);
@@ -1930,6 +1930,38 @@ function minimapaCenital(g?, N?, L?, lado?) {
     return true;
   } catch (e) { console.warn('minimapa: sin vista cenital, se dibujan las cajas', e); mmSinGL = true; return false; }
   finally { ocultos.forEach((o?) => { o.visible = true; }); scene.fog = niebla; renderer.setRenderTarget(antes); renderer.setClearColor(color, alfa); }
+}
+/* Miniatura del mapa para el panel (miniatura_mapa.ts): vista 3/4 desde arriba de lo construido (piezas del mapa y objetos nuevos), sin
+   ayudas (rejilla, cotas, selección). null si el mapa está vacío o no hay WebGL: el panel dibuja entonces el plano de «mapa vacío». */
+let miniRT = null;
+function capturaMiniatura(W = 480, H = 270) {
+  if (!D || mmSinGL) return null;
+  const keys = []; for (const k of nuevos.keys()) keys.push('n' + k);
+  for (let i = 1; i < N; i++) keys.push('p' + i);
+  if (!keys.length) return null;
+  /* el suelo grande y plano del mapa no cuenta para encuadrar: si no, una casa en un terreno de 60×40 sale diminuta */
+  const _b = new THREE.Box3(), _s = new V3();
+  const conCosas = keys.filter((k?) => { _b.copy(cajaEntidad(k)); if (_b.isEmpty()) return false; _b.getSize(_s); return !(_s.y < 0.4 && _s.x * _s.z > 150); });
+  const box = cajaEntidades(conCosas.length ? conCosas : keys); if (box.isEmpty()) return null;
+  const c = box.getCenter(new V3()), sz = box.getSize(new V3());
+  const r = Math.max(4, Math.hypot(sz.x, sz.z) / 2, sz.y * 0.8);
+  const camM = new THREE.PerspectiveCamera(34, W / H, 0.1, 20000);
+  const d = r / Math.sin(34 / 2 * DEG) * 0.95;
+  camM.position.set(c.x + d * 0.55, c.y + d * 0.62, c.z + d * 0.56); camM.lookAt(c.x, c.y - sz.y * 0.1, c.z); camM.updateMatrixWorld();
+  const ocultos = [tc, grid3, grupoTextos, grupoCalcos, grupoGuias, previa, marcas, contorno, cotas, medidasL, ejes, pivote].filter((o?) => o && o.visible);
+  const niebla = scene.fog, antes = renderer.getRenderTarget(), corte = renderer.localClippingEnabled;
+  try {
+    if (!miniRT || miniRT.width !== W || miniRT.height !== H) { if (miniRT) miniRT.dispose(); miniRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 }); }
+    miniRT.texture.encoding = renderer.outputEncoding;
+    ocultos.forEach((o?) => { o.visible = false; }); scene.fog = null;
+    renderer.setRenderTarget(miniRT); renderer.clear(); renderer.render(scene, camM);
+    const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(miniRT, 0, 0, W, H, px);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+    g.putImageData(img, 0, 0);
+    return cv;
+  } catch (e) { console.warn('miniatura: no se pudo sacar la vista', e); return null; }
+  finally { ocultos.forEach((o?) => { o.visible = true; }); scene.fog = niebla; renderer.localClippingEnabled = corte; renderer.setRenderTarget(antes); sucio = true; }
 }
 /* respaldo sin WebGL: las cajas de las piezas, de la más baja a la más alta (lo de arriba tapa lo de abajo, como visto desde arriba) */
 function minimapaCajas(g?, L?, esc2?, ox?, oz?) {
@@ -3333,7 +3365,7 @@ Object.assign(window.OOEditor, {
   api: {
     get P() { return P; }, get N() { return N; }, get D() { return D; }, get autos() { return autos; }, get sel() { return sel; }, get vista() { return vista; }, get herramienta() { return herramienta; },
     get cam() { return cam; }, get gizmoModo() { return gizmoModo; }, get AJ() { return AJ; }, get capaActiva() { return capaActiva; }, get secOn() { return secOn; }, get secLock() { return secLock; }, get ocultos() { return ocultos; }, get verCol() { return verCol; }, get verLuces() { return verLuces; },
-    get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
+    get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, capturaMiniatura, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
     camP, camO, ctl3, ctlP, scene, renderer, sol, hemi, cielo, cieloMat, grid3, clip, THREE, ICON, CATEGORIAS, ITEMS, OBJ, MATERIALES, MAT_MURO, MAT_SUELO, DEG,
     esc, fmt, fmtInt, r3, clon, ahora, svg, tipoBase, nombreTipo, nombreEntidades, autoActivo, autoDe: (k?) => autoDe.get(k), grupoDe: (k?) => grupoDe.get(k), expandirGrupos,
     efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
