@@ -8,7 +8,7 @@
    (motor de operaciones del mapa, el mismo del MCP), registro() → [{ nombre, familia, descripcion, esquema }] | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 10;
+  const VERSION_INTERFAZ = __VERSION_MOTOR__;   /* sale de motor/src/lib.rs al compilar (scripts/build.mjs) */
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -20,7 +20,8 @@
       const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) return false;
       const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), {});
       const e: any = instance.exports;
-      if (typeof e.version !== 'function' || e.version() !== VERSION_INTERFAZ) { console.warn('motor.wasm: versión distinta, se usa TypeScript'); return false; }
+      const vm = typeof e.version === 'function' ? e.version() : 0;
+      if (vm !== VERSION_INTERFAZ) { console.warn('motor.wasm: versión ' + vm + ' y la página espera ' + VERSION_INTERFAZ + (vm > VERSION_INTERFAZ ? ' (página vieja en la caché: recarga)' : ' (el servidor sirve otro motor)') + '; se usa TypeScript'); return false; }
       ex = e; return true;
     } catch (err) { console.warn('motor.wasm no disponible, se usa TypeScript:', err && err.message); return false; }
   })();

@@ -118,9 +118,25 @@ pub struct Imagen {
     pub datos: Vec<u8>,
 }
 
+/// Luz puntual, focal o direccional (`KHR_lights_punctual`) colgada de un nodo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Luz {
+    /// Índice en `Escena::nodos`.
+    pub nodo: usize,
+    pub nombre: String,
+    /// `point`, `spot` o `directional`.
+    pub tipo: String,
+    /// Color lineal RGB.
+    pub color: [f64; 3],
+    pub intensidad: f64,
+    /// Alcance en metros (0 = sin límite).
+    pub alcance: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Escena {
     pub nodos: Vec<Nodo>,
+    pub luces: Vec<Luz>,
     pub mallas: Vec<Malla>,
     pub materiales: Vec<Material>,
     pub imagenes: Vec<Imagen>,
@@ -560,7 +576,14 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             }
             if let Some(ia) = at.de("COLOR_0").indice() {
                 let (v, c) = l.accessor(ia, &[3, 4])?;
-                if v.len() == n * c {
+                // colores rotos: con alfa casi 0 en todos los vértices (el GLTFExporter de three r147 escribía los uint8 normalizados
+                // como 0/1 en vez de 0/255) no son color de verdad y en Unity dejaban el modelo negro: se descartan
+                let rotos = c == 4 && n > 0 && v.chunks(4).all(|x| x[3] < 0.05);
+                if rotos {
+                    e.avisos.push(format!(
+                        "malla {i}, primitiva {k}: colores de vértice rotos (alfa ≈ 0), se descartan"
+                    ));
+                } else if v.len() == n * c {
                     pr.col = v
                         .chunks(c)
                         .map(|x| {
@@ -648,6 +671,39 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             a_json(n.de("extras"), &mut extras);
         }
         let yo = e.nodos.len();
+        if let Some(li) = n
+            .de("extensions")
+            .de("KHR_lights_punctual")
+            .de("light")
+            .indice()
+        {
+            let d = j
+                .de("extensions")
+                .de("KHR_lights_punctual")
+                .de("lights")
+                .en(li);
+            if !d.es_nulo() {
+                let c = d.de("color").lista();
+                let color = if c.len() == 3 {
+                    [0, 1, 2].map(|k| c[k].num().unwrap_or(1.0))
+                } else {
+                    [1.0; 3]
+                };
+                e.luces.push(Luz {
+                    nodo: yo,
+                    nombre: d
+                        .de("name")
+                        .texto()
+                        .or(n.de("name").texto())
+                        .unwrap_or("Luz")
+                        .to_string(),
+                    tipo: d.de("type").texto().unwrap_or("point").to_string(),
+                    color,
+                    intensidad: d.de("intensity").num().unwrap_or(1.0),
+                    alcance: d.de("range").num().unwrap_or(0.0).max(0.0),
+                });
+            }
+        }
         e.nodos.push(Nodo {
             nombre: n
                 .de("name")
@@ -790,6 +846,77 @@ impl Escena {
 #[cfg(test)]
 pub(crate) mod pruebas {
     use super::*;
+
+    /// GLB a mano: JSON + binario.
+    pub fn glb(json: &str, bin: &[u8]) -> Vec<u8> {
+        let mut j = json.as_bytes().to_vec();
+        while !j.len().is_multiple_of(4) {
+            j.push(b' ');
+        }
+        let mut b = bin.to_vec();
+        while !b.len().is_multiple_of(4) {
+            b.push(0);
+        }
+        let total = 12 + 8 + j.len() + 8 + b.len();
+        let mut out = b"glTF".to_vec();
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&(total as u32).to_le_bytes());
+        out.extend_from_slice(&(j.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"JSON");
+        out.extend_from_slice(&j);
+        out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(&b);
+        out
+    }
+
+    /// Un triángulo con colores uint8 normalizados `col` (RGBA por vértice), un nodo con luz puntual y uno «-colonly».
+    pub fn triangulo_con_luz(col: u8) -> Vec<u8> {
+        let mut bin = Vec::new();
+        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            for c in v {
+                bin.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+        bin.extend_from_slice(&[col; 12]);
+        for i in [0u16, 1, 2] {
+            bin.extend_from_slice(&i.to_le_bytes());
+        }
+        let json = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+          "nodes":[{"name":"Mapa","children":[1,2,3]},{"name":"Pieza","mesh":0},
+                   {"name":"Luz_1","translation":[2,3,4],"extensions":{"KHR_lights_punctual":{"light":0}}},
+                   {"name":"Rampa-colonly","mesh":0}],
+          "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point","color":[1,0.5,0.25],"intensity":3,"range":9}]}},
+          "meshes":[{"primitives":[{"attributes":{"POSITION":0,"COLOR_0":1},"indices":2}]}],
+          "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                       {"bufferView":1,"componentType":5121,"normalized":true,"count":3,"type":"VEC4"},
+                       {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}],
+          "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},
+                         {"buffer":0,"byteOffset":48,"byteLength":6}],
+          "buffers":[{"byteLength":56}]}"#;
+        glb(json, &bin)
+    }
+
+    #[test]
+    fn luces_y_colores_rotos() {
+        // colores 1/255 con alfa 1/255 (el fallo del GLTFExporter de three r147): se descartan con aviso
+        let e = leer(&triangulo_con_luz(1)).unwrap_or_default();
+        assert!(e.mallas[0].prims[0].col.is_empty());
+        assert!(e
+            .avisos
+            .iter()
+            .any(|a| a.contains("colores de vértice rotos")));
+        assert_eq!(e.luces.len(), 1);
+        let l = &e.luces[0];
+        assert_eq!(
+            (l.tipo.as_str(), l.intensidad, l.alcance, l.color),
+            ("point", 3.0, 9.0, [1.0, 0.5, 0.25])
+        );
+        assert_eq!(e.nodos[l.nodo].nombre, "Luz_1");
+        // colores de verdad (255): se quedan
+        let e = leer(&triangulo_con_luz(255)).unwrap_or_default();
+        assert_eq!(e.mallas[0].prims[0].col, vec![[1.0; 4]; 3]);
+    }
 
     pub fn mueble() -> Vec<u8> {
         std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/mueble.glb"))

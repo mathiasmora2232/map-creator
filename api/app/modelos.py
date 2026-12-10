@@ -459,6 +459,15 @@ def aligerar(ps: list[dict]) -> tuple[list[dict], int, bool]:
     return ps, total, bajado
 
 
+_BARRA = re.compile(r"barra\s*(de\s*)?(vida|salud)|health\s*bar|hp\s*bar|barravida", re.I)
+
+
+def es_barra_vida(nombre) -> bool:
+    """Una pieza que dibuja la barra de vida de un enemigo: en el juego la barra es otra, así que va en un nodo aparte («BarraVida»)
+    que el importador de Unity deja apagado (informe de Unity del 2026-12-09, punto 7)."""
+    return bool(nombre) and bool(_BARRA.search(str(nombre)))
+
+
 def construir(piezas: list[dict], desp: list | None = None) -> dict:
     """Mallas agrupadas por material: {clave_material: {"mat":…, "v":[], "n":[], "t":[], "o":[]}} ya recolocadas (base en 0). En desp (si se
     pasa) deja el desplazamiento aplicado [dx, dy, dz]. o = sombra de contacto por vértice (0–1)."""
@@ -468,6 +477,7 @@ def construir(piezas: list[dict], desp: list | None = None) -> dict:
         R, s, c = _rot(p["giro"]), p["tamano"], p["centro"]
         mat0 = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
         caras, tex0 = p.get("caras") or {}, p.get("textura")
+        barra = es_barra_vida(p.get("nombre"))
         # textura de cada vértice (la de su cara si la caja la cambia) → un grupo por material + textura
         tex_v = [caras.get(mallas.cara_de(nn, s), tex0) for nn in un] if caras else None
         vistos: dict = {}
@@ -475,8 +485,9 @@ def construir(piezas: list[dict], desp: list | None = None) -> dict:
             t = tex_v[tri[0]] if tex_v is not None else tex0
             kt = None if not t else (t["id"], t["escala"], t["giro"], tuple(t["mover"]), t["tinte"], t["brillo"])
             mat = mat0 + (kt,)
-            g = grupos.setdefault(mat, {"mat": mat, "v": [], "n": [], "t": [], "o": [], "uv": [] if t else None})
-            mapa = vistos.setdefault(mat, {})
+            clave = mat + (barra,)
+            g = grupos.setdefault(clave, {"mat": mat, "barra": barra, "v": [], "n": [], "t": [], "o": [], "uv": [] if t else None})
+            mapa = vistos.setdefault(clave, {})
             nuevo = []
             for i in tri:
                 j = mapa.get(i)
@@ -572,8 +583,20 @@ def glb(grupos: dict, nombre: str = "Modelo", imagenes: dict | None = None) -> b
             prims[-1]["attributes"]["TEXCOORD_0"] = len(accesores) - 1
     while len(bin_) % 4:
         bin_.append(0)
+    # la barra de vida (si la hay) en un nodo hijo propio, «BarraVida»; el resto en la malla del modelo
+    de_barra = [bool(g.get("barra")) for g in grupos.values()]
+    cuerpo = [p for p, b in zip(prims, de_barra) if not b]
+    barra = [p for p, b in zip(prims, de_barra) if b]
+    if barra and not cuerpo:
+        cuerpo, barra = barra, []
+    nodos = [{"name": nombre[:80], "mesh": 0}]
+    mallas_ = [{"name": nombre[:80], "primitives": cuerpo}]
+    if barra:
+        nodos[0]["children"] = [1]
+        nodos.append({"name": "BarraVida", "mesh": 1})
+        mallas_.append({"name": "BarraVida", "primitives": barra})
     gltf = {"asset": {"version": "2.0", "generator": "Map Creator (piezas)"}, "scene": 0, "scenes": [{"nodes": [0]}],
-            "nodes": [{"name": nombre[:80], "mesh": 0}], "meshes": [{"name": nombre[:80], "primitives": prims}],
+            "nodes": nodos, "meshes": mallas_,
             "materials": materiales, "accessors": accesores, "bufferViews": vistas, "buffers": [{"byteLength": len(bin_)}]}
     if imgs:
         gltf.update({"images": imgs, "textures": texs, "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]})

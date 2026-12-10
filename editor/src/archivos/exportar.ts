@@ -23,7 +23,8 @@
     const blob = datos instanceof Blob ? datos : new Blob([datos], { type: tipo || 'application/octet-stream' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
-  const limpio = (s?) => String(s || 'objeto').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9_\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'objeto';
+  /* nombres de nodo: hasta 120 caracteres (antes 60 cortaban «… vida 120»); el nombre entero va además en extras.oo_nombre */
+  const limpio = (s?, n = 120) => String(s || 'objeto').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9_\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, n) || 'objeto';
   /* nombre del mapa para la raíz de la escena (antes salía siempre «Complejo»): el del mapa propio, el del proyecto o el de la plantilla */
   function nombreMapa() {
     const m = /^u-/.test(A.mapa) && A.efectivos ? A.efectivos('mapas').get(A.mapa) : null;
@@ -87,6 +88,8 @@
     const mats = new Map<any, any>(), geosReales = new Map<any, any>();
     const mat = (hex?, transp?, emis?) => { const k = hex + (transp ? 't' : '') + (emis || ''); let m = mats.get(k); if (!m) { m = new T.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0, transparent: !!transp, opacity: transp ? 0.4 : 1 }); if (emis) m.emissive = new T.Color(emis); m.name = 'oo_' + hex.replace('#', '') + (transp ? '_vidrio' : ''); mats.set(k, m); } return m; };
     const matPropio = window.OOMateriales ? (k?, color?) => OOMateriales.materialExport(k, color) : () => null;
+    /* suelos con material del catálogo (tierra, adoquín, madera…): la misma textura que en la vista (antes salían de color liso) */
+    const matSuelo = (o?, color?) => (window.OOMateriales && OOMateriales.materialSuelo ? OOMateriales.materialSuelo(o, color) : null);
     const geoReal = (g?) => { let r = geosReales.get(g); if (!r) { r = g.clone(); r.scale(1, 1, -1); const ix = r.index; if (ix) { const a = ix.array; for (let i = 0; i < a.length; i += 3) { const t = a[i + 1]; a[i + 1] = a[i + 2]; a[i + 2] = t; } } r.computeVertexNormals(); geosReales.set(g, r); } return r; };
     const raiz = new T.Group(); raiz.name = limpio(nombreMapa()); raiz.userData = { oo_mapa: A.mapa, oo_formato: 'oo-glb-1', oo_coordenadas: 'X este, Y arriba, Z sur (como el juego en Godot)' };
     const secciones = new Map<any, any>(), capas = new Map<any, any>();
@@ -95,7 +98,7 @@
     let lucesG = null; const nodoLuces = () => { if (!lucesG) { lucesG = new T.Group(); lucesG.name = 'Luces'; raiz.add(lucesG); } return lucesG; };
     const malla = (geo?, m?, mat4?, nombre?) => { const me = new T.Mesh(geo, m); me.matrixAutoUpdate = false; me.matrix.copy(mat4); me.name = nombre; return me; };
     const tmp = new T.Matrix4(), _p = new T.Vector3(), _q = new T.Quaternion(), _s = new T.Vector3();
-    let nPiezas = 0;
+    let nPiezas = 0; const faltan = new Map<string, number>();
     function piezaOriginal(i?, padre?, propias?) {
       const z = A.P[i], k = 'p' + i; if (z.cat === 'txt') return;
       if (z.cat === 'luz') { const l = new T.PointLight(z.c.getHex(), 1, Math.max(1, +z.raw[0] || 8)); l.position.copy(z.p); l.name = 'Luz_' + i; l.userData = { oo_ref: i }; nodoLuces().add(l); return; }
@@ -113,18 +116,31 @@
     }
     function objetoNuevo(o?, padre?) {
       const k = 'n' + o.id;
-      const g = new T.Group(); g.name = limpio(A.nombreEntidades([k])) + '_' + o.id.slice(-5);
-      const d = o.datos; g.userData = Object.assign({ oo_obj: true, oo_key: k, oo_tipo: o.tipo, oo_doc: { tipo: o.tipo, datos: A.clon(d) } }, propsDeEnt({ keys: [k] }) || {});
-      for (const pt of o.partes || []) {
+      const nom = A.nombreEntidades([k]);
+      const g = new T.Group(); g.name = limpio(nom) + '_' + o.id.slice(-5);
+      const d = o.datos; g.userData = Object.assign({ oo_obj: true, oo_key: k, oo_tipo: o.tipo, oo_nombre: nom, oo_doc: { tipo: o.tipo, datos: A.clon(d) } }, propsDeEnt({ keys: [k] }) || {});
+      /* (Unity, punto 10) una puerta marcada como abierta (props.juego.apertura o «(abierta)» en el nombre) sale con la hoja abierta */
+      const abierta = A.tipoBase(o.tipo) === 'puerta' && +d.apertura < 45 && ((o.props && o.props.juego && o.props.juego.apertura === 'abierta') || /\babiert[ao]\b/i.test(nom));
+      let partes = o.partes || [];
+      if (abierta) { try { partes = A.partesMundo(Object.assign({}, o, { aperturaViva: 90 })) || partes; } catch (e) { /* se queda como está */ } }
+      for (const pt of partes) {
         if (!pt.m) continue;
         if (pt.f === 't' || pt.ayuda) continue; /* (2.1) marcas del editor (borde de un hueco propio): no son geometría */
         if (pt.f === 'l') { const l = new T.PointLight(new T.Color(pt.c || '#ffe8b0').getHex(), +d.intensidad || 1, +d.alcance || 10); pt.m.decompose(_p, _q, _s); l.position.copy(_p); l.name = 'Luz_' + o.id.slice(-5); g.add(l); continue; }
-        if (pt.f === 'poly') { if (!pt.pts || pt.pts.length < 3) continue; const sh = new T.Shape(pt.pts.map(([x, zz]) => new T.Vector2(x, -zz))); if (Array.isArray(pt.agujeros)) for (const ag of pt.agujeros) if (Array.isArray(ag) && ag.length >= 3) sh.holes.push(new T.Path(ag.map(([x, zz]) => new T.Vector2(x, -zz)))); /* (2.1 pro) agujeros del piso */ const geo = new T.ExtrudeGeometry(sh, { depth: pt.grosor || 0.03, bevelEnabled: false }); geo.rotateX(-Math.PI / 2); geo.translate(0, pt.y || 0, 0); g.add(malla(geo, matPropio(k, pt.c) || mat(pt.c || '#cccccc'), pt.m, 'suelo')); nPiezas++; continue; }
+        if (pt.f === 'poly') { if (!pt.pts || pt.pts.length < 3) continue; const sh = new T.Shape(pt.pts.map(([x, zz]) => new T.Vector2(x, -zz))); if (Array.isArray(pt.agujeros)) for (const ag of pt.agujeros) if (Array.isArray(ag) && ag.length >= 3) sh.holes.push(new T.Path(ag.map(([x, zz]) => new T.Vector2(x, -zz)))); /* (2.1 pro) agujeros del piso */ const geo = new T.ExtrudeGeometry(sh, { depth: pt.grosor || 0.03, bevelEnabled: false }); geo.rotateX(-Math.PI / 2); geo.translate(0, pt.y || 0, 0); g.add(malla(geo, matPropio(k, pt.c) || matSuelo(o, pt.c) || mat(pt.c || '#cccccc'), pt.m, 'suelo')); nPiezas++; continue; }
         if (pt.oculta && pt.modelo && window.OOModelos && OOModelos.modelos[pt.modelo]) { const M = OOModelos.modelos[pt.modelo]; const sub = new T.Group(); sub.matrixAutoUpdate = false; sub.matrix.multiplyMatrices(pt.m, M.N); sub.name = pt.modelo; for (const q of M.piezas) { sub.add(malla(q.geo, mat(q.tinte ? (pt.c || q.color) : q.color, q.vidrio), q.m, pt.modelo + '_pieza')); nPiezas++; } g.add(sub); continue; }
         if (pt.oculta && pt.asset && window.OOImportados) { const m = OOImportados.modelos.get(pt.asset); const f = m && m.estado === 'listo' ? (pt.nodo ? OOImportados.parteNodo(m, pt.nodo) : m) : null; if (f) { const sub = f.escena.clone(true); const w = new T.Group(); w.matrixAutoUpdate = false; w.matrix.multiplyMatrices(pt.m, f.N); w.name = 'modelo'; w.add(sub); g.add(w); nPiezas++; continue; } }
+        /* (Unity, informe 2026-12-09 punto 2) la caja de una pieza oculta es solo la caja de colocación de un modelo: si el modelo no
+           está, nunca sale como bloque macizo. Queda un nodo vacío en su sitio y la exportación avisa con la lista. */
+        if (pt.oculta) {
+          const doc = pt.asset ? A.efectivos('assets').get(pt.asset) : null, quien = (doc && doc.nombre) || pt.asset || pt.modelo || 'modelo';
+          faltan.set(quien, (faltan.get(quien) || 0) + 1);
+          const v = new T.Group(); v.matrixAutoUpdate = false; v.matrix.copy(pt.m); v.name = 'FALTA_MODELO'; v.userData = { oo_falta_modelo: pt.asset || pt.modelo || '' }; g.add(v); continue;
+        }
         const geo = pt.f === 'c' ? GEO.c : pt.f === 's' ? GEO.s : GEO.b;
-        g.add(malla(geo, matPropio(k, pt.c) || mat(pt.c || '#cccccc', pt.t), pt.m, 'pieza')); nPiezas++;
+        g.add(malla(geo, matPropio(k, pt.c) || (pt.t ? null : matSuelo(o, pt.c)) || mat(pt.c || '#cccccc', pt.t), pt.m, 'pieza')); nPiezas++;
       }
+      if (A.tipoBase(o.tipo) === 'escalera' && +d.v === 2) { const r = rampaEscalera(d); if (r) { g.add(r); } }
       padre.add(g);
     }
     for (const ent of entidades(keys)) {
@@ -137,13 +153,110 @@
       } else { const i = +ent.keys[0].slice(1); piezaOriginal(i, sec, Object.assign({ oo_obj: true, oo_refs: [i] }, props || {})); }
     }
     if (opts.zona) raiz.userData.oo_zona = { nombre: opts.zona.nombre, puntos: opts.zona.puntos };
-    return { raiz, nPiezas };
+    return { raiz, nPiezas, faltan };
+  }
+  /* Los modelos (GLB de la biblioteca o importados) que usa lo que se exporta: se espera a que carguen (y se reintentan los que fallaron)
+     antes de armar la escena, para que ninguno salga vacío porque todavía estaba bajando. */
+  async function asegurarModelos(keys?) {
+    if (!window.OOImportados) return;
+    const ids = new Set<string>();
+    for (const k of keys) if (k[0] === 'n') { const o = E.nuevos().get(k.slice(1)); for (const pt of (o && o.partes) || []) if (pt.oculta && pt.asset) ids.add(String(pt.asset)); }
+    const pendientes = [...ids].filter((id) => { const m = OOImportados.modelos.get(id); return !m || m.estado !== 'listo'; });
+    if (!pendientes.length) return;
+    A.pista('Esperando a que carguen ' + pendientes.length + ' modelos…');
+    const cargas = pendientes.map((id) => { const m = OOImportados.modelos.get(id); if (m && m.estado === 'error') OOImportados.modelos.delete(id); return Promise.resolve(OOImportados.modelo(id)).catch(() => null); });
+    await Promise.race([Promise.all(cargas), new Promise<void>((ok) => setTimeout(ok, 45000))]);
+  }
+  const _v = new T.Vector3(), _n = new T.Vector3(), _nm = new T.Matrix3();
+  /* Deja las mallas como se ven en el editor pero en algo que cualquier formato entiende (informe de Unity, puntos 1 y 5):
+     - colores de vértice: a float (el GLTFExporter de three r147 escribe los uint8 normalizados como 0/1 en vez de 0/255 y llegan
+       negros con alfa 0) y fuera si el material no los usa;
+     - texturas con mapeo en metros (triplanar en un shader del editor): las UV se hornean desde la posición en el mundo;
+     - texturas repetidas, movidas o giradas (map.repeat/offset/rotation): la transformación se hornea en las UV. */
+  function prepararMallas(raiz?) {
+    const geos = new Map<string, any>(), mats = new Map<any, any>();
+    const matPlano = (m?) => {
+      let r = mats.get(m); if (r) return r;
+      r = m.clone(); r.onBeforeCompile = () => { /* sin el shader del editor */ }; r.customProgramCacheKey = () => ''; r.defines = {}; r.userData = {};
+      for (const k of ['map', 'normalMap']) if (m[k]) { const t = m[k].clone(); t.repeat.set(1, 1); t.offset.set(0, 0); t.rotation = 0; t.center.set(0, 0); t.updateMatrix(); r[k] = t; }
+      mats.set(m, r); return r;
+    };
+    raiz.updateMatrixWorld(true);
+    raiz.traverse((me?) => {
+      if (!me.isMesh || Array.isArray(me.material) || !me.material) return;
+      const g0 = me.geometry, m = me.material; let g = g0;
+      const copia = () => { if (g === g0) g = g0.clone(); return g; };
+      const col = g0.attributes.color;
+      if (col && !m.vertexColors) copia().deleteAttribute('color');
+      else if (col && (col.normalized || !(col.array instanceof Float32Array))) {
+        const f = new Float32Array(col.count * col.itemSize), get = ['getX', 'getY', 'getZ', 'getW'];
+        for (let i = 0; i < col.count; i++) for (let c = 0; c < col.itemSize; c++) f[i * col.itemSize + c] = col[get[c]](i);
+        copia().setAttribute('color', new T.BufferAttribute(f, col.itemSize));
+      }
+      const u = m.userData && m.userData.ooU, pos = g0.attributes.position, nor = g0.attributes.normal;
+      if (m.map && u && pos && nor) {
+        const G = copia(), esc = Math.max(0.01, +u.ooEscala.value || 1), rc = u.ooRot.value.x, rs = u.ooRot.value.y, uv = new Float32Array(pos.count * 2);
+        _nm.getNormalMatrix(me.matrixWorld);
+        for (let i = 0; i < pos.count; i++) {
+          _v.fromBufferAttribute(pos, i).applyMatrix4(me.matrixWorld); _n.fromBufferAttribute(nor, i).applyMatrix3(_nm);
+          const ax = Math.abs(_n.x), ay = Math.abs(_n.y), az = Math.abs(_n.z);
+          const a = (ay >= ax && ay >= az ? _v.x : ax >= az ? _v.z : _v.x) / esc, b = (ay >= ax && ay >= az ? _v.z : _v.y) / esc;
+          uv[2 * i] = a * rc - b * rs; uv[2 * i + 1] = a * rs + b * rc;
+        }
+        G.setAttribute('uv', new T.BufferAttribute(uv, 2)); me.material = matPlano(m);
+      } else if (m.map && g0.attributes.uv) {
+        const t = m.map; t.updateMatrix();
+        if (!t.matrix.equals(new T.Matrix3())) {
+          const clave = g0.uuid + '|' + m.uuid; let G = geos.get(clave);
+          if (!G) { G = g === g0 ? g0.clone() : g; const a = G.attributes.uv, v2 = new T.Vector2(); for (let i = 0; i < a.count; i++) { v2.fromBufferAttribute(a, i).applyMatrix3(t.matrix); a.setXY(i, v2.x, v2.y); } geos.set(clave, G); }
+          g = G; me.material = matPlano(m);
+        }
+      }
+      if (g !== g0) me.geometry = g;
+    });
+  }
+  /* hora, sol o luna, luz ambiente, cielo y niebla de la vista (informe de Unity, punto 12): van en extras.oo_ambiente de la raíz */
+  function ambiente() {
+    const st = window.OOAmbiente && OOAmbiente.estado ? OOAmbiente.estado() : null; if (!st) return null;
+    const hex = (c?) => (c && c.getHexString ? '#' + c.getHexString() : null), d = st.usarLuna ? st.luna.v : st.s.v, f = A.scene && A.scene.fog;
+    return { hora: r4(+st.h), clima: st.clima || 'despejado', astro: st.usarLuna ? 'luna' : 'sol', direccion: [r4(d.x), r4(d.y), r4(d.z)], intensidad: r4(+st.intSol), color: hex(st.colSol),
+      ambiente: { cielo: hex(st.cieloHemi), suelo: hex(st.sueloHemi), intensidad: r4(+st.intHemi) }, cielo: { arriba: hex(st.arriba), horizonte: hex(st.hor) },
+      niebla: f ? (f.isFogExp2 ? { color: hex(f.color), densidad: r4(f.density) } : { color: hex(f.color), cerca: r4(f.near), lejos: r4(f.far) }) : null };
+  }
+  /* Rampa de colisión de una escalera v2 (informe de Unity, punto 9): una malla aparte, invisible, que sigue la línea de los peldaños
+     (tramos inclinados, descansos planos y la hélice de una caracol). Lleva «-colonly»: Godot la vuelve colisión al importar y el
+     .unitypackage le pone MeshCollider sin dibujarla. Para el resto de formatos se quita como cualquier pieza de solo colisión. */
+  function rampaEscalera(d?) {
+    const EP = window.OOEscaleraPlan; if (!EP || !EP.plan) return null;
+    let P; try { P = EP.plan(d); } catch (e) { return null; }
+    const pie = EP.pieDe(d), y0 = +d.y || 0, v: number[] = [];
+    const pto = (x: number, z: number, y: number) => { const [wx, wz] = EP.aMundo(d, pie, [x, z]); return [wx, y0 + y, wz]; };
+    const quad = (a: number[], b: number[], c: number[], e: number[]) => { v.push(...a, ...c, ...b, ...a, ...e, ...c); }; /* a-b-c-e en sentido antihorario visto desde arriba */
+    if (P.forma === 'caracol') {
+      const R = +P.R, r0 = +P.col, s = +P.s, a = +P.paso, c = +P.c, at = (ang: number, rr: number, y: number) => pto(Math.cos(ang) * rr, s * Math.sin(ang) * rr, y);
+      for (let k = 0; k < P.n; k++) { const t0 = k * a, t1 = (k + 1) * a, ya = k * c, yb = (k + 1) * c; if (s > 0) quad(at(t0, r0, ya), at(t0, R, ya), at(t1, R, yb), at(t1, r0, yb)); else quad(at(t0, r0, ya), at(t1, r0, yb), at(t1, R, yb), at(t0, R, ya)); } /* cara hacia arriba en los dos sentidos de giro */
+    } else {
+      for (let i = 0; i < P.tramos.length; i++) {
+        const tr = P.tramos[i], ult = i === P.tramos.length - 1, u = tr.u, w = [-u[1], u[0]], L = tr.t * tr.h, Le = ult ? Math.max(0, L - tr.h) : L, W = tr.W / 2;
+        const en = (l: number, k: number, y: number) => pto(tr.o[0] + u[0] * l + w[0] * k, tr.o[1] + u[1] * l + w[1] * k, y), yA = tr.y0, yB = tr.y0 + tr.r * tr.c;
+        quad(en(0, -W, yA), en(Le, -W, yB), en(Le, W, yB), en(0, W, yA));
+        if (ult && L > Le) quad(en(Le, -W, yB), en(L, -W, yB), en(L, W, yB), en(Le, W, yB));
+      }
+      for (const ds of P.descansos) { const q = ds.pts.map(([x, z]: number[]) => pto(x, z, +ds.y)); quad(q[0], q[1], q[2], q[3]); }
+    }
+    if (!v.length) return null;
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(v, 3)); geo.computeVertexNormals();
+    const me = new T.Mesh(geo, new T.MeshStandardMaterial({ color: '#00ff66', transparent: true, opacity: 0.3 })); me.material.name = 'oo_colision'; me.name = 'Escalera_Colision-colonly';
+    me.userData = { oo_colision: 'rampa' }; return me;
   }
   async function glbDe(keys?, opts?) {
     let ex; try { ex = await OOCargar.exportador(); } catch (e) { A.pista('No se pudo cargar el exportador glTF (¿sin internet?).'); return null; }
-    const { raiz, nPiezas } = exportarEscena(keys, opts);
+    await asegurarModelos(keys);
+    const { raiz, nPiezas, faltan } = exportarEscena(keys, opts);
     if (opts && opts.todo && window.OOTerreno) { const t = OOTerreno.mallaExport(); if (t) raiz.add(t); }
+    const amb = ambiente(); if (amb) raiz.userData.oo_ambiente = amb;
     A.pista('Exportando ' + A.fmtInt(nPiezas) + ' piezas a glTF…'); await new Promise<any>((r?) => setTimeout(r, 30));
+    prepararMallas(raiz);
     raiz.updateMatrixWorld(true);
     /* (motor) con el motor de Rust si la escena no trae nada que solo sepa escribir GLTFExporter (texturas, huesos…) */
     let buf = null, motor = false;
@@ -152,13 +265,16 @@
       motor = !!buf; if (!buf) console.info('GLB con GLTFExporter: ' + OOGlbMotor.motivo());
     }
     if (!buf) buf = await new Promise<any>((ok?, mal?) => { try { ex.parse(raiz, ok, mal, { binary: true, onlyVisible: false, maxTextureSize: 2048 }); } catch (e) { mal(e); } });
-    return { buf, raiz, nPiezas, motor };
+    if (faltan.size) console.warn('Exportar: modelos que no cargaron (quedan como nodo vacío FALTA_MODELO):', [...faltan]);
+    return { buf, raiz, nPiezas, motor, faltan };
   }
   async function exportarGLB(keys?, nombre?, zona?) {
     const todo = !(keys && keys.length); keys = todo ? todasLasClaves() : keys; const r = await glbDe(keys, { zona, todo }); if (!r) return null;
     const fn = nombreArchivo(nombre) + '.glb'; descargar(new Blob([r.buf], { type: 'model/gltf-binary' }), fn);
-    A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(r.buf.byteLength / 1048576, 1) + ' MB). Unity, Godot y Unreal lo importan.'); return r;
+    A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(r.buf.byteLength / 1048576, 1) + ' MB). Unity, Godot y Unreal lo importan.' + avisoFaltan(r)); return r;
   }
+  /* lista corta de los modelos que no se pudieron exportar (no salen como caja: quedan como nodo vacío) */
+  const avisoFaltan = (r?) => (r && r.faltan && r.faltan.size ? ' Ojo: no cargaron ' + [...r.faltan].slice(0, 5).map(([n, c]) => n + (c > 1 ? ' ×' + c : '')).join(', ') + (r.faltan.size > 5 ? ' y ' + (r.faltan.size - 5) + ' más' : '') + ': quedaron vacíos (FALTA_MODELO); vuelve a exportar cuando se vean.' : '');
   /* ---------- FBX, OBJ y .unitypackage: el GLB de siempre convertido por el motor de Rust (nucleo/). No tienen versión en TypeScript:
      sin el motor se avisa y se ofrece el .glb. ---------- */
   const FORMATOS = {
@@ -176,8 +292,8 @@
     if (!out) { A.pista('No se pudo exportar en ' + F.txt + ': el motor no está disponible. El .glb sí funciona.'); return null; }
     if ('error' in out) { A.pista('No se pudo exportar en ' + F.txt + ': ' + out.error + '. El .glb sí funciona.'); return null; }
     const fn = base + F.ext; descargar(new Blob([out.datos as BlobPart], { type: F.mime }), fn);
-    A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(out.datos.byteLength / 1048576, 1) + ' MB). ' + F.para);
-    return { nombre: fn, bytes: out.datos.byteLength, nPiezas: r.nPiezas };
+    A.pista('Exportado ' + fn + ' (' + A.fmtInt(r.nPiezas) + ' piezas, ' + A.fmt(out.datos.byteLength / 1048576, 1) + ' MB). ' + F.para + avisoFaltan(r));
+    return { nombre: fn, bytes: out.datos.byteLength, nPiezas: r.nPiezas, faltan: [...r.faltan.keys()] };
   }
   /* ---------- JSON de escena («oo-escena», versión 1) ---------- */
   function escenaJSON(keys?, opts?) {
@@ -255,9 +371,10 @@
     unity: { n: 'Unity', html: `<h4>Con el .unitypackage (lo recomendado)</h4><ol>
       <li>Abre tu proyecto en <b>Unity 2021 LTS o más nuevo</b> (3D, URP o HDRP).</li>
       <li>Haz doble clic en el <code>.unitypackage</code> (o en Unity: <b>Assets → Import Package → Custom Package…</b>) y pulsa <b>Import</b>.</li>
-      <li>Al terminar, en <code>Assets/MapCreator/&lt;mapa&gt;/</code> tienes los materiales con el shader de tu proyecto, <code>Prefabs/</code> (el mapa entero y uno por cada objeto nuevo o con comportamientos) y <code>Escenas/</code> con el mapa puesto. Ábrela con doble clic.</li>
-      <li>El prefab del mapa ya trae <b>Mesh Collider</b> para caminar encima. Cada objeto lleva sus propiedades y comportamientos en el componente <b>MapCreatorDatos</b>.</li></ol>
-      <p class="nota-exp">Si tenías una escena sin guardar abierta, la escena del mapa no se crea sola: usa <b>Tools → Map Creator → Crear la escena del mapa</b>. Exportar otra vez el mismo mapa actualiza los mismos archivos (no los duplica).</p>
+      <li>Al terminar, en <code>Assets/MapCreator/&lt;mapa&gt;/</code> tienes los materiales con el shader de tu proyecto (texturas incluidas; el terreno con sus colores horneados), <code>Prefabs/</code> con el mapa entero y <code>Escenas/</code> con el mapa puesto, con la luz y la niebla del editor. Ábrela con doble clic.</li>
+      <li>El prefab del mapa trae <b>Mesh Collider</b> donde se pisa o se choca (no en plantas ni adornos chicos); cada escalera lleva una rampa invisible para subirla sin trabarse. Las luces del mapa y de braseros y antorchas ya están puestas.</li>
+      <li>Cada objeto lleva el componente <b>MapCreatorDatos</b>: datos de juego en campos (rol, vida, llave que necesita…), posición y giro en ejes de Unity, y sus propiedades y comportamientos. Los avisos (por ejemplo, una llave en una ladera imposible) salen en la consola.</li></ol>
+      <p class="nota-exp">¿Un prefab por objeto? <b>Tools → Map Creator → Crear un prefab por objeto</b>. Si tenías una escena sin guardar abierta, la escena del mapa no se crea sola: usa <b>Tools → Map Creator → Crear la escena del mapa</b>. Exportar otra vez el mismo mapa actualiza los mismos archivos (no los duplica).</p>
       <h4>Con glTFast (la forma anterior)</h4><ol>
       <li>Instala el importador de glTF una sola vez: <b>Window → Package Manager → + → Add package by name…</b> y escribe <code>com.unity.cloud.gltfast</code>.</li>
       <li>Descomprime el <code>_unity.zip</code> y arrastra el <code>.glb</code> a la ventana <b>Project</b>; luego el modelo a la <b>Hierarchy</b> en 0, 0, 0 (metros, Y arriba).</li>
