@@ -1,6 +1,6 @@
 /* Arnés común de las pruebas en el navegador (Firefox sin ventana, WebDriver BiDi; sin dependencias).
    import { abrir } from './navegador.mjs'; const N = await abrir(base, 'mc-algo-'); … await N.fin();
-   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), ir(ruta),
+   N: { cmd(método, params) y ctx (BiDi directo), alEvento(fn), S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), ir(ruta),
       vista(ancho, alto, zoom), clic(x, y, boton), fin() } */
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900) {
@@ -12,7 +12,8 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
   let ws; for (let i = 0; i < 60 && !ws; i++) { await dormir(500); try { const w = new WebSocket(`ws://127.0.0.1:${puerto}/session`); await new Promise((ok, mal) => { w.onopen = ok; w.onerror = mal; }); ws = w; } catch { } }
   if (!ws) { console.log('no arrancó Firefox'); process.exit(1); }
   let nPet = 0; const esperan = new Map(); const errs = [];
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && esperan.has(d.id)) { esperan.get(d.id)(d); esperan.delete(d.id); } else if (d.method === 'log.entryAdded' && d.params.level === 'error') errs.push(d.params.text); };
+  const oyentes = [];   /* N.alEvento(fn): otros eventos BiDi (p. ej. network.beforeRequestSent para servir una respuesta falsa) */
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && esperan.has(d.id)) { esperan.get(d.id)(d); esperan.delete(d.id); } else if (d.method === 'log.entryAdded' && d.params.level === 'error') errs.push(d.params.text); else if (d.method) for (const f of oyentes) f(d); };
   /* con tiempo máximo: si Firefox no contesta (una carga que no termina), falla esa orden en vez de colgar la prueba entera */
   const cmd = (method, params = {}) => new Promise((ok, mal) => { const id = ++nPet;
     const t = setTimeout(() => { esperan.delete(id); mal(new Error('sin respuesta en 90 s: ' + method)); }, 90000);
@@ -69,7 +70,7 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     const acts = []; for (const t of partes) { const v = TECLA[t]; if (v) acts.push({ type: 'keyDown', value: v }, { type: 'keyUp', value: v }); else for (const c of t) acts.push({ type: 'keyDown', value: c }, { type: 'keyUp', value: c }); }
     await cmd('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'teclado', actions: acts }] });
   }
-  return { S, js, hasta, foto, fotoCompleta, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, arrastrar, soltarRaton, moverRaton, teclear, errs, get mal() { return mal; } };
+  return { cmd, ctx, alEvento: (f) => oyentes.push(f), S, js, hasta, foto, fotoCompleta, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, arrastrar, soltarRaton, moverRaton, teclear, errs, get mal() { return mal; } };
 }
 /* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
 export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {

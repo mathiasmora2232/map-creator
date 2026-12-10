@@ -92,43 +92,57 @@
     return new T.MeshLambertMaterial(comun);
   }
 
-  /* ---------- en la escena ---------- */
-  const vivos = new Map<any, any>(); let grupo = null;
-  const RES = new T.Color('#ff7a00');
-  function crear(M?) {
-    const g = new T.Group(); g.matrixAutoUpdate = false;
+  /* ---------- en la escena ----------
+     Copias instanciadas: todas las copias de un mismo modelo se dibujan con un InstancedMesh por pieza del modelo, en vez de un grupo
+     de mallas por copia (60 sillas de 6 piezas: de 360 draw calls, más las de sombra, a 6). El color de cada copia (pintura, color
+     elegido y el resaltado de la selección) va en instanceColor sobre un material blanco compartido por pieza. Cada instancia =
+     matriz del objeto × N (cubo unidad) × matriz de la pieza. Exportar y el juego leen MODELOS, no esto. */
+  const lotes = new Map<string, any>(); let grupo = null;
+  const RES = new T.Color('#ff7a00'), _m = new T.Matrix4(), _col = new T.Color();
+  function crearLote(clave?, M?, cap?) {
     const recorte = window.OOEditor.clip || null;
-    for (const q of M.piezas) {
-      const mesh = new T.Mesh(q.geo, material(q, 0xffffff, recorte));
-      mesh.matrixAutoUpdate = false; mesh.matrix.copy(q.m);
-      mesh.castShadow = !q.vidrio; mesh.receiveShadow = !q.vidrio; if (q.vidrio) mesh.renderOrder = 2;
-      g.add(mesh);
-    }
-    grupo.add(g);
-    return g;
+    const mallas = M.piezas.map((q?) => {
+      const im = new T.InstancedMesh(q.geo, material(q, 0xffffff, recorte), cap);
+      im.count = 0; im.frustumCulled = false; im.matrixAutoUpdate = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage);   /* la esfera de la geometría no sirve para las instancias */
+      im.castShadow = !q.vidrio; im.receiveShadow = !q.vidrio; if (q.vidrio) im.renderOrder = 2;
+      im.setColorAt(0, _col.set(0xffffff));   /* crea instanceColor antes de que se compile el material */
+      im.name = 'modelo:' + clave; grupo.add(im); return im;
+    });
+    return { mallas, cap, firma: [] };
   }
-  function quitar(v?) { grupo.remove(v.g); v.g.traverse((o?) => { if (o.isMesh) o.material.dispose(); }); }
-  function pintar(v?, M?, color?, sel?) {
-    v.g.children.forEach((mesh?, i?) => { mesh.material.color.setHex(colorPieza(M, M.piezas[i], color)); if (sel) mesh.material.color.lerp(RES, 0.55); });
-    v.color = color; v.sel = sel;
-  }
+  function quitarLote(L?) { for (const im of L.mallas) { grupo.remove(im); im.material.dispose(); im.dispose(); } }
   function sincronizar() {
     requestAnimationFrame(sincronizar);
     const E = window.OOEditor; if (!listo || !E) return;
     if (!grupo) { grupo = new T.Group(); grupo.name = 'modelosCatalogo'; E.scene.add(grupo); }
-    let cambio = false; const vistos = new Set<any>(), selSet = E.selSet();
+    const porModelo = new Map<string, any[]>(), selSet = E.selSet();
     for (const o of E.nuevos().values()) {
       const an = o.partes && o.partes[0];
-      if (!an || !an.modelo || !an.m) continue;
-      const M = MODELOS[an.modelo]; if (!M) continue;
-      vistos.add(o.id);
-      let v = vivos.get(o.id);
-      if (!v || v.clave !== an.modelo) { if (v) quitar(v); v = { g: crear(M), clave: an.modelo, m: null, color: null, sel: null }; vivos.set(o.id, v); }
-      if (!v.m || !v.m.equals(an.m)) { v.m = an.m.clone(); v.g.matrix.multiplyMatrices(an.m, M.N); v.g.matrixWorldNeedsUpdate = true; cambio = true; }
-      const sel = selSet.has('n' + o.id);
-      if (sel !== v.sel || an.c !== v.color) { pintar(v, M, an.c, sel); cambio = true; }
+      if (!an || !an.modelo || !an.m || !MODELOS[an.modelo]) continue;
+      let l = porModelo.get(an.modelo); if (!l) { l = []; porModelo.set(an.modelo, l); }
+      l.push({ m: an.m, c: an.c, sel: selSet.has('n' + o.id) });
     }
-    for (const [id, v] of vivos) if (!vistos.has(id)) { quitar(v); vivos.delete(id); cambio = true; }
+    let cambio = false;
+    for (const [clave, items] of porModelo) {
+      const M = MODELOS[clave]; let L = lotes.get(clave);
+      if (L && items.length > L.cap) { quitarLote(L); L = null; }
+      if (!L) { L = crearLote(clave, M, Math.ceil(items.length * 1.5) + 4); lotes.set(clave, L); }
+      const n = items.length, f = L.firma; let distinto = f.length !== n;
+      for (let k = 0; k < n && !distinto; k++) { const a = f[k], b = items[k]; if (a.c !== b.c || a.sel !== b.sel || !a.m.equals(b.m)) distinto = true; }
+      if (!distinto) continue;
+      L.firma = items.map((x?) => ({ m: x.m.clone(), c: x.c, sel: x.sel }));
+      L.mallas.forEach((im?, i?) => {
+        const q = M.piezas[i];
+        for (let k = 0; k < n; k++) {
+          const it = items[k];
+          im.setMatrixAt(k, _m.multiplyMatrices(it.m, M.N).multiply(q.m));
+          _col.setHex(colorPieza(M, q, it.c)); if (it.sel) _col.lerp(RES, 0.55); im.setColorAt(k, _col);
+        }
+        im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+      });
+      cambio = true;
+    }
+    for (const [clave, L] of lotes) if (!porModelo.has(clave)) { quitarLote(L); lotes.delete(clave); cambio = true; }
     if (cambio) E.marcar();
   }
 
@@ -184,7 +198,7 @@
     }
   }
 
-  window.OOModelos = { listo: (k?) => listo && !!MODELOS[k], cargado: () => listo, error: () => error, modelos: MODELOS, miniatura, GIRO };
+  window.OOModelos = { listo: (k?) => listo && !!MODELOS[k], cargado: () => listo, error: () => error, modelos: MODELOS, miniatura, GIRO, lotes };
   setTimeout(miniaturasPequenas, 0);
   cargar();
   requestAnimationFrame(sincronizar);
