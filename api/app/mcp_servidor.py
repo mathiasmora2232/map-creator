@@ -27,6 +27,7 @@ from mcp.types import ToolAnnotations
 from . import config, db, espacio, oauth, permisos, personajes as PJ, plataforma, texturas
 from . import operaciones as OPS
 from . import piezas as PZ
+from . import ordenar as ORD
 from .rutas import biblioteca as BIB
 from .seguridad import auditar, exigir_rol, parsear_uuid, usuario_de_token
 
@@ -154,7 +155,7 @@ PERMISOS_HERRAMIENTAS: dict[str, list] = {
                                      "renderizar_mapa", "listar_operaciones")},
     **{h: [("mapas", _ED)] for h in ("crear_mapa", "editar_mapa", "duplicar_mapa", "borrar_mapa", "colocar_asset", "crear_objeto", "construir",
                                       "editar_objetos", "editar_vertices", "alinear_objetos", "duplicar_objetos", "borrar_objetos", "agrupar",
-                                      "desagrupar", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
+                                      "desagrupar", "ordenar_mapa", "marcar_intencional", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
                                       "aplicar_operaciones", "deshacer")},
     # de mapa o de asset: basta una sección; la herramienta mira la que toca según los argumentos
     "ver_historial": [(("mapas", "assets"), _V)],
@@ -348,6 +349,33 @@ async def _objetos_mapa(pid, m: str) -> dict:
     return {(d.get("id_objeto") or k): d for k, d in col.items() if plataforma._es_objeto(d, m)}
 
 
+async def _nombres_asset(pid) -> dict:
+    """{doc del asset en el mapa: su nombre} (los objetos «modelo:<doc>» se muestran con el nombre, no con el id)."""
+    async with db.pool.acquire() as con:
+        col = await plataforma.leer_col(con, pid, "assets")
+    return {k: str(a.get("nombre")) for k, a in col.items() if isinstance(a, dict) and a.get("nombre")}
+
+
+async def _ordenar_nuevos(u, pid, m: str, ids: list[str], agrupar: bool) -> dict | None:
+    """Al crear (construir, colocar_asset): cada objeto nuevo a la capa de su tipo y, con agrupar, lo construido en un grupo (las puertas
+    y ventanas van al grupo de su pared). Entra en el mismo lote. No falla la creación si no se puede ordenar."""
+    if not ids or OPS.en_ensayo():
+        return None
+    try:
+        em = await espacio.cargar(pid, m)
+        async with db.pool.acquire() as con:
+            grupos = {k: g for k, g in (await plataforma.leer_col(con, pid, "grupos")).items() if isinstance(g, dict) and g.get("mapa") == m}
+            capas = await plataforma.leer_col(con, pid, "capas")
+        p = ORD.plan_creacion(em, ids, grupos) if agrupar else dict(ORD.plan(em, ids, agrupar=False), grupos=[])
+        ops = ORD.operaciones_de(p, capas)
+        if not ops:
+            return None
+        await _ops(u, pid, m, ops, "ordenar")
+        return ORD.resumen(p)
+    except (ToolError, HTTPException) as e:
+        return {"no_se_pudo": _msg(e) if isinstance(e, HTTPException) else str(e)}
+
+
 def _cursor(cursor: str) -> int:
     try:
         return max(0, int(cursor or 0))
@@ -451,21 +479,18 @@ async def ver_mapa(mapa: str, submapa: str = "", detalle: Literal["resumen", "co
     objs = await _objetos_mapa(pid, m)
     por_tipo: dict[str, int] = {}
     por_capa: dict[str, int] = {}
-    xs, zs = [], []
     for d in objs.values():
         por_tipo[d.get("tipo") or "?"] = por_tipo.get(d.get("tipo") or "?", 0) + 1
         por_capa[d.get("capa") or "General"] = por_capa.get(d.get("capa") or "General", 0) + 1
-        dd = d.get("datos") or {}
-        if isinstance(dd.get("x"), (int, float)) and isinstance(dd.get("z"), (int, float)):
-            xs.append(dd["x"])
-            zs.append(dd["z"])
+    # auditoría 2, alto 5: los límites salen de los bordes de cada objeto (su huella), no de sus centros
+    lim = espacio.limites(await espacio.cargar(pid, m))
     md = mapas.get(m) or {}
     hm = terr.get("hm-" + m)
     modelos = await plataforma.tipos_validos(pid)
     out = {"id": str(pid), "nombre": p["nombre"], "descripcion": p["descripcion"], "tu_rol": rol, "mapa_interno": m, "submapas": submapas,
            "plantilla": p["plantilla"],
            "suelo_base_m": {"ancho": md.get("ancho"), "fondo": md.get("largo"), "centro": [0, 0]} if md.get("ancho") else None,
-           "limites_objetos": {"x": [min(xs), max(xs)], "z": [min(zs), max(zs)]} if xs else None,
+           "limites_objetos": lim,
            "relieve": md.get("generar"), "relieve_generado": bool(md.get("generado")),
            "terreno": {"x0": hm.get("x0"), "z0": hm.get("z0"), "paso_m": hm.get("paso"), "celdas": [hm.get("nx"), hm.get("nz")], "agua": hm.get("agua")} if hm else None,
            "terreno_pendiente": bool(terr.get("gen-" + m)),
@@ -473,14 +498,15 @@ async def ver_mapa(mapa: str, submapa: str = "", detalle: Literal["resumen", "co
            "capas": [{"id": k, "nombre": c.get("nombre"), "color": c.get("color"), "visible": c.get("visible", True), "bloqueada": bool(c.get("bloqueada")),
                       "objetos": por_capa.get(c.get("nombre") or "", 0)} for k, c in sorted(capas.items(), key=lambda kc: kc[1].get("orden", 0) if isinstance(kc[1], dict) else 0)
                      if isinstance(c, dict)],
-           "grupos": len(grupos), "modelos_importados": len(modelos),
+           "grupos": len(grupos), "modelos_unicos": len(modelos),
+           "copias_de_modelos": sum(1 for d in objs.values() if str(d.get("tipo") or "").startswith("modelo:")),
            "juego": {"id": str(juego["id"]), "titulo": juego["nombre"]} if juego else None,
            "versiones": (await plataforma.versiones(pid, m))[:10 if detalle == "completo" else 3], "editor": _enlace_editor(pid, m)}
     if por_capa.get("General"):
         out["capas"].insert(0, {"id": None, "nombre": "General", "objetos": por_capa["General"]})
     if detalle == "completo":
         out["grupos"] = [{"id": k, "nombre": g.get("nombre"), "miembros": [str(x)[1:] for x in g.get("miembros") or []]} for k, g in grupos.items()]
-        out["modelos_importados"] = modelos
+        out["modelos"] = modelos
     return out
 
 
@@ -638,6 +664,7 @@ def _num(v) -> float:
 async def ver_objeto(mapa: str, ids: list[str], submapa: str = "") -> dict:
     u, pid, p, rol, m = await _mapa(mapa, submapa)
     objs = await _objetos_mapa(pid, m)
+    nombres_asset = await _nombres_asset(pid)
     out, no = [], []
     for i in [str(x) for x in ids[:50]]:
         d = objs.get(i)
@@ -649,8 +676,14 @@ async def ver_objeto(mapa: str, ids: list[str], submapa: str = "") -> dict:
         f: dict[str, Any] = {"id": i, "tipo": d.get("tipo"), "nombre": pr.get("nombre"), "capa": d.get("capa") or "General", "datos": dd,
                              "props": {k: v for k, v in pr.items() if k != "pieza"}, "v": OPS.version_de(d)}
         if o:
-            f["huella"] = [[round(a, 3), round(b, 3)] for a, b in o["huella"]]
+            f["huella"] = [[round(a, 3), round(b, 3)] for a, b in (o.get("contorno") or o["huella"])]     # la forma real (una estrella), no su envolvente
             f["y0"], f["y1"] = round(o["y0"], 3), round(o["y1"], 3)
+            if not isinstance(dd.get("puntos"), list):
+                f["esquinas_mundo"] = [[round(c, 3) for c in e] for e in espacio.esquinas(d.get("tipo") or "", dd)]
+                if espacio.deformacion(dd):
+                    f["deformado"] = True
+        if not f["nombre"] and str(d.get("tipo") or "").startswith("modelo:"):
+            f["nombre"] = nombres_asset.get(str(d["tipo"])[7:])
         if isinstance(dd.get("puntos"), list) or espacio.base_tipo(d.get("tipo")) in ("habitacion", "techo", "fundacion"):
             f["vertices_mundo"] = (await _llamar(OPS.calcular, {"calc": "mundo", "tipo": d.get("tipo") or "", "datos": dd})).get("puntos")
         enlace = pr.get("pieza") if isinstance(pr.get("pieza"), dict) else None
@@ -700,11 +733,50 @@ async def analizar_mapa(mapa: str, submapa: str = "") -> dict:
 
 
 @herramienta(description="Revisa el mapa: objetos que flotan o están hundidos, que se meten unos en otros, fuera del mapa o con un tamaño irreal. "
-                      "Por defecto solo informa (dry_run=true); con dry_run=false apoya lo que tiene que estar apoyado, pero solo si lo creó el "
-                      "asistente; del resto avisa. ids: solo esos (por defecto, todo). Úsala al terminar un encargo.", annotations=CAMBIAR)
+                      "Las uniones de muros con muros, torres y otras piezas de la muralla no cuentan como choque, cada par sale una vez y lo "
+                      "marcado con marcar_intencional se calla (intencionales = cuántos). Por defecto solo informa (dry_run=true); con "
+                      "dry_run=false apoya lo que tiene que estar apoyado, pero solo si lo creó el asistente; del resto avisa. ids: solo esos "
+                      "(por defecto, todo). Úsala al terminar un encargo.", annotations=CAMBIAR)
 async def revisar_mapa(mapa: str, ids: list[str] | None = None, dry_run: bool = True, submapa: str = "") -> dict:
     u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
     return await espacio.revisar_y_guardar(pid, m, u, ids, None, not dry_run)
+
+
+@herramienta(description="Marca avisos de revisar_mapa como intencionales (no vuelven a salir; se guarda en el objeto y se deshace con "
+                      "deshacer) o, con desmarcar=true, los vuelve a mostrar. avisos: [{clase, id, con?}] tal como los da revisar_mapa.",
+          annotations=CAMBIAR)
+async def marcar_intencional(mapa: str, avisos: list[dict[str, Any]], desmarcar: bool = False, dry_run: bool = False, submapa: str = "") -> dict:
+    u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    if not avisos or len(avisos) > 500:
+        raise ToolError("Entre 1 y 500 avisos.")
+    try:
+        marcas = espacio.marcas_nuevas(await espacio.cargar(pid, m), avisos, desmarcar)
+    except ValueError as e:
+        raise ToolError(str(e))
+    ops = [{"op": "editar", "ids": [i], "props": {"revision_ok": v or None}} for i, v in marcas.items()]
+    r = await _ops(u, pid, m, ops, "marcar_intencional", dry_run)
+    return dict(r, marcados=0 if desmarcar else len(avisos), desmarcados=len(avisos) if desmarcar else 0)
+
+
+@herramienta(description="Ordena un mapa en capas y grupos: cada objeto a la capa de su tipo (Murallas: muros, torres, suelos, techos, puertas, "
+                      "ventanas y escaleras; Interiores: lo que está dentro de un edificio; Decoración; Luces; Terreno: vegetación, rocas, "
+                      "caminos y agua; crea las que falten) y agrupa cada torre o edificio con sus piezas y lo de dentro, y cada tramo de "
+                      "muralla con sus puertas. Sin forzar solo mueve lo que está en «General» y no toca lo que ya está en un grupo. "
+                      "agrupar=false solo capas. dry_run=true dice qué haría. Todo o nada; se deshace con deshacer.", annotations=CAMBIAR)
+async def ordenar_mapa(mapa: str, forzar: bool = False, agrupar: bool = True, ids: list[str] | None = None, dry_run: bool = False,
+                       submapa: str = "") -> dict:
+    u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    em = await espacio.cargar(pid, m)
+    async with db.pool.acquire() as con:
+        grupos = {k: g for k, g in (await plataforma.leer_col(con, pid, "grupos")).items() if isinstance(g, dict) and g.get("mapa") == m}
+        capas = await plataforma.leer_col(con, pid, "capas")
+    agrupados = {str(x)[1:] for g in grupos.values() for x in (g.get("miembros") or []) if isinstance(x, str) and x.startswith("n")}
+    plan = ORD.plan(em, [str(i) for i in ids] if ids else None, agrupados, forzar, agrupar)
+    ops = ORD.operaciones_de(plan, capas)
+    res = ORD.resumen(plan)
+    if not ops:
+        return dict(res, nota="Ya estaba ordenado: nada que cambiar.")
+    return dict(await _ops(u, pid, m, ops, "ordenar_mapa", dry_run), **res)
 
 
 @herramienta(description="Imagen PNG del mapa visto desde arriba (norte arriba, este a la derecha): terreno, suelo base, huella de cada objeto "
@@ -778,7 +850,8 @@ async def colocar_asset(mapa: str, objetos: list[dict[str, Any]], submapa: str =
         r = await _llamar(plataforma.colocar, pid, m, sueltos, u)
         ids += r["ids"]
         errores += r["errores"]
-    return {"colocados": len(ids), "ids": ids, "errores": errores, "revision": await _revision(pid, m, ids)}
+    orden = await _ordenar_nuevos(u, pid, m, ids, False)
+    return {"colocados": len(ids), "ids": ids, "errores": errores, "revision": await _revision(pid, m, ids), **({"ordenado": orden} if orden else {})}
 
 
 async def _plataforma(u, pid, m: str, puntos, x: float, z: float, ancho: float, fondo: float, y, grosor, color, nombre) -> str:
@@ -807,7 +880,7 @@ async def _plataforma(u, pid, m: str, puntos, x: float, z: float, ancho: float, 
 
 @herramienta(description="Crea un objeto de forma libre. suelo, techo o plataforma: con puntos [[x, z], …] (polígono en metros del mundo) o con "
                       "forma (rectangulo, poligono = N lados, estrella, triangulo, redondear = esquinas redondeadas) centrada en x, z con ancho, "
-                      "fondo, lados, puntas, interno (0–1, estrella), radio y segmentos (redondear). y = altura de la base, grosor (m), color, "
+                      "fondo, lados, puntas, interno (estrella: proporción del radio, 0.05–0.95, o en % 5–95), radio y segmentos (redondear). y = altura de la base, grosor (m), color, "
                       "material, nombre, capa. pared: de (x1, z1) a (x2, z2) con alto, grosor y tipo (como en construir).", annotations=CREAR)
 async def crear_objeto(mapa: str, tipo: Literal["suelo", "techo", "plataforma", "pared"], puntos: list[list[float]] | None = None,
                        forma: Literal["", "rectangulo", "poligono", "estrella", "triangulo", "redondear"] = "", x: float = 0, z: float = 0,
@@ -895,7 +968,8 @@ async def construir(mapa: str, paredes: list[dict[str, Any]] | None = None, piso
         out.update({k: v for k, v in r.items() if k != "ids"})
     if not ids and not paredes and not any(resto):
         raise ToolError("No pediste nada que construir.")
-    return dict(out, ids=ids, revision=await _revision(pid, m, ids))
+    orden = await _ordenar_nuevos(u, pid, m, ids, True)
+    return dict(out, ids=ids, revision=await _revision(pid, m, ids), **({"ordenado": orden} if orden else {}))
 
 
 def _ops_de_cambio(c: dict, i: str, d: dict, em) -> list[dict]:
@@ -986,25 +1060,40 @@ async def editar_objetos(mapa: str, cambios: list[dict[str, Any]], dry_run: bool
     return dict(r, no_encontrados=no, revision=await _revision(pid, m, tocados) if not dry_run else None)
 
 
-@herramienta(description="Edita los puntos de un suelo, techo o plataforma (una plataforma rectangular pasa sola a polígono). Cada cambio: id y "
-                      "accion: 'mover' (indice, x, z en metros del mundo o relativos «+1», o dx, dz), 'insertar' (arista = índice del punto donde "
-                      "empieza el lado, t = fracción 0–1 a lo largo o x, z exactos) o 'quitar' (indice; quedan al menos 3). ver_objeto da los "
-                      "vértices en el mundo. Todo o nada.", annotations=CAMBIAR)
+@herramienta(description="Edita los vértices de cualquier objeto, todo o nada. Suelos, techos y plataformas (una plataforma rectangular "
+                      "pasa sola a polígono): accion 'mover' (indice, x, z en metros del mundo o relativos «+1», o dx, dz), 'insertar' (arista = "
+                      "índice del punto donde empieza el lado, t = fracción 0–1 a lo largo o x, z exactos) o 'quitar' (indice; quedan al menos 3). "
+                      "Cualquier otro objeto (muro, torre, modelo, caja…) se edita como «deformar caja»: sus 8 esquinas, índice = x + 2·y + 4·z "
+                      "(0 = izquierda, abajo, atrás; 7 = derecha, arriba, delante); 'mover' (o 'deformar') con indice o esquina y x, y, z del mundo "
+                      "(o «+n») o dx, dy, dz: el objeto se deforma entero, también en altura; 'recto' quita la deformación. 'restar' abre un hueco: "
+                      "en un suelo o techo (puntos [[x, z]…], o x, z con ancho y fondo o radio; vidrio=true en techo) o en un muro (u o x, z, con "
+                      "ancho, alto, alfeizar). ver_objeto da los vértices (vertices_mundo) o las esquinas (esquinas_mundo).", annotations=CAMBIAR)
 async def editar_vertices(mapa: str, cambios: list[dict[str, Any]], dry_run: bool = False, si_version: dict[str, str] | None = None,
                           submapa: str = "") -> dict:
     u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    objs = await _objetos_mapa(pid, m)
     ops = []
     for c in cambios or []:
         acc = c.get("accion") if isinstance(c, dict) else None
         base = {k: v for k, v in c.items() if k != "accion"} if isinstance(c, dict) else {}
-        if acc == "mover":
+        d = objs.get(str(base.get("id") or ""))
+        con_puntos = bool(d) and espacio.base_tipo(d.get("tipo")) in ("habitacion", "techo", "fundacion")
+        if acc in ("deformar", "esquina") or (acc == "mover" and d is not None and not con_puntos):
+            if "esquina" not in base and "indice" in base:
+                base["esquina"] = base.pop("indice")
+            ops.append(dict(base, op="deformar"))
+        elif acc == "recto":
+            ops.append({"op": "deformar", "id": base.get("id"), "quitar": True})
+        elif acc == "restar":
+            ops.append(dict(base, op="restar"))
+        elif acc == "mover":
             ops.append(dict(base, op="mover_vertice"))
         elif acc == "insertar":
             ops.append(dict(base, op="insertar_vertice"))
         elif acc == "quitar":
             ops.append(dict(base, op="quitar_vertice"))
         else:
-            raise ToolError("accion: mover, insertar o quitar.")
+            raise ToolError("accion: mover, insertar, quitar, deformar, recto o restar.")
     if not ops:
         raise ToolError("Pasa al menos un cambio.")
     return await _ops(u, pid, m, ops, "editar_vertices", dry_run, si_version)

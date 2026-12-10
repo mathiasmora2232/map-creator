@@ -144,22 +144,26 @@ fn escenario_3_prefab_actualiza_las_copias_menos_la_que_tiene_cambios() {
         .lista()
         .iter()
         .all(|c| !texto(c, "id").starts_with("n-m-c1")));
-    let nuevas: Vec<&Valor> = r
+    // auditoría 2, crítico 3: se actualizan en el lugar, con los mismos ids (nada se borra ni se crea)
+    assert!(r
         .de("objetos")
         .lista()
         .iter()
-        .filter(|c| !c.de("despues").es_nulo() && c.de("antes").es_nulo())
-        .collect();
-    assert_eq!(nuevas.len(), 4);
-    let muro = nuevas
-        .iter()
-        .find(|c| {
-            texto(c.de("despues"), "tipo") == "muro"
-                && n(c.de("despues").de("datos"), "x", -1.0) == 20.0
-        })
-        .unwrap();
-    assert_eq!(n(muro.de("despues").de("datos"), "sx", 0.0), 5.0);
-    assert_eq!(n(muro.de("despues").de("props").de("pieza"), "v", 0.0), 2.0);
+        .all(|c| !c.de("antes").es_nulo() && !c.de("despues").es_nulo()));
+    let muro = despues(&r, "n-m-c2p0");
+    assert_eq!(texto(muro, "tipo"), "muro");
+    assert_eq!(n(muro.de("datos"), "x", -1.0), 20.0);
+    assert_eq!(n(muro.de("datos"), "sx", 0.0), 5.0);
+    assert_eq!(n(muro.de("props").de("pieza"), "v", 0.0), 2.0);
+    // la puerta sigue apuntando a su pared por el id de siempre
+    assert_eq!(
+        texto(despues(&r, "n-m-c2p1").de("datos"), "muro"),
+        "n-m-c2p0"
+    );
+    assert_eq!(
+        texto(despues(&r, "n-m-c2p1").de("props").de("pieza"), "po"),
+        "b"
+    );
     // forzar también pisa la que tenía cambios
     let e2 = format!(
         r#"{{"mapa":"m",{},"operaciones":[{{"op":"actualizar_copias","pieza":"pz","forzar":true}}]}}"#,
@@ -365,4 +369,316 @@ fn editar_comprueba_los_tipos_de_datos() {
         r#"[{"op":"editar","ids":["s"],"datos":{"sx":"+1","puntos":[[0,0],[2,0],[2,2],[0,2]]}}]"#
     ));
     assert!(texto(&r, "error").is_empty(), "{}", a_texto(&r));
+}
+
+/* ───────────── mcp-mejoras: espejo, círculo, restar, inclinar, deformar, seleccionar, alinear, distribuir ───────────── */
+
+fn ok(r: &Valor) {
+    assert_eq!(r.de("ok"), &Valor::Bool(true), "{}", a_texto(r));
+}
+
+fn muro(id: &str) -> String {
+    format!(
+        r#"{{"id":"{}","tipo":"muro","datos":{{"x":0,"y":0,"z":0,"giroY":0,"sx":6,"sy":3,"sz":0.2}},"props":{{}},"capa":"General"}}"#,
+        id
+    )
+}
+
+#[test]
+fn espejo_refleja_posicion_y_giro_y_copia() {
+    let e = format!(
+        r#"{{"objetos":[{},{}],"ids":["n1"],"operaciones":[{{"op":"espejo","ids":["a"],"eje":"x","plano":10,"copiar":true}},{{"op":"espejo","ids":["b"],"eje":"z","plano":0}}]}}"#,
+        caja("a", 3.0, 1.0).replace("\"y\":0", "\"y\":0,\"giroY\":30"),
+        caja("b", 0.0, 4.0).replace("\"y\":0", "\"y\":0,\"giroY\":30")
+    );
+    let r = correr(&e);
+    ok(&r);
+    let c = despues(&r, "n1").de("datos");
+    assert_eq!(n(c, "x", 0.0), 17.0);
+    assert_eq!(n(c, "giroY", 0.0), 150.0);
+    assert_eq!(
+        n(despues(&r, "a").de("datos"), "x", 0.0),
+        0.0,
+        "el original no cambia"
+    );
+    let b = despues(&r, "b").de("datos");
+    assert_eq!(n(b, "z", 0.0), -4.0);
+    assert_eq!(n(b, "giroY", 0.0), -30.0);
+}
+
+#[test]
+fn espejo_de_un_suelo_refleja_sus_puntos() {
+    let e = r#"{"objetos":[{"id":"s","tipo":"habitacion","datos":{"x":0,"y":0,"z":0,"giroY":0,"puntos":[[0,0],[4,0],[0,2]]},"props":{},"capa":"General"}],
+        "operaciones":[{"op":"espejo","ids":["s"],"eje":"x","plano":0}]}"#;
+    let r = correr(e);
+    ok(&r);
+    let d = despues(&r, "s").de("datos");
+    let w = geo::pts_mundo(d);
+    let mut xs: Vec<i64> = w.iter().map(|p| p[0].round() as i64).collect();
+    xs.sort();
+    assert_eq!(xs, vec![-4, 0, 0]);
+    assert!(geo::area(&w).abs() > 3.9);
+}
+
+#[test]
+fn duplicar_en_circulo_reparte_y_gira() {
+    let e = format!(
+        r#"{{"objetos":[{}],"ids":["n1","n2","n3"],"operaciones":[{{"op":"duplicar_circulo","ids":["a"],"centro":[0,0],"copias":3}}]}}"#,
+        caja("a", 5.0, 0.0)
+    );
+    let r = correr(&e);
+    ok(&r);
+    assert_eq!(r.de("resultados").en(0).lista().len(), 3);
+    let d = despues(&r, "n2").de("datos"); // 180°
+    assert!(
+        (n(d, "x", 0.0) + 5.0).abs() < 1e-3 && n(d, "z", 0.0).abs() < 1e-3,
+        "{}",
+        a_texto(d)
+    );
+    assert_eq!(n(d, "giroY", 0.0).abs(), 180.0);
+    let d1 = despues(&r, "n1").de("datos"); // 90° antihorario visto desde arriba
+    assert!((n(d1, "z", 0.0) + 5.0).abs() < 1e-3, "{}", a_texto(d1));
+}
+
+#[test]
+fn restar_abre_hueco_en_suelo_y_en_muro() {
+    let e = format!(
+        r#"{{"objetos":[{{"id":"s","tipo":"habitacion","datos":{{"x":0,"y":0,"z":0,"giroY":0,"puntos":[[-5,-5],[5,-5],[5,5],[-5,5]]}},"props":{{}},"capa":"General"}},{}],
+        "ids":["n9"],"operaciones":[{{"op":"restar","id":"s","x":1,"z":1,"ancho":2,"fondo":1}},{{"op":"restar","id":"m","u":1,"ancho":1.2,"alto":2,"alfeizar":0}}]}}"#,
+        muro("m")
+    );
+    let r = correr(&e);
+    ok(&r);
+    assert_eq!(despues(&r, "s").de("datos").de("agujeros").lista().len(), 1);
+    let h = despues(&r, "n9");
+    assert_eq!(texto(h, "tipo"), "hueco");
+    let d = h.de("datos");
+    assert_eq!(texto(d, "muro"), "m");
+    assert_eq!(
+        (n(d, "x", 0.0), n(d, "sx", 0.0), n(d, "sy", 0.0)),
+        (1.0, 1.2, 2.0)
+    );
+    // fuera de la superficie: error y nada aplicado
+    let mal = r#"{"objetos":[{"id":"s","tipo":"habitacion","datos":{"x":0,"y":0,"z":0,"puntos":[[0,0],[2,0],[2,2],[0,2]]},"props":{},"capa":"General"}],
+        "operaciones":[{"op":"restar","id":"s","x":2,"z":1,"ancho":1,"fondo":1}]}"#;
+    assert_eq!(correr(mal).de("ok"), &Valor::Bool(false));
+}
+
+#[test]
+fn inclinar_salta_muros_con_aviso() {
+    let e = format!(
+        r#"{{"objetos":[{},{}],"operaciones":[{{"op":"inclinar","ids":["a","m"],"x":10,"z":"+5"}}]}}"#,
+        caja("a", 0.0, 0.0),
+        muro("m")
+    );
+    let r = correr(&e);
+    ok(&r);
+    let d = despues(&r, "a").de("datos");
+    assert_eq!((n(d, "incX", 0.0), n(d, "incZ", 0.0)), (10.0, 5.0));
+    assert!(despues(&r, "m").es_nulo());
+    assert_eq!(r.de("avisos").lista().len(), 1);
+}
+
+#[test]
+fn deformar_mueve_una_esquina_tambien_en_altura() {
+    // muro de 6 × 3 × 0.2 con la base en y = 0: la esquina 7 (x+, y+, z+) está en (3, 3, 0.1)
+    let e = format!(
+        r#"{{"objetos":[{}],"operaciones":[{{"op":"deformar","id":"m","esquina":7,"y":4,"dx":0.5}}]}}"#,
+        muro("m")
+    );
+    let r = correr(&e);
+    ok(&r);
+    let esq = r.de("resultados").en(0);
+    assert_eq!(valor::lista_num(esq.en(7)), Some(vec![3.5, 4.0, 0.1]));
+    assert_eq!(valor::lista_num(esq.en(0)), Some(vec![-3.0, 0.0, -0.1]));
+    let d = despues(&r, "m").de("datos");
+    assert_eq!(
+        valor::lista_num(d.de("deformar").en(7)),
+        Some(vec![0.5, 1.0, 0.0])
+    );
+    // la caja del objeto (escalar, revisor) ya cuenta la esquina movida
+    let (_, mx) = geo::caja_mundo(&[geo::Ent::de_datos("muro", d)]).unwrap();
+    assert_eq!(mx[1], 4.0);
+    // volver a dejarla donde estaba quita la deformación
+    let e2 = format!(
+        r#"{{"objetos":[{{"id":"m","tipo":"muro","datos":{},"props":{{}}}}],"operaciones":[{{"op":"deformar","id":"m","esquina":7,"x":3,"y":3,"z":0.1}}]}}"#,
+        a_texto(d)
+    );
+    let r2 = correr(&e2);
+    ok(&r2);
+    assert!(despues(&r2, "m").de("datos").de("deformar").es_nulo());
+    // en un objeto girado, la esquina va en coordenadas del mundo
+    let e3 = format!(
+        r#"{{"objetos":[{}],"operaciones":[{{"op":"deformar","id":"m","esquina":1,"dx":1}}]}}"#,
+        muro("m").replace("\"giroY\":0", "\"giroY\":90")
+    );
+    let r3 = correr(&e3);
+    ok(&r3);
+    let def = despues(&r3, "m").de("datos").de("deformar");
+    let v = valor::lista_num(def.en(1)).unwrap();
+    assert!(
+        v[0].abs() < 1e-6 && (v[2] - 1.0).abs() < 1e-6,
+        "{}",
+        a_texto(def)
+    );
+}
+
+#[test]
+fn seleccionar_y_encadenar_con_dolar() {
+    let e = format!(
+        r##"{{"objetos":[{},{},{}],"nombres":{{"c":"Brasero de hierro"}},"operaciones":[
+            {{"op":"seleccionar","tamano_min":[1.5,0,0]}},
+            {{"op":"mover","ids":"$0","dy":2}},
+            {{"op":"seleccionar","nombre":"brasero"}},
+            {{"op":"editar","ids":"$","capa":"General","datos":{{"color":"#ff0000"}}}}]}}"##,
+        caja("a", 0.0, 0.0),
+        caja("b", 5.0, 0.0).replace("\"sx\":2", "\"sx\":1"),
+        caja("c", 9.0, 0.0)
+    );
+    let r = correr(&e);
+    ok(&r);
+    let sel: Vec<&str> = r
+        .de("resultados")
+        .en(0)
+        .lista()
+        .iter()
+        .filter_map(|x| x.texto())
+        .collect();
+    assert_eq!(sel, vec!["a", "c"]);
+    assert_eq!(n(despues(&r, "a").de("datos"), "y", 0.0), 2.0);
+    assert!(despues(&r, "b").es_nulo());
+    assert_eq!(texto(despues(&r, "c").de("datos"), "color"), "#ff0000");
+    let mal = format!(
+        r#"{{"objetos":[{}],"operaciones":[{{"op":"mover","ids":"$3","dy":1}}]}}"#,
+        caja("a", 0.0, 0.0)
+    );
+    assert_eq!(correr(&mal).de("ok"), &Valor::Bool(false));
+}
+
+#[test]
+fn alinear_y_distribuir() {
+    let e = format!(
+        r#"{{"objetos":[{},{},{}],"operaciones":[{{"op":"alinear","ids":["a","b","c"],"eje":"z","modo":"min"}},{{"op":"distribuir","ids":["a","b","c"],"eje":"x"}}]}}"#,
+        caja("a", 0.0, 0.0),
+        caja("b", 3.0, 2.0),
+        caja("c", 10.0, 5.0)
+    );
+    let r = correr(&e);
+    ok(&r);
+    // todas con el borde de atrás en z = −0.5
+    for id in ["b", "c"] {
+        assert_eq!(n(despues(&r, id).de("datos"), "z", 0.0), 0.0, "{}", id);
+    }
+    // a va de −1 a 1 y c de 9 a 11: 12 m de largo, 6 ocupados → huecos de 3 m: b de 4 a 6 → x = 5
+    assert_eq!(r.de("resultados").en(1).num(), Some(3.0));
+    assert_eq!(n(despues(&r, "b").de("datos"), "x", 0.0), 5.0);
+}
+
+#[test]
+fn registro_tiene_las_operaciones_nuevas() {
+    for op in [
+        "espejo",
+        "duplicar_circulo",
+        "restar",
+        "inclinar",
+        "deformar",
+        "seleccionar",
+        "alinear",
+        "distribuir",
+    ] {
+        assert!(REGISTRO.iter().any(|(n, ..)| *n == op), "{}", op);
+    }
+    assert!(leer(registro_json().as_bytes()).is_ok());
+}
+
+#[test]
+fn auditoria2_critico1_actualizar_en_el_mismo_lote_que_aplicar_usa_la_pieza_nueva() {
+    // [aplicar_copia(i1), actualizar_copias]: la i1 lleva la puerta de 1,4 m a la pieza (v3); las otras copias tienen que recibir eso
+    let e = format!(
+        r#"{{"mapa":"m",{},"operaciones":[{{"op":"aplicar_copia","ins":"i1"}},{{"op":"actualizar_copias","pieza":"pz"}}]}}"#,
+        pieza_y_copias()
+    );
+    let r = correr(&e);
+    assert_eq!(r.de("ok"), &Valor::Bool(true), "{}", a_texto(&r));
+    assert_eq!(
+        a_texto(r.de("resultados").en(1).de("actualizadas")),
+        r#"["i0","i2"]"#
+    );
+    for ins in ["n-m-c0", "n-m-c2"] {
+        let puerta = despues(&r, &format!("{}p1", ins));
+        assert_eq!(
+            n(puerta.de("datos"), "sx", 0.0),
+            1.4,
+            "{}: {}",
+            ins,
+            a_texto(puerta)
+        );
+        assert_eq!(n(puerta.de("props").de("pieza"), "v", 0.0), 3.0);
+        // y queda sin cambios locales de verdad: otro actualizar con la misma pieza no tiene nada que hacer, sin forzar
+    }
+    let objs: Vec<Obj> = r
+        .de("objetos")
+        .lista()
+        .iter()
+        .filter(|c| texto(c, "id").starts_with("n-m-c0"))
+        .map(|c| Obj {
+            id: texto(c, "id"),
+            tipo: texto(c.de("despues"), "tipo"),
+            datos: c.de("despues").de("datos").clone(),
+            props: c.de("despues").de("props").clone(),
+        })
+        .collect();
+    assert!(!piezas::con_cambios(&objs));
+}
+
+#[test]
+fn auditoria2_critico4_estrella_interno_en_tanto_por_uno_o_en_por_ciento() {
+    // un suelo de 6 × 6 (radio 3): interno 0.4 y 40 dan el mismo radio interno, 1.2 m
+    let suelo = r#"{"id":"s","tipo":"habitacion","datos":{"x":0,"y":0,"z":0,"puntos":[[-3,-3],[3,-3],[3,3],[-3,3]]},"props":{},"capa":"General"}"#;
+    for interno in ["0.4", "40"] {
+        let r = correr(&format!(
+            r#"{{"objetos":[{}],"operaciones":[{{"op":"forma","id":"s","forma":"estrella","puntas":5,"interno":{}}}]}}"#,
+            suelo, interno
+        ));
+        assert_eq!(r.de("ok"), &Valor::Bool(true), "{}", a_texto(&r));
+        let pts = geo::locales(despues(&r, "s").de("datos"));
+        let rmin = pts
+            .iter()
+            .map(|p| p[0].hypot(p[1]))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (rmin - 1.2).abs() < 0.05,
+            "interno {}: radio interno {}",
+            interno,
+            rmin
+        );
+    }
+    let mal = format!(
+        r#"{{"objetos":[{}],"operaciones":[{{"op":"forma","id":"s","forma":"estrella","interno":150}}]}}"#,
+        suelo
+    );
+    assert_eq!(correr(&mal).de("ok"), &Valor::Bool(false));
+}
+
+#[test]
+fn una_copia_guardada_como_la_guarda_el_servidor_no_tiene_cambios_locales() {
+    // el servidor añade «origen: base» y redondea al guardar (limpiar_datos): la firma tiene que seguir cuadrando
+    let v1 = vec![Obj {
+        id: "a".into(),
+        tipo: "objeto:caja".into(),
+        datos: leer(br#"{"x":0,"y":0,"z":1,"sx":1,"sy":1,"sz":1,"giroY":0}"#).unwrap(),
+        props: valor::obj(),
+    }];
+    let mut c = piezas::sellar(&piezas::colocar(
+        "pz",
+        1.0,
+        &v1,
+        [3.0, 0.0, 0.0, 0.0],
+        "n-x",
+        "i1",
+    ));
+    if c[0].datos.de("origen").es_nulo() {
+        valor::poner(&mut c[0].datos, "origen", valor::txt("base"));
+    }
+    assert!(!piezas::con_cambios(&c));
 }

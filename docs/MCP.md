@@ -130,6 +130,19 @@ El terreno procedural y las exportaciones 3D (GLB, Unity, Godot) los calcula el 
 - Los objetos que crea o cambia el MCP aparecen al momento en un editor abierto en ese proyecto.
 - Para un GLB o un .zip de Unity, abre el enlace `editor` que devuelven las herramientas y usa **Exportar**.
 
+## Revisar, ordenar y deformar
+
+- `revisar_mapa` no cuenta como choque que un muro entre en una torre o en otro muro (ni torretas sobre campanarios), da cada par una
+  vez y calla los avisos marcados con `marcar_intencional` (se guarda en `props.revision_ok`; `desmarcar=true` los devuelve).
+- `analizar_mapa` cuenta todos los objetos (los mismos que `ver_mapa`) y por su tipo: un modelo es puerta, ventana, luz o vegetación por
+  el `uso` de su ficha, no por su nombre. La zona que analiza es lo construido más el suelo base. `ver_mapa.limites_objetos` sale de los
+  bordes; `modelos_unicos` y `copias_de_modelos` separan los dos números.
+- `ordenar_mapa` reparte en capas (Murallas, Interiores, Decoración, Luces, Terreno) y agrupa torres, edificios y tramos de muralla.
+  `construir` y `colocar_asset` lo hacen solos con lo que crean.
+- `editar_vertices` en cualquier objeto que no sea suelo, techo o plataforma es «deformar caja»: mueve una de sus 8 esquinas
+  (`ver_objeto.esquinas_mundo`), también en altura; `recto` lo deshace; `restar` abre huecos en suelos, techos y muros.
+- En `aplicar_operaciones`, `"ids": "$N"` usa los ids que devolvió la operación N (p. ej. `seleccionar`) y `"$"` los de la anterior.
+
 ## Asistente del panel
 
 El panel tiene un chat (**Asistente IA**, `#asistente`) que usa estas mismas herramientas (menos `exportar_mapa`, `importar_mapa`

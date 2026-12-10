@@ -248,7 +248,7 @@ async def main():
         st, cab, d = Cliente().pedir("GET", "/api/biblioteca/assets/%s/archivo" % a["id"], cab={"Authorization": "Bearer " + tb["token"]})
         comprobar(st == 200 and d[:4] == b"glTF", "REST: descargar el GLB publicado")
         r2 = await m.llamar("colocar_asset", mapa=pid, objetos=[{"asset": a["id"], "x": 10, "z": 10}, {"asset": a["id"], "x": 12, "z": 10}])
-        mods = (await m.llamar("ver_mapa", mapa=pid, detalle="completo"))["modelos_importados"]
+        mods = (await m.llamar("ver_mapa", mapa=pid, detalle="completo"))["modelos"]
         comprobar(r2.get("colocados") == 2 and len(mods) == 1, "MCP: colocar_asset(asset) añade el modelo al mapa una sola vez y lo coloca")
         r3 = await m.llamar("crear_asset_desde_seleccion", mapa=pid, modelo=list(mods)[0], nombre="Triángulo republicado")
         comprobar(r3.get("asset", {}).get("nombre") == "Triángulo republicado" and r3["asset"]["visibilidad"] == "privada", "MCP: crear_asset_desde_seleccion(modelo)")

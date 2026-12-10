@@ -55,6 +55,8 @@ async def escribir_en_llamada(pid, cambios: dict, usuario_id) -> bool:
     ctx = contexto.get()
     if ctx is None:
         return False
+    if set(cambios) <= {"versiones"} and not ctx.get("ensayo"):
+        return False        # guardar una versión no cambia el mapa: no es un lote del historial (auditoría 2: contaba como «1 nuevo»)
     async with db.pool.acquire() as con, con.transaction():
         lista = []
         for col, docs in cambios.items():
@@ -133,10 +135,18 @@ def _ids_necesarios(ops: list[dict], n_objetos: int) -> int:
     n = 0
     for o in ops:
         op = o.get("op") if isinstance(o, dict) else None
+        # ids «$N» (lo que devolvió la operación N, p. ej. seleccionar): no se sabe cuántos son hasta aplicarla
+        cuantos = len(o["ids"]) if isinstance(o.get("ids"), list) else n_objetos if isinstance(o.get("ids"), str) and o["ids"].startswith("$") else 1
         if op == "duplicar":
-            ids = o.get("ids") if isinstance(o.get("ids"), list) else [o.get("id")]
             c = o.get("copias") if isinstance(o.get("copias"), int) else 1
-            n += len(ids) * max(1, min(50, c))
+            n += cuantos * max(1, min(50, c))
+        elif op == "duplicar_circulo":
+            c = o.get("copias") if isinstance(o.get("copias"), int) else 4
+            n += cuantos * max(1, min(64, c))
+        elif op == "espejo" and o.get("copiar"):
+            n += cuantos
+        elif op == "restar":
+            n += 1
         elif op in ("actualizar_copias", "revertir_copia"):
             n += n_objetos + 1
         elif op == "insertar_pieza":
@@ -205,6 +215,7 @@ async def aplicar(pid, mapa: str, ops: list[dict], usuario, *, via: str = "mcp",
         grupos = {k: g for k, g in (await plataforma.leer_col(con, pid, "grupos")).items() if isinstance(g, dict) and g.get("mapa") == mapa}
         capas = await plataforma.leer_col(con, pid, "capas")
         objetos = {k: d for k, d in col.items() if _es_obj(d, mapa)}
+        assets = await plataforma.leer_col(con, pid, "assets") if any(isinstance(o, dict) and o.get("op") == "seleccionar" for o in ops) else {}
         piezas_ = await _piezas(con, ops, objetos, usuario)
     por_id = {(d.get("id_objeto") or k): k for k, d in objetos.items()}
     if si_version:
@@ -225,6 +236,9 @@ async def aplicar(pid, mapa: str, ops: list[dict], usuario, *, via: str = "mcp",
         "ids": [plataforma.nuevo_id(mapa) for _ in range(n_ids)],
         "ids_grupos": ["grp-%s-%s%d" % (mapa, plataforma._b36(int(time.time() * 1000)), j) for j in range(sum(1 for o in ops if isinstance(o, dict) and o.get("op") == "agrupar"))],
         "operaciones": ops,
+        # el nombre de los modelos importados (el motor solo ve «modelo:<doc>»): para seleccionar por nombre
+        "nombres": {i: str(assets[objetos[k]["tipo"][7:]].get("nombre") or "") for i, k in por_id.items()
+                    if str(objetos[k].get("tipo") or "").startswith("modelo:") and isinstance(assets.get(objetos[k]["tipo"][7:]), dict)},
     }
     r = await _motor("POST", "/interno/operaciones/aplicar", json.dumps(entrada, ensure_ascii=False).encode())
     if not r.get("ok"):
@@ -319,6 +333,45 @@ async def _escribir_con(con, pid, mapa: str, cambios: list, usuario_id, via: str
     return lote
 
 
+# ───────────── lo que guarda el editor (auditoría 2, alto 8) ─────────────
+# El editor escribe documento a documento (/api/db), a veces decenas por segundo al arrastrar. Cada escritura en objetos, grupos o capas
+# entra en el lote abierto de esa persona (el mismo mientras no pasen JUNTAR_S sin escribir, como mucho ABIERTO_S): una fila por documento,
+# con el «antes» de la primera vez y el «después» de la última. Así se ve en el historial y se deshace como lo del MCP.
+COLECCIONES_HISTORIAL = ("cambios", "grupos", "capas")
+JUNTAR_S, ABIERTO_S = 4, 120
+
+
+async def apuntar_editor(con, pid, usuario_id, col: str, doc_id: str, antes, despues, via: str = "editor", paso: str = "") -> int | None:
+    """Dentro de la transacción de la escritura: la apunta en el lote abierto del editor (o abre uno). None si no es de un mapa."""
+    if col not in COLECCIONES_HISTORIAL or antes == despues:
+        return None
+    via = via if via in ("editor", "asistente") else "editor"
+    d = despues if isinstance(despues, dict) else antes if isinstance(antes, dict) else {}
+    mapa = str(d.get("mapa") or "")
+    lote = await con.fetchval(
+        "SELECT id FROM historial_lotes WHERE proyecto_id = $1 AND usuario_id = $2 AND via = $3 AND mapa = $4 AND deshecho IS NULL "
+        "AND ultimo > now() - make_interval(secs => $5) AND creado > now() - make_interval(secs => $6) AND herramienta = $7 "
+        "ORDER BY id DESC LIMIT 1 FOR UPDATE", pid, usuario_id, via, mapa, JUNTAR_S, ABIERTO_S, (paso or via)[:80])
+    if lote is None:
+        lote = await con.fetchval(
+            "INSERT INTO historial_lotes (proyecto_id, mapa, usuario_id, via, herramienta, resumen, cambios) VALUES ($1, $2, $3, $4, $5, $6, 0) "
+            "RETURNING id", pid, mapa, usuario_id, via, (paso or via)[:80], (paso or "cambios en el editor")[:300])
+    previo = await con.fetchrow("SELECT orden, antes FROM historial_cambios WHERE lote_id = $1 AND coleccion = $2 AND doc_id = $3", lote, col, doc_id)
+    if previo:
+        await con.execute("UPDATE historial_cambios SET despues = $4 WHERE lote_id = $1 AND coleccion = $2 AND doc_id = $3",
+                          lote, col, doc_id, _j(despues))
+    else:
+        orden = await con.fetchval("SELECT coalesce(max(orden) + 1, 0) FROM historial_cambios WHERE lote_id = $1", lote)
+        await con.execute("INSERT INTO historial_cambios (lote_id, orden, coleccion, doc_id, antes, despues) VALUES ($1, $2, $3, $4, $5, $6)",
+                          lote, orden, col, doc_id, _j(antes), _j(despues))
+    if col == "cambios" and despues is None and antes is not None:
+        await con.execute("INSERT INTO papelera_objetos (proyecto_id, mapa, doc_id, datos, lote_id, usuario_id) VALUES ($1, $2, $3, $4, $5, $6)",
+                          pid, mapa, doc_id, _j(antes), lote, usuario_id)
+    await con.execute("UPDATE historial_lotes SET ultimo = now(), cambios = (SELECT count(*) FROM historial_cambios WHERE lote_id = $1) "
+                      "WHERE id = $1", lote)
+    return lote
+
+
 def _j(v):
     return None if v is None else json.dumps(v, ensure_ascii=False)
 
@@ -370,7 +423,15 @@ async def deshacer(pid, lote: int, usuario) -> dict:
         filas = await con.fetch("SELECT coleccion, doc_id, antes, despues FROM historial_cambios WHERE lote_id = $1 ORDER BY orden DESC", l["id"])
         tocados = []
         docs = []
+        vistos: set = set()
         for f in filas:
+            # un documento que el lote cambió varias veces (crear y luego ponerle capa): se compara solo con lo último que dejó; al
+            # devolverlo manda el «antes» más viejo (se escriben en orden, del último cambio al primero)
+            clave = (f["coleccion"], f["doc_id"])
+            if clave in vistos:
+                docs.append((f["coleccion"], f["doc_id"], json.loads(f["antes"]) if f["antes"] is not None else None))
+                continue
+            vistos.add(clave)
             actual = await con.fetchval("SELECT datos FROM documentos WHERE proyecto_id = $1 AND coleccion = $2 AND doc_id = $3",
                                         pid, f["coleccion"], f["doc_id"])
             act = json.loads(actual) if actual is not None else None

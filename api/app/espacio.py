@@ -63,6 +63,43 @@ def _girar(x, z, grados):
     return x * c + z * s, -x * s + z * c
 
 
+def deformacion(d: dict) -> list | None:
+    """«deformar caja»: 8 desplazamientos [dx, dy, dz] (m, ejes propios del objeto) de las esquinas, índice = x + 2·y + 4·z (0 = lado
+    menor, 1 = mayor). Lo mismo que `deformar` del motor (nucleo/src/operaciones) y `OODeformar` del editor."""
+    v = d.get("deformar")
+    if not isinstance(v, list) or len(v) != 8:
+        return None
+    try:
+        q = [[float(c) for c in e] for e in v]
+    except (TypeError, ValueError):
+        return None
+    if any(len(e) != 3 or not all(math.isfinite(c) for c in e) for e in q) or not any(abs(c) > 1e-6 for e in q for c in e):
+        return None
+    return q
+
+
+def esquinas(tipo: str, d: dict) -> list[tuple[float, float, float]]:
+    """Las 8 esquinas de la caja del objeto en el mundo (con su inclinación y su deformación), índice = x + 2·y + 4·z (0 = lado menor):
+    las mismas que `geo::esquinas` del motor y las que mueve `deformar`."""
+    x, y, z = _n(d.get("x")), _n(d.get("y")), _n(d.get("z"))
+    sx, sy, sz = medidas(tipo, d)
+    ax, ay, az = math.radians(_n(d.get("incX"))), math.radians(_n(d.get("giroY"))), math.radians(_n(d.get("incZ")))
+    defo = deformacion(d)
+    centro = d.get("origen") == "centro"
+    out = []
+    for k in range(8):
+        i, j, kk = (1 if k & 1 else -1), (1 if k & 2 else -1), (1 if k & 4 else -1)
+        px, py, pz = i * sx / 2, j * sy / 2 + (0 if centro else sy / 2), kk * sz / 2     # gira sobre su punto de apoyo
+        if defo:
+            px, py, pz = px + defo[k][0], py + defo[k][1], pz + defo[k][2]
+        # mismo orden que el editor (YXZ)
+        px, py = px * math.cos(az) - py * math.sin(az), px * math.sin(az) + py * math.cos(az)
+        py, pz = py * math.cos(ax) - pz * math.sin(ax), py * math.sin(ax) + pz * math.cos(ax)
+        px, pz = px * math.cos(ay) + pz * math.sin(ay), -px * math.sin(ay) + pz * math.cos(ay)
+        out.append((x + px, y + py, z + pz))
+    return out
+
+
 def objeto(id_: str, doc: dict) -> dict | None:
     """Documento del mapa → objeto medido, o None si no ocupa sitio (notas, huecos, vegetación pintada…)."""
     tipo, d = str(doc.get("tipo") or ""), doc.get("datos") or {}
@@ -92,18 +129,11 @@ def objeto(id_: str, doc: dict) -> dict | None:
             return o
         return o if len(o["huella"]) >= 3 else None
     cy = y if d.get("origen") == "centro" else y + sy / 2
-    if gx or gz:
-        # mismo orden que el editor (YXZ)
-        ax, ay, az = math.radians(gx), math.radians(g), math.radians(gz)
-        pts = []
-        for i in (-1, 1):
-            for j in (-1, 1):
-                for k in (-1, 1):
-                    px, py, pz = i * sx / 2, j * sy / 2 + (0 if d.get("origen") == "centro" else sy / 2), k * sz / 2     # gira sobre su punto de apoyo
-                    px, py = px * math.cos(az) - py * math.sin(az), px * math.sin(az) + py * math.cos(az)
-                    py, pz = py * math.cos(ax) - pz * math.sin(ax), py * math.sin(ax) + pz * math.cos(ax)
-                    px, pz = px * math.cos(ay) + pz * math.sin(ay), -px * math.sin(ay) + pz * math.cos(ay)
-                    pts.append((x + px, y + py, z + pz))
+    defo = deformacion(d)
+    if defo:
+        o["deformado"] = True
+    if gx or gz or defo:
+        pts = esquinas(tipo, d)
         o["huella"] = _envolvente([(p[0], p[2]) for p in pts])
         o["y0"], o["y1"] = min(p[1] for p in pts), max(p[1] for p in pts)
     else:
@@ -180,14 +210,19 @@ def distancia_planta(A, B) -> float:
 # ───────────── el mapa: terreno, límites y objetos ─────────────
 
 class Mapa:
-    def __init__(self, mapa: str, cambios: dict, terreno: dict, mapas: dict):
+    def __init__(self, mapa: str, cambios: dict, terreno: dict, mapas: dict, assets: dict | None = None, fichas: dict | None = None):
         self.mapa = mapa
+        # ficha de los modelos importados ({doc del asset en el mapa: {uso, categoria, subcategoria}} de la biblioteca), para clasificar por tipo
+        self.fichas = {k: v for k, v in (fichas or {}).items() if isinstance(v, dict)}
         self.docs = {(d.get("id_objeto") or k): (k, d) for k, d in cambios.items() if plataforma._es_objeto(d, mapa)}
+        # nombre de los modelos importados («modelo:<doc>» → el nombre del asset, no su id)
+        self.assets = {k: str(a.get("nombre") or "") for k, a in (assets or {}).items() if isinstance(a, dict) and a.get("nombre")}
         self.objetos = {}
         for i, (_, d) in self.docs.items():
             o = objeto(i, d)
             if o:
                 self.objetos[i] = o
+                self.poner_asset(o)
         m = mapas.get(mapa) or {}
         self.suelo = (_n(m.get("ancho")), _n(m.get("largo"))) if m.get("ancho") and m.get("largo") else None   # centrado en 0,0
         self.pendiente = bool(terreno.get("gen-" + mapa)) or bool(m.get("generar") and not m.get("generado"))
@@ -201,6 +236,19 @@ class Mapa:
                     self.t = {"x0": _n(t["x0"]), "z0": _n(t["z0"]), "paso": _n(t["paso"]), "nx": nx, "nz": nz, "a": struct.unpack("<%dh" % (nx * nz), crudo[:nx * nz * 2]), "agua": t.get("agua")}
             except (KeyError, ValueError, TypeError, struct.error):
                 self.t = None
+
+    def poner_asset(self, o: dict) -> None:
+        if o["tipo"].startswith("modelo:") and self.assets.get(o["tipo"][7:]):
+            o["asset"] = self.assets[o["tipo"][7:]]
+
+    def nombre_doc(self, i: str) -> str:
+        """Nombre de cualquier objeto del mapa, también de los que no ocupan sitio (puertas, ventanas, vegetación)."""
+        if i in self.objetos:
+            return nombre(self.objetos[i])
+        d = self.docs[i][1]
+        t = str(d.get("tipo") or "")
+        return nombre({"nombre": (d.get("props") or {}).get("nombre") or "", "tipo": t, "subtipo": (d.get("datos") or {}).get("subtipo"),
+                       "asset": self.assets.get(t[7:]) if t.startswith("modelo:") else None})
 
     @property
     def conocido(self) -> bool:
@@ -247,12 +295,19 @@ class Mapa:
 async def cargar(pid, mapa: str, frescos: dict | None = None) -> Mapa:
     """frescos = {id: documento} que el editor tiene y quizá aún no guardó (None = borrado)."""
     async with db.pool.acquire() as con:
-        c, t, m = [await plataforma.leer_col(con, pid, k) for k in ("cambios", "terreno", "mapas")]
+        c, t, m, a = [await plataforma.leer_col(con, pid, k) for k in ("cambios", "terreno", "mapas", "assets")]
+        bib = {k: str(d["biblioteca"]) for k, d in a.items() if isinstance(d, dict) and d.get("biblioteca")}
+        fichas: dict = {}
+        if bib:
+            filas = await con.fetch("SELECT id::text AS id, categoria, subcategoria, uso FROM biblioteca_assets WHERE id::text = ANY($1::text[])",
+                                    list(set(bib.values())))
+            por_id = {f["id"]: dict(f) for f in filas}
+            fichas = {k: por_id[b] for k, b in bib.items() if b in por_id}
     for k, d in (frescos or {}).items():
         c = {a: b for a, b in c.items() if not (isinstance(b, dict) and (b.get("id_objeto") or a) == k)}
         if isinstance(d, dict):
             c[k] = dict(d, mapa=mapa, accion="agregar", id_objeto=k)
-    return Mapa(mapa, c, t, m)
+    return Mapa(mapa, c, t, m, a, fichas)
 
 
 def _centro(o):
@@ -265,6 +320,8 @@ def _centro(o):
 def nombre(o) -> str:
     if o["nombre"]:
         return o["nombre"]
+    if o.get("asset"):
+        return o["asset"]
     it = next((i for i in plataforma.catalogo()["items"] if i["tipo"] == o["tipo"] and o["subtipo"] and (i.get("datos") or {}).get("subtipo") == o["subtipo"]), None) \
         or plataforma.item_catalogo(o["tipo"])
     return it["nombre"] if it else o["tipo"].split(":")[-1].replace("_", " ")
@@ -278,6 +335,16 @@ def _etq(o) -> str:
 
 def _r(v):
     return round(v, 3)
+
+
+def limites(m: Mapa) -> dict | None:
+    """Caja de lo construido por los bordes de cada objeto (en m, redondeado), o None si no hay nada con medidas."""
+    ps = [p for o in m.objetos.values() for p in (o.get("contorno") or o["huella"])]
+    if not ps:
+        return None
+    ys = [v for o in m.objetos.values() for v in (o["y0"], o["y1"])]
+    return {"x": [_r(min(p[0] for p in ps)), _r(max(p[0] for p in ps))], "z": [_r(min(p[1] for p in ps)), _r(max(p[1] for p in ps))],
+            "y": [_r(min(ys)), _r(max(ys))]}
 
 
 def ficha(m: Mapa, o: dict) -> dict:
@@ -472,9 +539,52 @@ def en_alto(o) -> bool:
         or bool(EN_ALTO.search(_etq(o)))
 
 
+# lo que forma parte de una muralla o de un edificio: que un muro entre en ello es una unión, no un choque
+_ESTRUCTURA = re.compile(r"\b(?:muro|muros|muralla|murallas|pared|paredes|torre|torres|torreon|torreones|torreta|almena|almenas|adarve|columna|columnas|"
+                         r"pilar|pilares|contrafuerte|bastion|baluarte|garita|barbacana|porton|portal|arco|arcos|edificio|castillo|fortaleza|ciudadela|"
+                         r"puerta de (?:la )?(?:muralla|castillo|ciudad)|fundacion|cimiento|base)\b")
+
+
+_TORRE = re.compile(r"\b(?:torre|torres|torreon|torreta|almena|almenas|adarve|campanario|chapitel|aguja|cupula|tejado|cubierta|"
+                    r"remate|pinaculo|garita|matacan)\b")
+
+
+def _estructura(o, e) -> bool:
+    return o["base"] in ("muro", "edificio", "kit", "fundacion") or bool(_ESTRUCTURA.search(e))
+
+
+def _concavo(o) -> bool:
+    P = o.get("contorno")
+    return bool(P) and abs(_area(P)) < abs(_area(o["huella"])) * 0.98
+
+
+def _cruzan(p1, p2, q1, q2) -> bool:
+    def lado(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    d1, d2, d3, d4 = lado(q1, q2, p1), lado(q1, q2, p2), lado(p1, p2, q1), lado(p1, p2, q2)
+    return (d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+
+
+def _tocan(P, Q) -> bool:
+    """¿Se solapan de verdad dos polígonos (también cóncavos)?"""
+    if any(dentro(x, z, Q) for x, z in P) or any(dentro(x, z, P) for x, z in Q):
+        return True
+    return any(_cruzan(P[i], P[(i + 1) % len(P)], Q[j], Q[(j + 1) % len(Q)]) for i in range(len(P)) for j in range(len(Q)))
+
+
+def union_valida(a, b) -> bool:
+    """Muro con muro, muro con torre o con otra pieza de la muralla o del edificio: se juntan a propósito."""
+    ea, eb = _etq(a), _etq(b)
+    muro_a = a["base"] == "muro" or re.search(r"\b(?:muro|muralla|pared)\b", ea)
+    muro_b = b["base"] == "muro" or re.search(r"\b(?:muro|muralla|pared)\b", eb)
+    return bool((muro_a and _estructura(b, eb)) or (muro_b and _estructura(a, ea)) or
+                (_TORRE.search(ea) and (_estructura(b, eb) or _TORRE.search(eb))) or
+                (_TORRE.search(eb) and (_estructura(a, ea) or _TORRE.search(ea))))
+
+
 def _chocan(a, b) -> float:
     """Metros que se meten dos objetos que no deberían; 0 si está bien."""
-    if a["base"] in NO_CHOCA or b["base"] in NO_CHOCA or (a["base"] == "muro" and b["base"] == "muro"):
+    if a["base"] in NO_CHOCA or b["base"] in NO_CHOCA or union_valida(a, b):
         return 0.0
     v = min(a["y1"], b["y1"]) - max(a["y0"], b["y0"])
     if v <= 0.02 or not _radio2(a, *_centro(b), max(b["tam"][0], b["tam"][2])):
@@ -492,6 +602,8 @@ def _chocan(a, b) -> float:
     lado = min(min(a["tam"][0], a["tam"][2]), min(b["tam"][0], b["tam"][2]))
     if h <= max(0.03, 0.12 * lado):
         return 0.0
+    if (_concavo(a) or _concavo(b)) and not _tocan(a.get("contorno") or _solido(a), b.get("contorno") or _solido(b)):
+        return 0.0      # la envolvente se toca, la forma real (una estrella, una L) no
     if v <= max(0.03, 0.08 * min(a["tam"][1], b["tam"][1])):
         return 0.0      # uno encima de otro con un roce
     return min(h, v)
@@ -548,7 +660,8 @@ def _problemas(m: Mapa, ids: set) -> list[dict]:
         n = nombre(o)
         if m.fuera(x, z):
             out.append({"clase": "fuera_del_mapa", "id": i, "texto": "«%s» está fuera del mapa (%.1f, %.1f)" % (n, x, z)})
-        r = modelos.medida_rara(nombre(o), o["tam"]) if o["base"] not in ("muro", "calle", "fundacion", "habitacion", "techo") and not _SUELO.search(_etq(o)) else None
+        # las medidas normales salen de lo que el objeto ES (su tipo, su asset), no de la etiqueta que le pusieron
+        r = modelos.medida_rara(nombre_tipo(o), o["tam"]) if o["base"] not in ("muro", "calle", "fundacion", "habitacion", "techo") and not _SUELO.search(_etq(o)) else None
         if r and not (max(o["tam"]) < 0.02):
             out.append({"clase": "tamano", "id": i, "texto": "«%s» %s" % (n, r)})
         elif r:
@@ -602,10 +715,18 @@ def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, r
             datos = dict(d.get("datos") or {}, y=_r(_n((d.get("datos") or {}).get("y")) + dy))
             m.docs[o["id"]] = (k, dict(d, datos=datos))
             m.objetos[o["id"]] = objeto(o["id"], m.docs[o["id"]][1])
+            m.poner_asset(m.objetos[o["id"]])
             cambios[o["id"]] = datos["y"]
             corregido.append("%s: apoyado" % p["texto"])
-    pend = []
+    pend, vistos, intencionales = [], set(), 0
     for p in pr:
+        k = clave_aviso(p)
+        if k in vistos:
+            continue        # el mismo par dicho al revés (A-B y B-A) o dos veces
+        vistos.add(k)
+        if es_intencional(m, p):
+            intencionales += 1
+            continue
         q = {k: v for k, v in p.items() if k in ("clase", "id", "con", "texto")}
         if "dy" in p and p["id"] not in propios:
             q["texto"] += " (no se tocó: no lo creó el asistente)"
@@ -619,7 +740,51 @@ def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, r
                     q["sitio_libre"] = {"id": o["id"], "x": s[0]["x"], "z": s[0]["z"], "y": s[0]["y"]}
         pend.append(q)
     return {"revisados": len(mirar), "rondas": hechas, "corregido": corregido[:MAX_AVISOS], "pendiente": pend[:MAX_AVISOS], "mas_pendientes": max(0, len(pend) - MAX_AVISOS),
-            "cambios": [{"id": i, "y": y} for i, y in cambios.items()]}
+            "intencionales": intencionales, "cambios": [{"id": i, "y": y} for i, y in cambios.items()]}
+
+
+# ───────────── avisos marcados como intencionales ─────────────
+# Se guardan en props.revision_ok del objeto («clase» o «clase:id del otro»), así viajan con él, entran en el historial y se deshacen.
+
+def clave_aviso(p: dict) -> tuple:
+    return (p["clase"],) + tuple(sorted(x for x in (p.get("id"), p.get("con")) if x))
+
+
+def marca(clase: str, con: str | None) -> str:
+    return clase + (":" + con if con else "")
+
+
+def _marcas(m: Mapa, i: str) -> list:
+    d = m.docs.get(i)
+    v = ((d[1].get("props") or {}).get("revision_ok") if d else None) or []
+    return [x for x in v if isinstance(x, str)]
+
+
+def es_intencional(m: Mapa, p: dict) -> bool:
+    i, con = p.get("id"), p.get("con")
+    return marca(p["clase"], con) in _marcas(m, i) or bool(con and marca(p["clase"], i) in _marcas(m, con))
+
+
+def marcas_nuevas(m: Mapa, avisos: list[dict], desmarcar: bool = False) -> dict:
+    """{id: lista nueva de props.revision_ok} para marcar (o desmarcar) esos avisos {clase, id, con?}."""
+    out: dict = {}
+    for a in avisos:
+        if not isinstance(a, dict) or not a.get("clase") or not a.get("id"):
+            raise ValueError("cada aviso es {clase, id, con?} tal como lo da revisar_mapa")
+        i, con, clase = str(a["id"]), (str(a["con"]) if a.get("con") else None), str(a["clase"])
+        if i not in m.docs:
+            raise ValueError("no hay ningún objeto «%s» en el mapa" % i)
+        if con and con not in m.docs:
+            raise ValueError("no hay ningún objeto «%s» en el mapa" % con)
+        for quien, otro in ((i, con), (con, i)) if desmarcar and con else ((i, con),):
+            lista = out.get(quien, _marcas(m, quien))
+            k = marca(clase, otro)
+            if desmarcar:
+                lista = [x for x in lista if x != k]
+            elif k not in lista:
+                lista = lista + [k]
+            out[quien] = lista
+    return out
 
 
 def resumen(r: dict) -> str:
@@ -662,50 +827,129 @@ def ids_de(texto: str) -> list[str]:
     return [str(i) for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
 
 
+# ───────────── qué es cada objeto, por su tipo (no por las palabras del nombre) ─────────────
+# Auditoría 2, crítico 2: «Brasero puerta test» no es una puerta. Manda el tipo base; en los objetos del catálogo, su categoría; en los
+# modelos importados, el uso (o la categoría) de su ficha en la biblioteca.
+_CLASE_BASE = {"puerta": "puerta", "trampilla": "puerta", "ventana": "ventana", "hueco": "hueco", "luz": "luz", "vegetacion": "vegetacion",
+               "muro": "muro", "habitacion": "suelo", "fundacion": "suelo", "techo": "techo", "escalera": "escalera", "rampa": "escalera",
+               "balcon": "balcon", "calle": "calle", "edificio": "edificio", "kit": "edificio", "nota": "nota", "cota": "nota"}
+_CLASE_USO = {"puerta": "puerta", "ventana": "ventana", "iluminacion": "luz", "vegetacion": "vegetacion", "mueble": "mueble",
+              "decoracion": "decoracion", "vehiculo": "vehiculo", "estructura": "estructura", "baranda": "estructura", "señal": "senal",
+              "equipo": "equipo"}
+_CLASE_CATEGORIA = {"iluminacion": "luz", "naturaleza": "vegetacion", "vehiculos": "vehiculo", "edificios": "edificio",
+                    "estructura": "estructura", "senalizacion": "senal", "oficina": "mueble", "bar": "mueble", "comedor": "mueble"}
+
+
+_TIPO_LUZ = re.compile(r"\b(?:luz|farola|farol|lampara|foco|reflector|luminaria|antorcha|vela|aplique|candelabro|brasero|poste luz)\b")
+_TIPO_VEG = re.compile(r"\b(?:arbol|arbol proc|palmera|arbusto|pino|planta|seto|flor|flores|cesped|hierba|matorral)\b")
+
+
+def clase(m: "Mapa", i: str) -> str:
+    """puerta, ventana, hueco, luz, vegetacion, muro, suelo, techo, escalera, mueble, decoracion, vehiculo, estructura, edificio, otro…"""
+    d = m.docs[i][1]
+    t = str(d.get("tipo") or "")
+    b = base_tipo(t)
+    if b in _CLASE_BASE:
+        return _CLASE_BASE[b]
+    if (d.get("datos") or {}).get("vegetacion"):
+        return "vegetacion"
+    if b == "modelo":
+        f = m.fichas.get(t[7:]) or {}
+        return _CLASE_USO.get(str(f.get("uso") or "")) or _CLASE_CATEGORIA.get(str(f.get("categoria") or "")) or "otro"
+    sufijo = _llano(t.split(":")[-1]).replace("_", " ")      # el id del tipo («objeto:farola»), no la etiqueta que le pusieron
+    if _TIPO_LUZ.search(sufijo):
+        return "luz"
+    if _TIPO_VEG.search(sufijo):
+        return "vegetacion"
+    it = plataforma.item_catalogo(t)
+    if it:
+        if it.get("categoria") == "naturaleza" and re.search(r"roca|piedra", str(it.get("id") or "")):
+            return "roca"
+        return _CLASE_CATEGORIA.get(str(it.get("categoria") or ""), "otro")
+    return "otro"
+
+
+def nombre_tipo(o) -> str:
+    """El nombre de lo que ES (asset o catálogo), sin la etiqueta que le haya puesto alguien: para las medidas normales. Si no se sabe
+    qué es (un modelo sin su asset en el mapa), la etiqueta."""
+    if o.get("asset") or not o["tipo"].startswith("modelo:"):
+        return nombre(dict(o, nombre=""))
+    return nombre(o)
+
+
 # ───────────── análisis para «Proponer mejoras» ─────────────
-_LUZ = re.compile(r"\b(?:luz|farola|lampara|foco|reflector|poste luz|aplique|luminaria|antorcha|vela)\b")
-_VEG = re.compile(r"\b(?:arbol|palmera|arbusto|pino|planta|seto|flor|cesped|hierba|matorral)\b")
-_PUERTA = re.compile(r"\b(?:puerta|porton|garaje|trampilla)\b")
-_VENTANA = re.compile(r"\b(?:ventana|vidrio|ventanal|mampara)\b")
 _ASIENTO = re.compile(r"\b(?:banca|banco|silla|asiento|sofa|taburete)\b")
 
 
 def analizar(m: Mapa, celda: float = 10.0) -> dict:
-    """Datos para que el asistente proponga mejoras (no cambia nada): qué hay, qué está mal puesto, luces, zonas vacías y tamaño."""
+    """Datos para que el asistente proponga mejoras (no cambia nada): qué hay, qué está mal puesto, luces, zonas vacías y tamaño.
+    Cuenta TODOS los objetos del mapa (los mismos que ver_mapa), también los que no ocupan sitio (puertas, ventanas, vegetación pintada)."""
     objs = list(m.objetos.values())
-    etqs = [(o, _etq(o)) for o in objs]
+    todos = list(m.docs)
+    etqs = []      # (id, base, etiqueta) de todos
+    for i in todos:
+        d = m.docs[i][1]
+        t = str(d.get("tipo") or "")
+        etqs.append((i, base_tipo(t), _llano(t.split(":")[-1] + " " + m.nombre_doc(i) + " " + base_tipo(t)).replace("_", " ")))
     tipos: dict = {}
-    for o, e in etqs:
-        k = nombre(o) if not o["nombre"] else o["tipo"].split(":")[-1]
+    for i in todos:
+        k = m.nombre_doc(i)
         tipos[k] = tipos.get(k, 0) + 1
     r = revisar(m, None, set(), 1)
     clases: dict = {}
     for p in r["pendiente"]:
         clases[p["clase"]] = clases.get(p["clase"], 0) + 1
+    # auditoría 2, alto 6: la zona que se analiza es lo construido (por los bordes de cada objeto) junto con el suelo base; sin objetos,
+    # el terreno o el suelo base
+    cajas = []
     if m.suelo:
-        x0, x1, z0, z1 = -m.suelo[0] / 2, m.suelo[0] / 2, -m.suelo[1] / 2, m.suelo[1] / 2
-    elif objs:
-        xs, zs = [o["x"] for o in objs], [o["z"] for o in objs]
-        x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+        cajas.append((-m.suelo[0] / 2, m.suelo[0] / 2, -m.suelo[1] / 2, m.suelo[1] / 2))
+    lim = limites(m)
+    if lim:
+        cajas.append((lim["x"][0], lim["x"][1], lim["z"][0], lim["z"][1]))
+    elif m.t:
+        t = m.t
+        cajas.append((t["x0"], t["x0"] + (t["nx"] - 1) * t["paso"], t["z0"], t["z0"] + (t["nz"] - 1) * t["paso"]))
+    if cajas:
+        x0, x1 = min(c[0] for c in cajas), max(c[1] for c in cajas)
+        z0, z1 = min(c[2] for c in cajas), max(c[3] for c in cajas)
     else:
         x0 = x1 = z0 = z1 = 0.0
     area = max(1.0, (x1 - x0) * (z1 - z0))
-    ocupadas = {(math.floor((o["x"] - x0) / celda), math.floor((o["z"] - z0) / celda)) for o in objs}
+    ocupadas = set()
+    for o in objs:      # cada celda que toca la huella, no solo la del centro
+        P = o.get("contorno") or o["huella"]
+        for i in range(math.floor((min(p[0] for p in P) - x0) / celda), math.floor((max(p[0] for p in P) - x0) / celda) + 1):
+            for j in range(math.floor((min(p[1] for p in P) - z0) / celda), math.floor((max(p[1] for p in P) - z0) / celda) + 1):
+                ocupadas.add((i, j))
     nx, nz = max(1, math.ceil((x1 - x0) / celda)), max(1, math.ceil((z1 - z0) / celda))
     vacias = [(i, j) for i in range(nx) for j in range(nz) if (i, j) not in ocupadas]
     muestra = vacias[:: max(1, len(vacias) // 6)][:6]
-    luces = sum(1 for o, e in etqs if o["base"] == "luz" or _LUZ.search(e))
-    muros = sum(1 for o in objs if o["base"] == "muro")
+    cl: dict = {}
+    for i in todos:
+        k = clase(m, i)
+        cl[k] = cl.get(k, 0) + 1
+    luces = cl.get("luz", 0)
+    plantas = sum(len(m.docs[i][1]["datos"]["plantas"]) for i, b, _e in etqs if b == "vegetacion" and isinstance((m.docs[i][1].get("datos") or {}).get("plantas"), list))
+    sin_sitio: dict = {}
+    for i, b, _e in etqs:
+        if i not in m.objetos:
+            sin_sitio[b] = sin_sitio.get(b, 0) + 1
     return {
-        "objetos": len(objs), "area_m2": round(area), "por_tipo": dict(sorted(tipos.items(), key=lambda kv: -kv[1])[:15]),
+        "objetos": len(todos), "area_m2": round(area), "por_tipo": dict(sorted(tipos.items(), key=lambda kv: -kv[1])[:15]),
+        "medidos": {"con_volumen": len(objs), "sin_volumen": len(todos) - len(objs), "sin_volumen_por_tipo": sin_sitio,
+                    "nota": "los sin volumen (puertas, ventanas y huecos de una pared, vegetación pintada, cotas) cuentan en el total, "
+                            "pero no en choques, apoyos ni zonas vacías"},
         "problemas": {"total": len(r["pendiente"]) + r["mas_pendientes"], "por_clase": clases, "ejemplos": [p["texto"] for p in r["pendiente"][:10]]},
         "luces": {"cantidad": luces, "por_1000_m2": round(luces * 1000 / area, 2)},
-        "vegetacion": sum(1 for _o, e in etqs if _VEG.search(e)),
-        "construccion": {"muros": muros, "puertas": sum(1 for _o, e in etqs if _PUERTA.search(e)), "ventanas": sum(1 for _o, e in etqs if _VENTANA.search(e)),
-                         "asientos": sum(1 for _o, e in etqs if _ASIENTO.search(e))},
+        "vegetacion": cl.get("vegetacion", 0), "plantas_pintadas": plantas, "por_clase": dict(sorted(cl.items(), key=lambda kv: -kv[1])),
+        "construccion": {"muros": cl.get("muro", 0), "puertas": cl.get("puerta", 0), "ventanas": cl.get("ventana", 0), "huecos": cl.get("hueco", 0),
+                         "asientos": sum(1 for i, _b, e in etqs if clase(m, i) == "mueble" and _ASIENTO.search(e))},
         "zonas_vacias": {"celda_m": celda, "vacias": len(vacias), "de": nx * nz,
                          "ejemplos": [{"x": round(x0 + (i + .5) * celda, 1), "z": round(z0 + (j + .5) * celda, 1)} for i, j in muestra]},
         "terreno": {"relieve": bool(m.t), "agua": bool(m.t and m.t.get("agua") not in (None, -1))},
-        "rendimiento": {"objetos": len(objs), "modelos_importados": sum(1 for o in objs if o["tipo"].startswith("modelo:")),
-                        "aviso": "muchos objetos: agrupa o simplifica" if len(objs) > 3000 else ""},
+        "zona_analizada": {"x": [_r(x0), _r(x1)], "z": [_r(z0), _r(z1)]},
+        "rendimiento": {"objetos": len(todos), "modelos_unicos": len({o["tipo"] for o in objs if o["tipo"].startswith("modelo:")}),
+                        "copias_de_modelos": sum(1 for o in objs if o["tipo"].startswith("modelo:")),
+                        "aviso": "muchos objetos: agrupa o simplifica" if len(todos) > 3000 else ""},
     }

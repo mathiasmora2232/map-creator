@@ -695,7 +695,9 @@
     pasosHerr = [];
     try {
       if (!f) throw new Error('Herramienta desconocida: ' + b.name);
-      const res = await f(b.input || {});
+      /* lo que guarde esta herramienta entra en el historial del servidor como del asistente (local.ts → X-OO-Via) */
+      const w = window as any; w.OOVia = 'asistente'; clearTimeout(w.OOViaT);
+      let res; try { res = await f(b.input || {}); } finally { w.OOViaT = setTimeout(() => { w.OOVia = ''; }, 1500); }
       if (pasosHerr.length) { pasosPor.set(b.id, pasosHerr); avisoCerrado(pasosHerr); }
       return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(res ?? { ok: true }) };
     } catch (e: any) {

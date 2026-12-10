@@ -98,6 +98,10 @@ pub fn colocar(
             poner(&mut enlace, "v", num(version));
             poner(&mut enlace, "ins", txt(ins));
             poner(&mut enlace, "o", de_nums(&[r3(x), r3(y), r3(z), r3(g)]));
+            // de qué objeto de la pieza sale: al actualizar la copia, cada uno conserva su id (`rehacer_copia`)
+            if !o.id.is_empty() {
+                poner(&mut enlace, "po", txt(&o.id));
+            }
             poner(&mut props, "pieza", enlace);
             let id = ids
                 .iter()
@@ -266,9 +270,23 @@ pub fn origen_actual(objs: &[Obj]) -> [f64; 4] {
 /// ¿La copia cambió desde que salió de la pieza? (sin firma guardada cuenta como sin cambios)
 pub fn con_cambios(objs: &[Obj]) -> bool {
     match objs.first().and_then(|o| enlace(o).de("f").texto()) {
-        Some(f) if !f.is_empty() => firma(objs) != f,
+        // el servidor (limpiar_datos) y el editor añaden «origen: base» al guardar, a veces después de sellar: con o sin él es la misma
+        // copia (si no, toda copia hecha por el MCP parecía cambiada y «actualizar_copias» la saltaba)
+        Some(f) if !f.is_empty() => firma(objs) != f && firma(&sin_origen_base(objs)) != f,
         _ => false,
     }
+}
+
+fn sin_origen_base(objs: &[Obj]) -> Vec<Obj> {
+    objs.iter()
+        .map(|o| {
+            let mut x = o.clone();
+            if x.datos.de("origen").texto() == Some("base") {
+                quitar(&mut x.datos, "origen");
+            }
+            x
+        })
+        .collect()
 }
 
 /// Sella la copia: firma y referencia de ahora en el enlace de cada objeto. Devuelve los objetos que cambian.
