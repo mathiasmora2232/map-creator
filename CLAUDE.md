@@ -140,6 +140,14 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   roca, adoquín, madera, arena, grava, nieve y losas a 1024 px con normales y rugosidad en el alfa, en gris y teñidas por el material
   (`texturaSuelo` en `materiales_pro.ts`); los suelos con material del catálogo las usan solos (`materialAuto` en `materiales.ts`, solo
   la vista) y el terreno mezcla cuatro por zonas en su shader (`terreno.ts`). Prueba con capturas: `node editor/pruebas/prueba_visual.mjs <url>`.
+- Edición directa (`docs/AUDITORIA_EDICION.md`): `construccion/edicion_pro.ts` (`OOEdicion`) tiene tres modos.
+  - Caja de escalado: modo Escalar del gizmo (K), con asas en caras y esquinas; el lado opuesto queda fijo (Alt: desde el centro, Mayús:
+    proporcional) y se escribe «+20» y Enter. Lleva el panel «Tamaño por lado» con ancla.
+  - Editar puntos (Tab) en suelos, techos y plataformas. «Convertir en polígono» pasa una caja a plataforma con puntos.
+  - Entrar a un grupo con doble clic. Esto se mete en `colocarPivote`, `clicSeleccion` y `asas.ts` (`tomaGizmo`, `grupoAbierto`, `tapaAsas`).
+  - Los grupos entran en Deshacer con `A.guardarColPaso` (no uses `guardarCol('grupos', …)` directo). Las copias de pieza llevan una
+    firma (`props.pieza.f`, `rf`): con cambios locales, «Actualizar copias» no las pisa; en su panel hay «Revertir» y «Aplicar al original».
+  - Prueba: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]`.
 - Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
