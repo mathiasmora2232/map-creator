@@ -141,6 +141,13 @@ body.arrastrando-panel .dock.vacio{padding:6px;min-width:60px;min-height:60px;ou
 #herramientas button:disabled{opacity:.35}
 .menu-flot{position:fixed;z-index:70;min-width:230px;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:var(--sombra);padding:5px;display:flex;flex-direction:column;max-height:calc(100vh - 20px);overflow:auto}
 .menu-flot[hidden]{display:none}
+/* Las filas nunca se encogen (la columna flex con alto máximo las aplastaba y los textos se montaban): crece el alto y hace scroll el menú.
+   Etiqueta con salto de línea; la descripción va debajo, nunca al lado pisándola. */
+.menu-flot > *,.menu-flot > [data-solo-local] > *{flex-shrink:0}
+.menu-flot > button,.menu-flot [data-solo-local] > button{height:auto;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.menu-flot > button:has(> small),.menu-flot [data-solo-local] > button:has(> small){flex-direction:column;align-items:flex-start;gap:2px}
+.menu-flot > button:has(> small) > small,.menu-flot [data-solo-local] > button:has(> small) > small{margin-left:0;padding-left:0;line-height:1.35}
+.menu-flot{overscroll-behavior:contain;max-width:min(360px,calc(100vw - 12px))}
 .menu-flot > button,.menu-flot .menu-it{border:0;background:transparent;justify-content:flex-start;text-align:left;padding:7px 10px;min-height:0;border-radius:6px;gap:10px;width:100%}
 .menu-flot > button:hover,.menu-flot > button:focus-visible{background:var(--hover)}
 .menu-flot > button.on{background:var(--acc-suave);color:var(--acc)}
@@ -220,6 +227,8 @@ body.arrastrando-panel .dock.vacio{padding:6px;min-width:60px;min-height:60px;ou
 #minimapa[hidden]{display:none}
 #menuCtx{position:fixed;z-index:60;min-width:210px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--sombra);padding:4px;display:flex;flex-direction:column}
 #menuCtx[hidden]{display:none}
+#menuCtx{max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain;max-width:calc(100vw - 12px)}
+#menuCtx > *{flex-shrink:0}
 #menuCtx button{border:0;background:transparent;text-align:left;display:flex;justify-content:space-between;gap:18px;padding:6px 10px;min-height:0;border-radius:5px}
 #menuCtx button:hover,#menuCtx button:focus-visible{background:var(--hover)}
 #menuCtx button kbd{opacity:.7}
@@ -509,7 +518,7 @@ details.zona input[type=color]{width:30px;height:26px}
 .tabla-tramos .aviso-huella{color:var(--acc);font-weight:600}
 
 /* Menú de exportar por destino (exportar.js) */
-.menu-exportar{max-height:calc(100vh - 70px);overflow:auto}
+.menu-exportar{max-height:calc(100dvh - 70px);overflow:auto;width:min(340px,calc(100vw - 12px))}
 .menu-exportar .menu-tit{display:flex;align-items:center;gap:7px}
 .motor{font:600 9.5px/1 var(--mono);letter-spacing:.04em;padding:3px 5px;border-radius:4px;color:#fff;text-transform:uppercase}
 .motor-unity{background:#222c37}.motor-godot{background:#478cbf}.motor-gltf{background:#6b8e23}.motor-fbx{background:#7a4fb5}.motor-obj{background:#8a6d3b}

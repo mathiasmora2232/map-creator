@@ -21,7 +21,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
     ? `<span>En la papelera ${fechaRel(p.archivado || '')}</span>`
     : `<span>Editado ${fechaRel(p.actualizado)}</span><span>${p.n_cambios} cambios</span>${p.n_miembros > 1 ? `<span>${p.n_miembros} personas</span>` : ''}`;
   return `<article class="tarjeta" data-id="${esc(p.id)}"${papelera ? ' data-papelera="1"' : ''}>
-    <a class="mini" href="${papelera ? '#papelera' : urlEditor(p)}" tabindex="-1" aria-hidden="true">${miniatura(p.id)}<span class="etq">${nombrePlantilla(p.plantilla)}</span></a>
+    <a class="mini" href="${papelera ? '#papelera' : urlEditor(p)}" tabindex="-1" aria-hidden="true">${miniatura(p.id, { banda: true })}<span class="etq">${nombrePlantilla(p.plantilla)}</span></a>
     ${papelera ? '' : estrella(p)}
     <div class="info">
       <h3>${papelera ? esc(p.nombre) : `<a href="${urlEditor(p)}">${esc(p.nombre)}</a>`}</h3>
@@ -32,7 +32,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
 }
 function fila(p: Proyecto): string {
   return `<div class="fila-mapa" role="row" data-id="${esc(p.id)}">
-    <span class="fm-mini" aria-hidden="true">${miniatura(p.id, { ancho: 320, alto: 200 })}</span>
+    <span class="fm-mini" aria-hidden="true">${miniatura(p.id, { ancho: 320, alto: 200, cota: false })}</span>
     <span class="fm-nombre" role="cell"><a href="${urlEditor(p)}">${esc(p.nombre)}</a><small>${marcaJuego(p)}${nombrePlantilla(p.plantilla)}${p.descripcion ? ' · ' + esc(p.descripcion) : ''}</small></span>
     <span class="fm-quien" role="cell">${p.rol === 'dueno' ? 'Tú' : esc(p.dueno_nombre)}${p.n_miembros > 1 ? ` · ${p.n_miembros} personas` : ''}</span>
     <span class="fm-fecha" role="cell">${fechaRel(p.actualizado)}</span>

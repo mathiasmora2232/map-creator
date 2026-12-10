@@ -2179,7 +2179,7 @@ function abrirMenu(e?) {
   if (ocultos.size) items.push(['Mostrar lo ocultado (' + ocultos.size + ')', '', 'mostrar-ocultos']);
   menuEl.innerHTML = items.map((it?, j?) => it ? `<button role="menuitem" data-a="${esc(it[2])}">${esc(it[0])}${it[1] ? `<kbd>${esc(it[1])}</kbd>` : ''}</button>` : (j && items[j - 1] ? '<hr>' : '')).join('');
   menuEl.hidden = false; menuCtxEvento = { clientX: e.clientX, clientY: e.clientY, altKey: false };
-  const w = menuEl.offsetWidth, hh = menuEl.offsetHeight; menuEl.style.left = Math.min(e.clientX, innerWidth - w - 6) + 'px'; menuEl.style.top = Math.min(e.clientY, innerHeight - hh - 6) + 'px';
+  const w = menuEl.offsetWidth, hh = menuEl.offsetHeight; menuEl.style.left = Math.max(6, Math.min(e.clientX, innerWidth - w - 6)) + 'px'; menuEl.style.top = Math.max(6, Math.min(e.clientY, innerHeight - hh - 6)) + 'px';
   const f = menuEl.querySelector('button'); if (f) f.focus();
 }
 let menuCtxEvento = null;
