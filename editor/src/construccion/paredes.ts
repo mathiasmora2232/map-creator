@@ -18,7 +18,9 @@
   function seg(d?) { const g = (+d.giroY || 0) * DEG, ux = Math.cos(g), uz = -Math.sin(g), L = +d.sx || 0; return { a: [d.x - ux * L / 2, d.z - uz * L / 2], b: [d.x + ux * L / 2, d.z + uz * L / 2], ux, uz, L, y: +d.y || 0 }; }
   function desdeExtremos(d?, a?, b?) {
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
-    return Object.assign({}, d, { x: r3((a[0] + b[0]) / 2), z: r3((a[1] + b[1]) / 2), sx: r3(Math.max(0.05, L)), giroY: r3(Math.atan2(-dz, dx) / DEG) });
+    const n = Object.assign({}, d, { x: r3((a[0] + b[0]) / 2), z: r3((a[1] + b[1]) / 2), sx: r3(Math.max(0.05, L)), giroY: r3(Math.atan2(-dz, dx) / DEG) });
+    if (+d.curva) { const f = window.OOParedesCalc ? OOParedesCalc.flechaPara(+d.curva, n.sx) : 0; if (f) n.curva = r3(f); else delete n.curva; } /* una curva sigue siendo curva si cabe */
+    return n;
   }
   function interseccion(s1?, s2?) {
     const rx = s1.b[0] - s1.a[0], rz = s1.b[1] - s1.a[1], qx = s2.b[0] - s2.a[0], qz = s2.b[1] - s2.a[1], den = rx * qz - rz * qx;
@@ -27,13 +29,22 @@
     if (t < -1e-6 || t > 1 + 1e-6 || u < -1e-6 || u > 1 + 1e-6) return null;
     return { t1: t * s1.L, t2: u * s2.L };
   }
-  /* pared curva (catalogo.js la llama si datos.curva ≠ 0): arco de flecha `curva` sobre la cuerda del largo, en tramos de unos 40 cm */
+  /* pared curva (catalogo.js la llama si datos.curva ≠ 0): arco de flecha `curva` sobre la cuerda del largo, en tramos de unos 40 cm.
+     Las puertas y ventanas (h.huecos, con u medida en la cuerda como en las rectas) abren su vano: el arco se corta en sus bordes y ahí
+     solo quedan el antepecho y el dintel. */
   function partesCurva(e?, col?, ext?, h?) {
     const L = +e.sx, H = +e.sy || 2.6, G = +e.sz || 0.2; let f = +e.curva; if (!(L > 0.1) || !(Math.abs(f) >= 0.01)) return null;
     f = Math.sign(f) * Math.min(Math.abs(f), L / 2 * 0.98); const af = Math.abs(f), R = (L * L / 4 + f * f) / (2 * af), sg = Math.sign(f), zc = sg * (af - R);
-    const th = Math.asin(Math.min(1, L / 2 / R)), n = Math.max(6, Math.min(64, Math.ceil(2 * th * R / 0.4))), out = [];
-    let prev = null;
-    for (let k = 0; k <= n; k++) { const ph = -th + 2 * th * k / n, p = [R * Math.sin(ph), zc + sg * R * Math.cos(ph)]; if (prev) { const dx = p[0] - prev[0], dz = p[1] - prev[1], len = Math.hypot(dx, dz); out.push(h.B((p[0] + prev[0]) / 2, H / 2, (p[1] + prev[1]) / 2, len + G * Math.tan(th / n) + 0.004, H, G, col, { r: [0, Math.atan2(-dz, dx), 0], t: e.material === 'vidrio' })); } prev = p; }
+    const th = Math.asin(Math.min(1, L / 2 / R)), n = Math.max(6, Math.min(64, Math.ceil(2 * th * R / 0.4))), out = [], vid = e.material === 'vidrio';
+    const vanos = (h.huecos || []).map((q?) => { const c = Math.asin(Math.max(-1, Math.min(1, q.u / R))), dw = q.w / 2 / R; return { a: c - dw, b: c + dw, al: Math.max(0, q.al), top: Math.min(H, q.al + q.h) }; }).filter((q?) => q.b > -th && q.a < th && q.top > q.al);
+    const cortes = new Set<number>(); for (let k = 0; k <= n; k++) cortes.add(-th + 2 * th * k / n); for (const q of vanos) for (const v of [q.a, q.b]) if (v > -th && v < th) cortes.add(v);
+    const phs = [...cortes].sort((p?, q?) => p - q), pt = (ph?) => [R * Math.sin(ph), zc + sg * R * Math.cos(ph)];
+    const caja = (p?, q?, ya?, yb?, extra?) => { if (yb - ya < 0.004) return; const dx = q[0] - p[0], dz = q[1] - p[1], len = Math.hypot(dx, dz); if (len < 0.003) return; out.push(h.B((p[0] + q[0]) / 2, (ya + yb) / 2, (p[1] + q[1]) / 2, len + extra, yb - ya, G, col, { r: [0, Math.atan2(-dz, dx), 0], t: vid })); };
+    for (let k = 1; k < phs.length; k++) {
+      const a = phs[k - 1], b = phs[k], m = (a + b) / 2, p = pt(a), q = pt(b), v = vanos.find((x?) => m > x.a && m < x.b), extra = v ? 0 : G * Math.tan((b - a) / 2) + 0.004;
+      if (!v) { caja(p, q, 0, H, extra); continue; }
+      caja(p, q, 0, v.al, 0); caja(p, q, v.top, H, 0);
+    }
     return out;
   }
   const esMuro = (d?) => d && d.accion === 'agregar' && d.mapa === A.mapa && d.datos && tb(d.tipo) === 'muro';
@@ -88,12 +99,31 @@
   function guardarRes(res?, etiqueta?) { if (!res || !res.length) return false; A.guardar(res.map((r?) => ({ id: r.id, data: r.data })), { etiqueta }); return true; }
   function docDeObjeto(oid?) { const o = E.nuevos().get(oid); return o ? A.efectivos().get(o.docId) : null; }
   function dividir(oid?, u?) {
-    const o = E.nuevos().get(oid), W = docDeObjeto(oid); if (!o || !esMuro(W)) return null; if (+W.datos.curva) { A.pista('Las paredes curvas no se dividen.'); return null; }
-    const L = +W.datos.sx || 0, uu = u == null ? L / 2 : Math.max(0.1, Math.min(L - 0.1, +u)); let n = 0;
-    const res = partir(o.docId, W, [uu], A.efectivos(), () => A.nuevoId() + 'd' + (n++));
-    if (!res) { A.pista('No se puede dividir ahí (demasiado cerca de un extremo o dentro de una puerta o ventana).'); return null; }
-    guardarRes(res, 'Dividir pared'); A.pista('Pared dividida en dos tramos de ' + A.fmt(uu) + ' y ' + A.fmt(L - uu) + ' m.');
-    return res.filter((r?) => r.data && tb(r.data.tipo) === 'muro').map((r?) => r.data.id_objeto);
+    const o = E.nuevos().get(oid), W = docDeObjeto(oid); if (!o || !esMuro(W)) return null;
+    const L = OOParedesCalc.largo(o.datos), uu = u == null ? L / 2 : Math.max(0.1, Math.min(L - 0.1, +u));
+    return partirEn(o, { u: uu }, 'Dividir pared');
+  }
+  /* parte la pared o en un punto (donde: {u} m desde el inicio a lo largo de la pared, o {p: [x, z]}), recta o curva (paredes_calc.ts) */
+  function aberturasCalc(oids?) { const set = new Set<any>(oids); return [...E.nuevos().values()].filter((x?) => ABERTURAS.includes(tb(x.tipo)) && set.has(x.datos.muro)).map((x?) => ({ id: x.id, tipo: x.tipo, datos: x.datos })); }
+  function partirEn(o?, donde?, etiqueta?) {
+    const W = docDeObjeto(o.id); if (!esMuro(W)) return null; const nid = A.nuevoId() + 'd';
+    const r = OOParedesCalc.calcular(Object.assign({ calc: 'pared_partir', id: o.id, datos: o.datos, ids: [nid], aberturas: aberturasCalc([o.id]) }, donde));
+    if (!r.ok) { A.pista(r.error); return null; }
+    const res = [{ id: o.docId, data: Object.assign({}, W, { datos: A.limpiarDatos(r.paredes[0].datos, W.tipo), actualizado: A.ahora() }) },
+      { id: nid, data: A.docNuevo(nid, W.tipo, r.paredes[1].datos, { capa: W.capa, props: W.props ? clon(W.props) : null }) }];
+    for (const a of r.aberturas) { const ao = E.nuevos().get(a.id), D = ao && A.efectivos().get(ao.docId); if (D) res.push({ id: ao.docId, data: Object.assign({}, D, { datos: a.datos, actualizado: A.ahora() }) }); }
+    guardarRes(res, etiqueta); A.pista('Pared partida en dos tramos de ' + A.fmt(r.largos[0]) + ' y ' + A.fmt(r.largos[1]) + ' m.' + (r.avisos.length ? ' ' + r.avisos.join(' ') : ''));
+    return [o.id, nid];
+  }
+  /* curva la pared o (flecha en m, o el punto p por el que pasa); con vista: solo la muestra (devuelve la cuenta) */
+  function curvar(o?, donde?, vista?, base?) {
+    const d0 = base ? base.datos : o.datos, abs0 = base ? base.abs : aberturasCalc([o.id]);
+    const r = OOParedesCalc.calcular(Object.assign({ calc: 'pared_curvar', id: o.id, datos: d0, aberturas: abs0 }, donde)); if (!r.ok) { A.pista(r.error); return null; }
+    if (vista) { o.datos = Object.assign({}, d0, { curva: r.paredes[0].datos.curva }); if (o.datos.curva == null) delete o.datos.curva; for (const a of abs0) { const ao = E.nuevos().get(a.id); if (ao) ao.datos = (r.aberturas.find((x?) => x.id === a.id) || a).datos; } A.renderTodo(); return r; }
+    const docs = [], vuelta = []; const poner = (x?, d?) => { vuelta.push([x, x.datos]); x.datos = d; const doc = A.docActualizado(x); if (doc) docs.push(doc); };
+    poner(o, A.limpiarDatos(r.paredes[0].datos, o.tipo)); for (const a of r.aberturas) { const ao = E.nuevos().get(a.id); if (ao) poner(ao, a.datos); }
+    for (const [x, d] of vuelta) x.datos = d;
+    if (docs.length) A.guardar(docs, { etiqueta: 'Curvar pared' }); return r;
   }
   function cruces(oids?) {
     const ef = A.efectivos(), ids = (oids || [...E.nuevos().values()].filter((o?) => tb(o.tipo) === 'muro').map((o?) => o.id)).map((i?) => (E.nuevos().get(i) || {}).docId).filter(Boolean);
@@ -126,7 +156,7 @@
     const habsTocadas = new Set<any>();
     for (const o of nv.values()) {
       const b = tb(o.tipo), d = opts.base && opts.base.has(o.id) ? opts.base.get(o.id) : o.datos;
-      if (b === 'muro' && !(+d.curva) && Math.abs((+d.y || 0) - y) < 0.3) { const s = seg(d); const na = destino(s.a), nb = destino(s.b); if (!na && !nb) continue; const nd = desdeExtremos(d, na || s.a, nb || s.b); if (nd.sx < 0.1) return null; out.push({ o, datos: nd }); }
+      if (b === 'muro' && Math.abs((+d.y || 0) - y) < 0.3) { const s = seg(d); const na = destino(s.a), nb = destino(s.b); if (!na && !nb) continue; const nd = desdeExtremos(d, na || s.a, nb || s.b); if (nd.sx < 0.1) return null; out.push({ o, datos: nd }); }
       else if ((b === 'habitacion' && Math.abs((+d.y || 0) - y) < 0.3) || (b === 'techo' && (+d.y || 0) > y - 0.3 && (+d.y || 0) < y + 12)) {
         const mundo = A.puntosMundoHab({ datos: d }); let cambia = false; const nuevo = mundo.map((p?) => { const q = destino(p); if (q) { cambia = true; return q; } return p; }); if (!cambia) continue;
         if (autointerseca(nuevo) || A.areaPol(nuevo) < 0.25) return null;
@@ -157,7 +187,7 @@
 
   /* ---------- asas en los extremos ---------- */
   if (window.OOAsas) OOAsas.registrar((sel?) => {
-    if (sel.length !== 1 || sel[0][0] !== 'n') return null; const o = E.nuevos().get(sel[0].slice(1)); if (!o || tb(o.tipo) !== 'muro' || +o.datos.curva) return null;
+    if (sel.length !== 1 || sel[0][0] !== 'n') return null; const o = E.nuevos().get(sel[0].slice(1)); if (!o || tb(o.tipo) !== 'muro' || (window.OOParedesPuntos && OOParedesPuntos.activo())) return null;
     const d0 = o.datos, s = seg(d0), y = +d0.y || 0, alto = +d0.sy || 2.6;
     return [0, 1].map((cual?) => {
       const de = cual === 0 ? s.a : s.b, otro = cual === 0 ? s.b : s.a; let base = null, ult = null;
@@ -182,7 +212,7 @@
     return moverPuntos([mv(s.a), mv(s.b)], +d.y || 0, { base });
   }
   if (window.OOAsas) OOAsas.registrar((sel?) => {
-    if (sel.length !== 1 || sel[0][0] !== 'n') return null; const o = E.nuevos().get(sel[0].slice(1)); if (!o || tb(o.tipo) !== 'muro' || +o.datos.curva) return null;
+    if (sel.length !== 1 || sel[0][0] !== 'n') return null; const o = E.nuevos().get(sel[0].slice(1)); if (!o || tb(o.tipo) !== 'muro' || (window.OOParedesPuntos && OOParedesPuntos.activo())) return null;
     const d0 = o.datos, s = seg(d0), y = +d0.y || 0, alto = +d0.sy || 2.6, n = [-s.uz, s.ux]; let base = null, ult = null;
     const restaurar = () => { if (base) for (const [id, d] of base) { const x = E.nuevos().get(id); if (x) x.datos = d; } };
     return [{ id: 'empujar', tipo: 'plano', color: 0x2e9e5b, pos: new V3(d0.x, y + alto + 0.2, d0.z), planoY: y, titulo: 'Arrastra para mover la pared adentro o afuera',
@@ -196,10 +226,17 @@
   });
 
   /* ---------- herramienta «Dividir pared» ---------- */
+  /* metros desde el inicio (a lo largo de la pared, también curva) del punto donde apunta el ratón, con la rejilla si está puesta */
+  function uDivision(o?, h?) { const C = OOParedesCalc, L = C.largo(o.datos); let u = C.sDe(o.datos, h.point.x, h.point.z) + L / 2; if (A.AJ.ajuste) u = Math.round(u / A.AJ.paso) * A.AJ.paso; return Math.max(0, Math.min(L, u)); }
   E.agregarHerramientaPropia('dividir', {
     n: 'Dividir pared', ic: 'dividir', pista: 'Clic sobre una pared nueva: se parte en ese punto en dos paredes (las puertas y ventanas se quedan en el tramo que les toca).',
-    move: (e?) => { const h = A.pickEvento(e); const o = h && h.key[0] === 'n' ? E.nuevos().get(h.key.slice(1)) : null; if (!o || tb(o.tipo) !== 'muro') { A.limpiarPrevia(); return; } const s = seg(o.datos), u = Math.max(0, Math.min(s.L, uEn(s, h.point.x, h.point.z))); A.mostrarPrevia('muro', Object.assign({}, o.datos, { x: s.a[0] + s.ux * u, z: s.a[1] + s.uz * u, sx: 0.06, sz: (+o.datos.sz || 0.2) + 0.1, sy: (+o.datos.sy || 2.6) + 0.2, preset: undefined, curva: 0 })); A.etqVivas = [{ p: new V3(s.a[0] + s.ux * u, (+o.datos.y || 0) + (+o.datos.sy || 2.6) + 0.5, s.a[1] + s.uz * u), t: A.fmt(u) + ' + ' + A.fmt(s.L - u) + ' m', c: 'vivo' }]; },
-    up: (e?, mov?) => { if (mov > 6) return; const h = A.pickEvento(e); const o = h && h.key[0] === 'n' ? E.nuevos().get(h.key.slice(1)) : null; if (!o || tb(o.tipo) !== 'muro') { A.pista('Haz clic sobre una pared nueva.'); return; } const s = seg(o.datos); let u = uEn(s, h.point.x, h.point.z); if (A.AJ.ajuste) u = Math.round(u / A.AJ.paso) * A.AJ.paso; A.limpiarPrevia(); A.etqVivas = []; dividir(o.id, u); },
+    move: (e?) => {
+      const h = A.pickEvento(e); const o = h && h.key[0] === 'n' ? E.nuevos().get(h.key.slice(1)) : null; if (!o || tb(o.tipo) !== 'muro') { A.limpiarPrevia(); return; }
+      const C = OOParedesCalc, L = C.largo(o.datos), u = uDivision(o, h), p = C.enS(o.datos, u - L / 2);
+      A.mostrarPrevia('muro', Object.assign({}, o.datos, { x: p.x, z: p.z, giroY: p.giro, sx: 0.06, sz: (+o.datos.sz || 0.2) + 0.1, sy: (+o.datos.sy || 2.6) + 0.2, preset: undefined, curva: 0 }));
+      A.etqVivas = [{ p: new V3(p.x, (+o.datos.y || 0) + (+o.datos.sy || 2.6) + 0.5, p.z), t: A.fmt(u) + ' + ' + A.fmt(L - u) + ' m', c: 'vivo' }];
+    },
+    up: (e?, mov?) => { if (mov > 6) return; const h = A.pickEvento(e); const o = h && h.key[0] === 'n' ? E.nuevos().get(h.key.slice(1)) : null; if (!o || tb(o.tipo) !== 'muro') { A.pista('Haz clic sobre una pared nueva.'); return; } const u = uDivision(o, h); A.limpiarPrevia(); A.etqVivas = []; partirEn(o, { u }, 'Dividir pared'); },
     fin: () => { A.limpiarPrevia(); A.etqVivas = []; }
   });
   E.agregarHerramienta('construir', { h: 'dividir', n: 'Dividir pared' });
@@ -211,8 +248,8 @@
     return `<details class="sec" open data-sec="pared"><summary>Pared paramétrica</summary><div class="campos">
       ${num('x1', 'Inicio X', s.a[0])}${num('z1', 'Inicio Z', s.a[1])}${num('x2', 'Fin X', s.b[0])}${num('z2', 'Fin Z', s.b[1])}
       ${num('curva', 'Curvatura (flecha, m)', +d.curva || 0)}${num('dividir_u', 'Dividir a (m del inicio)', s.L / 2)}
-      <p class="ayuda">${A.fmt(s.L)} m de largo · ${A.fmt(+d.sy || 0)} m de alto · ${A.fmt(+d.sz || 0)} m de grosor${nAb ? ' · ' + nAb + ' abertura' + (nAb > 1 ? 's' : '') : ''}. Arrastra las bolas azules de los extremos para estirarla; las paredes unidas la siguen.${+d.curva && nAb ? ' <b>Las puertas no abren hueco en una pared curva.</b>' : ''}</p>
-      <div class="fila"><button data-pa="dividir">Dividir aquí</button><button data-pa="dividir-centro">Dividir en el centro</button><button data-pa="cruces">Partir en los cruces</button></div></div></details>`;
+      <p class="ayuda">${A.fmt(s.L)} m de largo · ${A.fmt(+d.sy || 0)} m de alto · ${A.fmt(+d.sz || 0)} m de grosor${nAb ? ' · ' + nAb + ' abertura' + (nAb > 1 ? 's' : '') : ''}. Arrastra las bolas azules de los extremos para estirarla; las paredes unidas la siguen. <b>Tab</b>: editar sus puntos (partir, curvar, quitar).</p>
+      <div class="fila"><button data-pa="puntos" title="Tab">Editar puntos (Tab)</button><button data-pa="dividir">Dividir aquí</button><button data-pa="dividir-centro">Dividir en el centro</button><button data-pa="cruces">Partir en los cruces</button></div></div></details>`;
   }
   E.on('panel', () => {
     const c = document.querySelector('#objCuerpo [data-scope="sel"]'); if (!c) return; const s = A.sel;
@@ -222,7 +259,7 @@
   function selMuro() { if (A.sel.length !== 1 || A.sel[0][0] !== 'n') return null; const o = E.nuevos().get(A.sel[0].slice(1)); return o && tb(o.tipo) === 'muro' ? o : null; }
   document.addEventListener('change', (e?) => {
     const el = e.target; if (!el.dataset || !el.dataset.pw) return; const o = selMuro(); if (!o) return; const k = el.dataset.pw, v = parseFloat(el.value); if (!isFinite(v) || k === 'dividir_u') return;
-    if (k === 'curva') { const L = +o.datos.sx || 0; const vv = Math.sign(v) * Math.min(Math.abs(v), L / 2 * 0.98); const old = o.datos; o.datos = Object.assign({}, old, { curva: r3(vv) }); const doc = A.docActualizado(o); o.datos = old; if (doc) A.guardar([doc], { etiqueta: 'Curvar pared' }); return; }
+    if (k === 'curva') { curvar(o, { flecha: v }); return; }
     const s = seg(o.datos); const a = s.a.slice(), b = s.b.slice(); if (k === 'x1') a[0] = v; if (k === 'z1') a[1] = v; if (k === 'x2') b[0] = v; if (k === 'z2') b[1] = v;
     if (k === 'x1' || k === 'z1') moverExtremo(o.id, 0, a); else moverExtremo(o.id, 1, b);
   });
@@ -233,7 +270,8 @@
     if (a === 'dividir-centro') dividir(o.id);
     if (a === 'dividir') { const i = document.querySelector('[data-pw="dividir_u"]'); dividir(o.id, i ? parseFloat(i.value) : null); }
     if (a === 'cruces') cruces();
+    if (a === 'puntos' && window.OOParedesPuntos) OOParedesPuntos.entrar(o.id);
   });
 
-  window.OOParedes = { empujar, partesCurva, seg, desdeExtremos, moverPuntos, moverExtremo, dividir, unir, cruces, cortesPara, partir, previa, confirmar, autointerseca };
+  window.OOParedes = { partirEn, curvar, aberturasCalc, empujar, partesCurva, seg, desdeExtremos, moverPuntos, moverExtremo, dividir, unir, cruces, cortesPara, partir, previa, confirmar, autointerseca };
 })();
