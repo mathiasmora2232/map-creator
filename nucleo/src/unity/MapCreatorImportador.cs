@@ -1,11 +1,15 @@
 // Map Creator: termina de importar un mapa exportado como .unitypackage (Unity 2021 LTS o más nuevo).
 // Al importar el paquete (y cada vez que cambia su mapcreator.json) crea, una sola vez:
-//   - los materiales con el shader del pipeline del proyecto (Built-in, URP o HDRP), con color, texturas, metal y suavidad;
-//   - un prefab del mapa entero (con colisiones de malla si se pidieron) y uno por cada objeto con comportamientos o propiedades
-//     y por cada objeto nuevo (Prefabs/ y Prefabs/Objetos/); los muros y piezas de la plantilla quedan en el prefab del mapa;
-//   - una escena con el mapa (Escenas/). Si hay una escena sin guardar abierta, la escena se crea luego desde
-//     Tools > Map Creator > Crear la escena del mapa.
-// Los datos del editor (comportamientos y propiedades) quedan en el componente MapCreatorDatos de cada objeto.
+//   - los materiales con el shader del pipeline del proyecto (Built-in, URP o HDRP), con color, texturas, metal y suavidad
+//     (el terreno trae sus colores ya horneados en una textura);
+//   - el prefab del mapa (Prefabs/): colisión de malla solo en lo que se pisa o con lo que se choca (no en vegetación ni adornos
+//     chicos; las escaleras usan su rampa invisible «Escalera_Colision»), las luces del mapa y de braseros y antorchas, y las barras
+//     de vida dibujadas en los enemigos apagadas («BarraVida»);
+//   - una escena con el mapa y el ambiente del editor (sol o luna, luz ambiente, niebla) en Escenas/. Si hay una escena sin guardar
+//     abierta, se crea luego desde Tools > Map Creator > Crear la escena del mapa.
+//   - un prefab por objeto (Prefabs/Objetos/) solo si se pide: Tools > Map Creator > Crear un prefab por objeto.
+// Los datos de cada objeto quedan en el componente MapCreatorDatos: los de juego en campos (rol, vida, llave…), la posición y el giro en
+// ejes de Unity, y el JSON del editor tal cual. Los avisos de la exportación (objetos en laderas, modelos que faltaron) salen en la consola.
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using System.IO;
@@ -28,6 +32,8 @@ namespace MapCreator
         public string normal;
         public bool transparente;
         public bool recorte;
+        public bool colorDeVertices;
+        public bool terreno;
     }
 
     [System.Serializable]
@@ -35,8 +41,50 @@ namespace MapCreator
     {
         public string ruta;
         public string nombre;
+        public string nombre_completo;
         public string datos;
+        public float[] posicion;
+        public float giroY;
+        public float pendiente = -1;
+        public bool colision = true;
+        public bool con_juego;
+        public JuegoMC juego;
         public bool prefab;
+    }
+
+    [System.Serializable]
+    public class LuzMC
+    {
+        public string nombre;
+        public string tipo;
+        public float[] posicion;
+        public float[] color;
+        public float intensidad;
+        public float alcance;
+        public string de;
+        public string ruta;
+    }
+
+    [System.Serializable]
+    public class AmbienteMC
+    {
+        public bool hay;
+        public float hora;
+        public string clima;
+        public string astro;
+        public float[] direccion;
+        public float intensidad;
+        public float[] color;
+        public float[] ambiente_cielo;
+        public float[] ambiente_suelo;
+        public float ambiente_intensidad;
+        public float[] cielo_arriba;
+        public float[] cielo_horizonte;
+        public bool niebla;
+        public float[] niebla_color;
+        public float niebla_densidad;
+        public float niebla_cerca;
+        public float niebla_lejos;
     }
 
     [System.Serializable]
@@ -46,10 +94,17 @@ namespace MapCreator
         public string nombre;
         public string carpeta;
         public string fbx;
+        public string ejes;
         public bool colisiones;
+        public bool prefabs_objetos;
         public string[] normales;
         public MaterialMC[] materiales;
         public ObjetoMC[] objetos;
+        public string[] solo_colision;
+        public string[] sin_colision;
+        public LuzMC[] luces;
+        public AmbienteMC ambiente;
+        public string[] avisos;
     }
 
     [InitializeOnLoad]
@@ -92,6 +147,16 @@ namespace MapCreator
             }
         }
 
+        [MenuItem("Tools/Map Creator/Crear un prefab por objeto")]
+        static void PrefabsPorObjeto()
+        {
+            foreach (var guid in AssetDatabase.FindAssets("mapcreator t:TextAsset"))
+            {
+                var ruta = AssetDatabase.GUIDToAssetPath(guid);
+                if (ruta.EndsWith("/mapcreator.json")) Importar(ruta, true, true);
+            }
+        }
+
         [MenuItem("Tools/Map Creator/Crear la escena del mapa")]
         static void CrearEscenas()
         {
@@ -106,7 +171,7 @@ namespace MapCreator
             }
         }
 
-        public static void Importar(string rutaManifiesto, bool forzar)
+        public static void Importar(string rutaManifiesto, bool forzar, bool prefabsObjetos = false)
         {
             var texto = File.ReadAllText(rutaManifiesto);
             var m = JsonUtility.FromJson<ManifiestoMC>(texto);
@@ -153,21 +218,61 @@ namespace MapCreator
 
             // 3. Prefab del mapa (con colisiones y datos) y uno por objeto
             Carpeta(m.carpeta, "Prefabs");
-            Carpeta(m.carpeta + "/Prefabs", "Objetos");
+            if (prefabsObjetos || m.prefabs_objetos) Carpeta(m.carpeta + "/Prefabs", "Objetos");
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(modelo);
             PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
             inst.name = m.nombre;
+            // barras de vida dibujadas en los enemigos: en el juego la barra es otra
+            foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("BarraVida")) t.gameObject.SetActive(false);
+            // piezas de solo colisión (rampas de escalera): colisión sin dibujo
+            var solo = new HashSet<Transform>();
+            foreach (var r in m.solo_colision ?? new string[0])
+            {
+                var t = Buscar(inst.transform, r);
+                if (t == null) continue;
+                solo.Add(t);
+                var mr = t.GetComponent<MeshRenderer>();
+                if (mr != null) Object.DestroyImmediate(mr);
+                if (t.GetComponent<Collider>() == null && t.GetComponent<MeshFilter>() != null) t.gameObject.AddComponent<MeshCollider>();
+            }
             if (m.colisiones)
+            {
+                var sin = new HashSet<Transform>();
+                foreach (var r in m.sin_colision ?? new string[0])
+                {
+                    var t = Buscar(inst.transform, r);
+                    if (t != null) sin.Add(t);
+                }
                 foreach (var mf in inst.GetComponentsInChildren<MeshFilter>(true))
-                    if (mf.GetComponent<Collider>() == null) mf.gameObject.AddComponent<MeshCollider>();
+                {
+                    if (solo.Contains(mf.transform) || mf.GetComponent<Collider>() != null || Dentro(mf.transform, sin)) continue;
+                    var mr = mf.GetComponent<Renderer>();
+                    if (mr != null && Mathf.Max(mr.bounds.size.x, mr.bounds.size.y, mr.bounds.size.z) < 0.4f) continue; // adornos chicos
+                    mf.gameObject.AddComponent<MeshCollider>();
+                }
+            }
+            Luces(inst.transform, m);
+            foreach (var a in m.avisos ?? new string[0]) Debug.LogWarning("Map Creator («" + m.nombre + "»): " + a);
             var usados = new HashSet<string>();
             var objetos = new List<KeyValuePair<Transform, string>>();
+            var conPrefabs = prefabsObjetos || m.prefabs_objetos;
             foreach (var o in m.objetos ?? new ObjetoMC[0])
             {
                 var t = Buscar(inst.transform, o.ruta);
                 if (t == null) continue;
-                if (!string.IsNullOrEmpty(o.datos)) t.gameObject.AddComponent<MapCreatorDatos>().json = o.datos;
-                if (!o.prefab) continue;
+                if (!string.IsNullOrEmpty(o.datos) || o.con_juego)
+                {
+                    var d = t.gameObject.AddComponent<MapCreatorDatos>();
+                    d.json = o.datos;
+                    d.nombreCompleto = string.IsNullOrEmpty(o.nombre_completo) ? o.nombre : o.nombre_completo;
+                    if (o.posicion != null && o.posicion.Length == 3) d.posicion = new Vector3(o.posicion[0], o.posicion[1], o.posicion[2]);
+                    d.giroY = o.giroY;
+                    d.pendiente = o.pendiente;
+                    d.conJuego = o.con_juego;
+                    if (o.con_juego && o.juego != null) d.juego = o.juego;
+                }
+                if (!o.prefab || !conPrefabs) continue;
                 var nombre = Limpio(o.nombre);
                 var unico = nombre;
                 for (var k = 2; !usados.Add(unico); k++) unico = nombre + "_" + k;
@@ -197,13 +302,94 @@ namespace MapCreator
                       " prefabs de objetos y el prefab del mapa en " + m.carpeta + ".");
         }
 
+        static bool Dentro(Transform t, HashSet<Transform> conjunto)
+        {
+            for (var p = t; p != null; p = p.parent)
+                if (conjunto.Contains(p)) return true;
+            return false;
+        }
+
+        static Color Col(float[] c, Color defecto)
+        {
+            return c != null && c.Length >= 3 ? new Color(c[0], c[1], c[2]) : defecto;
+        }
+
+        // Luces del mapa y de los objetos que dan luz (braseros, antorchas…), en un hijo «Luces» del mapa.
+        static void Luces(Transform raiz, ManifiestoMC m)
+        {
+            if (m.luces == null || m.luces.Length == 0) return;
+            var g = new GameObject("Luces");
+            g.transform.SetParent(raiz, false);
+            foreach (var l in m.luces)
+            {
+                var o = new GameObject(string.IsNullOrEmpty(l.nombre) ? "Luz" : l.nombre);
+                o.transform.SetParent(g.transform, false);
+                if (l.posicion != null && l.posicion.Length == 3) o.transform.localPosition = new Vector3(l.posicion[0], l.posicion[1], l.posicion[2]);
+                var luz = o.AddComponent<Light>();
+                luz.type = l.tipo == "spot" ? LightType.Spot : l.tipo == "directional" ? LightType.Directional : LightType.Point;
+                luz.color = Col(l.color, Color.white);
+                luz.intensity = Mathf.Clamp(l.intensidad, 0.2f, 8f);
+                luz.range = l.alcance > 0 ? l.alcance : 10f;
+                luz.shadows = LightShadows.None;
+            }
+        }
+
+        // Ambiente del editor: sol o luna (dirección, color, intensidad), luz ambiente de tres colores y niebla.
+        static void Ambiente(ManifiestoMC m, UnityEngine.SceneManagement.Scene escena)
+        {
+            var a = m.ambiente;
+            if (a == null || !a.hay) return;
+            Light sol = null;
+            foreach (var r in escena.GetRootGameObjects())
+                foreach (var l in r.GetComponentsInChildren<Light>(true))
+                    if (sol == null && l.type == LightType.Directional) sol = l;
+            if (sol == null) sol = new GameObject(a.astro == "luna" ? "Luna" : "Sol").AddComponent<Light>();
+            sol.type = LightType.Directional;
+            sol.name = a.astro == "luna" ? "Luna" : "Sol";
+            if (a.direccion != null && a.direccion.Length == 3)
+            {
+                var hacia = new Vector3(a.direccion[0], a.direccion[1], a.direccion[2]);
+                if (hacia.sqrMagnitude > 1e-6f) sol.transform.rotation = Quaternion.LookRotation(-hacia.normalized);
+            }
+            sol.color = Col(a.color, Color.white);
+            sol.intensity = Mathf.Clamp(a.intensidad * 1.5f, 0.05f, 3f);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            var k = Mathf.Clamp(a.ambiente_intensidad * 1.6f, 0.15f, 1.5f);
+            RenderSettings.ambientSkyColor = Col(a.ambiente_cielo, Color.gray) * k;
+            RenderSettings.ambientEquatorColor = Col(a.cielo_horizonte, Color.gray) * k;
+            RenderSettings.ambientGroundColor = Col(a.ambiente_suelo, Color.gray) * k;
+            RenderSettings.fog = a.niebla;
+            if (a.niebla)
+            {
+                RenderSettings.fogColor = Col(a.niebla_color, Color.gray);
+                if (a.niebla_densidad > 0)
+                {
+                    RenderSettings.fogMode = FogMode.ExponentialSquared;
+                    RenderSettings.fogDensity = a.niebla_densidad;
+                }
+                else
+                {
+                    RenderSettings.fogMode = FogMode.Linear;
+                    RenderSettings.fogStartDistance = a.niebla_cerca;
+                    RenderSettings.fogEndDistance = a.niebla_lejos > a.niebla_cerca ? a.niebla_lejos : a.niebla_cerca + 100;
+                }
+            }
+        }
+
         static void Escena(ManifiestoMC m, GameObject prefab, NewSceneMode modo)
         {
             Carpeta(m.carpeta, "Escenas");
+            var antes = EditorSceneManager.GetActiveScene();
             var escena = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, modo);
+            if (modo == NewSceneMode.Additive) EditorSceneManager.SetActiveScene(escena); // el ambiente (RenderSettings) es de la escena activa
+            Ambiente(m, escena);
             PrefabUtility.InstantiatePrefab(prefab, escena);
             EditorSceneManager.SaveScene(escena, m.carpeta + "/Escenas/" + m.nombre + ".unity");
-            if (modo == NewSceneMode.Additive) EditorSceneManager.CloseScene(escena, true);
+            if (modo == NewSceneMode.Additive)
+            {
+                if (antes.IsValid() && antes.isLoaded) EditorSceneManager.SetActiveScene(antes);
+                EditorSceneManager.CloseScene(escena, true);
+            }
         }
 
         static void Rellenar(Material mat, MaterialMC mm)
