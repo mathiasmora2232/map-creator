@@ -34,6 +34,7 @@ services:
       OO_ADMINS: ${OO_ADMINS:-}
       OO_CLAVE_SERVIDOR: ${OO_CLAVE_SERVIDOR:-}
       OO_URL_PUBLICA: ${OO_URL_PUBLICA:-}
+      OO_COMMIT: ${OO_COMMIT:-}   # commit corto del despliegue (versión en /api/salud y en el panel)
       OO_IP_CABECERA: ${OO_IP_CABECERA:-}
       # Correo: sin SMTP_HOST queda desactivado. En producción las inyecta el panel desde la bóveda (map-creator-app).
       SMTP_HOST: ${SMTP_HOST:-}

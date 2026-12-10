@@ -10,7 +10,9 @@
     "tipos": "tsc -p tsconfig.json --noEmit && tsc -p editor/tsconfig.json --noEmit",
     "tipos:sitio": "tsc -p tsconfig.json --noEmit",
     "tipos:editor": "tsc -p editor/tsconfig.json --noEmit",
-    "check": "npm run tipos && npm run build"
+    "check": "npm run tipos && npm run build",
+    "novedades": "node scripts/novedades.mjs borrador --escribir",
+    "novedades:comprobar": "node scripts/novedades.mjs comprobar --base origin/production"
   },
   "devDependencies": {
     "@types/three": "0.170.0",

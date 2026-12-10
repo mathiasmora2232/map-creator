@@ -220,8 +220,24 @@ modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con e
 ## Biblioteca
 
 - **Mapas**: las plantillas (del sistema y las publicadas). `guardar_plantilla` guarda un mapa como plantilla privada (publicarla es cosa de la persona); `crear_mapa(plantilla=<id>)` crea uno desde ella.
-- **Assets**: modelos GLB, siempre privados al crearlos. **Nada publica solo, tampoco la IA**: `crear_asset`, `editar_asset` y `guardar_plantilla` nunca publican. Publicar lo hace la persona (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`), que antes ve cómo lo verán los demás. `colocar_asset(asset=<id>)` lo copia al mapa la primera vez (catálogo del editor → Importados → Biblioteca) y lo coloca.
+- **Assets**: modelos GLB, siempre privados al crearlos (`crear_asset`, `crear_personaje` y `guardar_plantilla` nunca publican). **Nada publica solo**: la persona publica en la web (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`) o se lo pide a la IA, que usa `publicar_assets` (abajo). `colocar_asset(asset=<id>)` lo copia al mapa la primera vez (catálogo del editor → Importados → Biblioteca) y lo coloca.
 - **Publicar** = compartir dentro del sitio: lo ven solo las personas con cuenta (todas las rutas de la biblioteca, miniaturas y archivos piden sesión; `/robots.txt` y `X-Robots-Tag` cierran el paso a los buscadores). Vale para assets y mapas.
+- **Publicar desde el MCP** (`publicar_assets`, encargo en `docs/mcp/ENCARGO_PUBLICAR.md`, lógica en `api/app/publicar.py`):
+  - Modelos, piezas y personajes **propios** (aunque seas admin), con el nivel «publicar» de su sección y el **permiso «Publicar» del token**:
+    `tokens_api.publicar` y `oauth_conexiones.publicar` (migración 026), apagado por defecto; la persona lo enciende en Cuenta → Conexiones
+    («Puede publicar», `PATCH /api/cuenta/tokens/{id}` o `/api/cuenta/conexiones/{id}`). El MCP lo lee en cada llamada (claim `publicar`
+    del `AccessToken`). Sin él: error que dice cuál falta y dónde se activa. El chat del panel no publica. Despublicar y `dry_run` no lo piden.
+  - Antes de publicar: nombre, descripción, categoría (no «general»), subcategoría (modelos) y ≥ 2 etiquetas (personajes: nombre y
+    descripción); miniatura (si falta, se dibuja con el render de `renderizar_asset`; un .glb subido sin miniatura se rechaza); revisión
+    del modelo (`modelos.revisar` sin arreglar: nada pendiente) y tope de triángulos; un personaje, su modelo armado. Lo que falla no se publica y dice por qué.
+  - Respuesta por id: `publicado`, `actualizado`, `ya_publicado`, `despublicado`, `ya_privado` o `rechazado` (`motivos`); con `dry_run`,
+    `se_publicaria`, `se_actualizaria` o `se_despublicaria`.
+  - Ya publicado con cambios sin publicar (modelos y personajes; se compara el archivo con el de la versión pública): `actualizar_publica`
+    true publica la versión nueva, false deja la anterior; sin él, aviso que pregunta. Las piezas no tienen versión fija: cambiar una publicada avisa.
+  - Historial: `asset_publicaciones` (web y MCP: acción, versión, usuario, vía, fecha), en `ver_asset`, `ver_historial(asset)` e
+    `historial_personaje`; la auditoría apunta `asset_publicar`… con `via: mcp`. `listar_assets` y `ver_asset` dan `publicacion` y `publicado_en`.
+  - `editar_asset(publicar=true|false)` usa la misma lógica, después de los demás cambios (completa la ficha y publica en una llamada).
+  - Prueba: `api/pruebas/prueba_mcp_publicar.py` (y el permiso OAuth en `prueba_oauth.py`, el interruptor en `sitio/pruebas/prueba_conexiones_nav.mjs`).
 - **Versiones fijas**: publicar guarda una copia (`asset_versiones`). Quien añade un asset de otro a su catálogo (`catalogo_usuario`) se queda con esa versión y ve «hay versión nueva»; nunca cambia sola. Despublicar o borrar no rompe nada: los mapas guardan su copia.
 - **Bibliotecas**: assets y mapas, cada una con Base (lo del sistema), Comunidad (lo publicado por otros) y Lo mío. `listar_assets(de=…)`; `GET /api/biblioteca/assets?biblioteca=base|comunidad|mio` y `GET /api/biblioteca/mapas/{base|comunidad|mio}`.
 - **Ficha**: categoría, subcategoría, uso (puerta, ventana, baranda, mueble…), apoyo (suelo, pared, techo, mesa, agua), estilo, materiales, licencia y versión. El servidor propone la ficha sin IA (`POST /api/biblioteca/ficha-propuesta`, por palabras y materiales) y la persona la corrige. Los assets con uso puerta o ventana salen en Construir → Mis assets y se ponen en una pared como las de siempre.

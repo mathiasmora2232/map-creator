@@ -43,7 +43,7 @@ await ir('/personajes');
 ok(await listo(), 'la página arma el personaje inicial con el motor (worker)');
 const t0 = await ms(); ok(t0 > 0 && t0 < 20000, `tiempo de armado en WebAssembly: ${t0} ms`);
 await dormir(800); await foto('01-nuevo');
-ok(await js(`return document.querySelectorAll('#pjCuerpo input[type=range]').length === 13 && document.querySelectorAll('#pjAnims button').length === 5`), 'controles de cuerpo (13) y las 5 animaciones');
+ok(await js(`return document.querySelectorAll('#pjCuerpo input[type=range]').length === 13 && document.querySelectorAll('#pjAnims button').length === 9`), 'controles de cuerpo (13) y las 9 animaciones');
 
 /* ── cambiar cuerpo, pelo, ropa y colores */
 await js(`const r=document.getElementById('pj-sexo'); r.value='1'; r.dispatchEvent(new Event('input',{bubbles:true})); r.dispatchEvent(new Event('change',{bubbles:true}));
@@ -84,6 +84,49 @@ const exp = await js(`const glb=new Uint8Array(await (await fetch('/api/personaj
 ok(exp.glb === 'glTF' && (exp.fbx || '').startsWith('Kaydara FBX Binary'), `FBX con el motor (${exp.fbxKB} KB)`);
 ok(exp.up && exp.up[0] === 0x1f && exp.up[1] === 0x8b, '.unitypackage (gzip) con el motor');
 await clic('[data-a="exportar"]'); await dormir(200); await foto('05-exportar'); await clic('[data-a="exportar"]');
+
+/* ── para juegos (Unity): el Mago reducido con LODs, textura, Humanoid, bucles, datos de juego y su importador versionado */
+const MAGO = { cuerpo: { altura_m: 1.82, edad: 0.95 }, pelo: 'largo', barba: 'larga', colores: { pelo: '#d8d8d8', barba: '#d0d0d0' },
+  ropa: [{ pieza: 'abrigo', color: '#5a4636' }, { pieza: 'camisa' }, { pieza: 'pantalon' }, { pieza: 'botas' }, { pieza: 'guantes' }, { pieza: 'cinturon' }, { pieza: 'sombrero', color: '#3a3550' }],
+  juego: { rol: 'enemigo', clase: 'Hechicero', vida: 150 } };
+const juego = await js(`const w=new Worker('/sitio/js/personajes_motor.js'); const pedir=(m)=>new Promise(ok=>{w.onmessage=e=>ok(e.data); w.postMessage(m);});
+  const t0=performance.now(); const u=await pedir({id:1,tipo:'exportar',formato:'unitypackage',parametros:${JSON.stringify(MAGO)},nombre:'Mago anciano',triangulos:20000,lods:true});
+  const ms=Math.round(performance.now()-t0); const f=await pedir({id:2,tipo:'exportar',formato:'fbx',parametros:${JSON.stringify(MAGO)},nombre:'Mago',triangulos:10000,lods:false});
+  const g=await pedir({id:3,tipo:'exportar',formato:'glb',parametros:${JSON.stringify(MAGO)},nombre:'Mago',triangulos:0,lods:false}); w.terminate();
+  if (u.error) return {err:u.error};
+  // leer el tar.gz: rutas, personaje.json y el .meta del FBX
+  const tar=new Uint8Array(await new Response(new Blob([u.datos]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const ent={}; for (let o=0;o+512<=tar.length;) { const nom=new TextDecoder().decode(tar.slice(o,o+100)).replace(/\0.*$/s,''); if(!nom) break;
+    const tam=parseInt(new TextDecoder().decode(tar.slice(o+124,o+136)).replace(/\0.*$/s,'').trim()||'0',8); ent[nom]=tar.slice(o+512,o+512+tam); o+=512+Math.ceil(tam/512)*512; }
+  const txt=(b)=>new TextDecoder().decode(b); const rutas={}; for (const k in ent) if (k.endsWith('/pathname')) rutas[txt(ent[k])]=k.replace('pathname','');
+  const de=(r,q)=>rutas[r]&&ent[rutas[r]+q]; const c='Assets/MapCreator/Personajes/Mago_anciano';
+  const man=JSON.parse(txt(de(c+'/personaje.json','asset')||new Uint8Array()));
+  return {ms, kb:Math.round(u.datos.byteLength/1024), man, meta: txt(de(c+'/Mago_anciano.fbx','asset.meta')||new Uint8Array()),
+    imp: !!de('Assets/MapCreator/Editor/MapCreatorPersonajes_v1.cs','asset'), mapas: !!rutas['Assets/MapCreator/Editor/MapCreatorImportador.cs'],
+    tex: man.textura && (de(man.textura,'asset')||[]).length, fbx: f.datos && txt(f.datos.slice(0,18)), glb: g.datos && txt(g.datos.slice(0,4))}`);
+ok(!juego.err && juego.man.tipo === 'personaje' && juego.man.importador === 1, `paquete de Unity para juegos (${juego.kb} KB en ${juego.ms} ms)` + (juego.err ? ': ' + juego.err : ''));
+ok(juego.man && juego.man.triangulos[0] <= 21500 && juego.man.triangulos.length === 3 && juego.man.mallas[2] === 'Mago_anciano_LOD2', 'reducido a ~20 000 triángulos con LOD0, LOD1 y LOD2: ' + (juego.man && juego.man.triangulos.join(' / ')));
+ok(/animationType: 3/.test(juego.meta) && /avatarSetup: 1/.test(juego.meta), 'el FBX se importa como Humanoid (.meta)');
+const bucle = juego.man ? Object.fromEntries(juego.man.animaciones.map(a => [a.nombre, a.bucle])) : {};
+ok(bucle.quieto && bucle.caminar && bucle.correr && bucle.morir === false && 'golpeado' in bucle && 'atacar' in bucle, 'bucle en quieto, caminar y correr; atacar, golpeado y morir de una vez');
+ok(juego.man && juego.man.juego.rol === 'enemigo' && juego.man.juego.vida === 150 && juego.man.juego.animaciones.atacar === 'lanzar_hechizo', 'datos de juego y mapa de animaciones (el hechicero ataca con un hechizo)');
+ok(juego.tex > 1000 && juego.man.materiales.every(m => m.textura === juego.man.textura && m.colorDeVertices), 'textura de color horneada para todos los materiales');
+ok(juego.imp && !juego.mapas, 'trae su importador versionado (MapCreatorPersonajes_v1.cs) y no el de mapas');
+ok((juego.fbx || '').startsWith('Kaydara FBX Binary') && juego.glb === 'glTF', 'también FBX (textura dentro) y GLB para juegos');
+// en la página: calidad al exportar y pestaña Juego (se guarda con el personaje)
+await clic('[data-a="exportar"]'); await dormir(200);
+ok(await js(`return document.querySelectorAll('#pjCalidad option').length === 4 && document.getElementById('pjCalidad').value === '20000' && !!document.getElementById('pjLods')`), 'el menú Exportar deja elegir la calidad y los LODs');
+await foto('05b-exportar-calidad'); await clic('[data-a="exportar"]');
+await clic('[data-pestana="juego"]'); await dormir(200);
+await js(`const r=document.getElementById('pjRol'); r.value='enemigo'; r.dispatchEvent(new Event('input',{bubbles:true}));
+  const c=document.getElementById('pjClase'); c.value='Hechicero'; c.dispatchEvent(new Event('input',{bubbles:true}));
+  const v=document.getElementById('pjVida'); v.value='150'; v.dispatchEvent(new Event('input',{bubbles:true})); return 1`);
+await foto('05c-juego');
+await clic('#pjGuardarBtn'); await hasta(`return document.getElementById('pjEstado').textContent.startsWith('Guardado')`, 60000);
+const gj = await js(J + `return (await pe('/api/personajes/${id}')).parametros.juego`);
+ok(gj && gj.rol === 'enemigo' && gj.clase === 'Hechicero' && gj.vida === 150, 'rol, clase y vida se guardan con el personaje');
+await js(`document.querySelector('[data-anim="morir"]')?.click(); return 1`); await dormir(1500); await foto('05d-morir');
+await clic('[data-pestana="cuerpo"]');
 
 /* ── historial: un segundo guardado y volver */
 await clic('[data-pestana="pelo"]'); await clic('[data-barba="ninguna"]'); await clic('[data-pelo="coleta"]'); await dormir(300); await listo();

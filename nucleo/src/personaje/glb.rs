@@ -1,8 +1,10 @@
 //! Escribe el personaje como GLB 2.0: un nodo raíz, el esqueleto (un nodo por hueso, rotación nula en reposo), una malla con piel
 //! por parte (colores por vértice, JOINTS_0/WEIGHTS_0) y las animaciones (rotaciones de los huesos y posición de Hips).
 
-use super::cuerpo::HUESOS;
-use super::Modelo;
+use super::animacion::Clip;
+use super::cuerpo::{Esqueleto, HUESOS};
+use super::ropa::Mat;
+use super::{Modelo, Parte};
 use crate::json;
 use std::fmt::Write;
 
@@ -133,8 +135,72 @@ fn plano3(v: &[[f64; 3]]) -> Vec<f32> {
     v.iter().flat_map(|p| p.iter().map(|x| *x as f32)).collect()
 }
 
-/// GLB del modelo. `nombre`: el del nodo raíz.
+/// Una primitiva: una parte (malla, color, piel) con su material y, si la hay, su UV (origen arriba a la izquierda).
+pub struct PrimGlb<'a> {
+    pub parte: &'a Parte,
+    pub uv: Option<&'a [[f32; 2]]>,
+    pub material: usize,
+}
+
+/// Una malla con piel: un nodo hijo de la raíz con varias primitivas (en FBX y Unity, una malla con submallas).
+pub struct MallaGlb<'a> {
+    pub nombre: String,
+    pub prims: Vec<PrimGlb<'a>>,
+}
+
+pub struct MaterialGlb {
+    pub nombre: String,
+    pub mat: Mat,
+    /// usa la textura del GLB (color horneado)
+    pub textura: bool,
+}
+
+/// GLB del modelo. `nombre`: el del nodo raíz. Una malla por parte, cada una con su material.
 pub fn escribir(m: &Modelo, nombre: &str) -> Vec<u8> {
+    let mallas: Vec<MallaGlb> = m
+        .partes
+        .iter()
+        .enumerate()
+        .map(|(i, pt)| MallaGlb {
+            nombre: pt.nombre.clone(),
+            prims: vec![PrimGlb {
+                parte: pt,
+                uv: None,
+                material: i,
+            }],
+        })
+        .collect();
+    let materiales: Vec<MaterialGlb> = m
+        .partes
+        .iter()
+        .map(|pt| MaterialGlb {
+            nombre: pt.nombre.clone(),
+            mat: pt.mat,
+            textura: false,
+        })
+        .collect();
+    escribir_con(
+        &m.esq,
+        &m.clips,
+        &mallas,
+        &materiales,
+        None,
+        nombre,
+        "{\"oo_personaje\":1}",
+    )
+}
+
+/// GLB general: esqueleto, mallas (con piel), materiales, una imagen opcional (`(nombre, png)`) y animaciones.
+/// `extras`: el JSON de `extras` del nodo raíz.
+pub fn escribir_con(
+    e: &Esqueleto,
+    clips_: &[Clip],
+    lista: &[MallaGlb],
+    mats: &[MaterialGlb],
+    imagen: Option<(&str, &[u8])>,
+    nombre: &str,
+    extras: &str,
+) -> Vec<u8> {
     let mut b = Buf {
         datos: Vec::new(),
         vistas: String::new(),
@@ -142,9 +208,8 @@ pub fn escribir(m: &Modelo, nombre: &str) -> Vec<u8> {
         nv: 0,
         na: 0,
     };
-    let e = &m.esq;
     let nh = HUESOS.len();
-    // nodos: 0 raíz, 1..=nh huesos, luego una malla por parte
+    // nodos: 0 raíz, 1..=nh huesos, luego un nodo por malla
     let mut nodos = String::new();
     nodos.push_str("{\"name\":");
     json::texto(
@@ -156,10 +221,10 @@ pub fn escribir(m: &Modelo, nombre: &str) -> Vec<u8> {
         },
     );
     nodos.push_str(",\"children\":[1");
-    for i in 0..m.partes.len() {
+    for i in 0..lista.len() {
         let _ = write!(nodos, ",{}", nh + 1 + i);
     }
-    nodos.push_str("],\"extras\":{\"oo_personaje\":1}}");
+    let _ = write!(nodos, "],\"extras\":{extras}}}");
     for (i, (n, padre)) in HUESOS.iter().enumerate() {
         let t = match padre {
             Some(p) => super::sdf::sub(e.pos[i], e.pos[*p]),
@@ -209,67 +274,100 @@ pub fn escribir(m: &Modelo, nombre: &str) -> Vec<u8> {
     let a_ibm = b.f32s(&ibm, None, "MAT4", 16, false);
 
     let mut mallas = String::new();
-    let mut materiales = String::new();
-    for (i, pt) in m.partes.iter().enumerate() {
-        let pos = b.f32s(&plano3(&pt.malla.pos), Some(34962), "VEC3", 3, true);
-        let nor = b.f32s(&plano3(&pt.malla.nor), Some(34962), "VEC3", 3, false);
-        // colores en u16 normalizado (VEC4: glTF pide elementos alineados a 4 bytes) y pesos en u8 normalizado: un 30 % menos por vértice
-        let mut cb: Vec<u8> = Vec::with_capacity(pt.color.len() * 8);
-        for c in &pt.color {
-            for x in [c[0], c[1], c[2], 1.0] {
-                cb.extend_from_slice(&((x.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes());
+    for (i, ml) in lista.iter().enumerate() {
+        let mut prims = String::new();
+        for (k, pr) in ml.prims.iter().enumerate() {
+            let pt = pr.parte;
+            let pos = b.f32s(&plano3(&pt.malla.pos), Some(34962), "VEC3", 3, true);
+            let nor = b.f32s(&plano3(&pt.malla.nor), Some(34962), "VEC3", 3, false);
+            // colores en u16 normalizado (VEC4: glTF pide elementos alineados a 4 bytes) y pesos en u8 normalizado: un 30 % menos por vértice
+            let mut cb: Vec<u8> = Vec::with_capacity(pt.color.len() * 8);
+            for c in &pt.color {
+                for x in [c[0], c[1], c[2], 1.0] {
+                    cb.extend_from_slice(
+                        &((x.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes(),
+                    );
+                }
             }
-        }
-        let vc = b.vista(&cb, Some(34962));
-        let col = b.acceso(vc, U16, pt.color.len(), "VEC4", None, true);
-        let jb: Vec<u8> = pt.huesos.iter().flat_map(|h| h.iter().copied()).collect();
-        let vj = b.vista(&jb, Some(34962));
-        let jo = b.acceso(vj, U8, pt.huesos.len(), "VEC4", None, false);
-        let wb: Vec<u8> = pt.pesos.iter().flat_map(|w| pesos_u8(*w)).collect();
-        let vw = b.vista(&wb, Some(34962));
-        let we = b.acceso(vw, U8, pt.pesos.len(), "VEC4", None, true);
-        let mut ib = Vec::with_capacity(pt.malla.tri.len() * 12);
-        for t in &pt.malla.tri {
-            for x in t {
-                ib.extend_from_slice(&x.to_le_bytes());
+            let vc = b.vista(&cb, Some(34962));
+            let col = b.acceso(vc, U16, pt.color.len(), "VEC4", None, true);
+            let jb: Vec<u8> = pt.huesos.iter().flat_map(|h| h.iter().copied()).collect();
+            let vj = b.vista(&jb, Some(34962));
+            let jo = b.acceso(vj, U8, pt.huesos.len(), "VEC4", None, false);
+            let wb: Vec<u8> = pt.pesos.iter().flat_map(|w| pesos_u8(*w)).collect();
+            let vw = b.vista(&wb, Some(34962));
+            let we = b.acceso(vw, U8, pt.pesos.len(), "VEC4", None, true);
+            let mut ib = Vec::with_capacity(pt.malla.tri.len() * 12);
+            for t in &pt.malla.tri {
+                for x in t {
+                    ib.extend_from_slice(&x.to_le_bytes());
+                }
             }
+            let vi = b.vista(&ib, Some(34963));
+            let ind = b.acceso(vi, U32, pt.malla.tri.len() * 3, "SCALAR", None, false);
+            let uv = pr.uv.map(|uv| {
+                let v: Vec<f32> = uv.iter().flat_map(|c| [c[0], c[1]]).collect();
+                b.f32s(&v, Some(34962), "VEC2", 2, false)
+            });
+            if k > 0 {
+                prims.push(',');
+            }
+            let _ = write!(
+                prims,
+                "{{\"attributes\":{{\"POSITION\":{pos},\"NORMAL\":{nor},\"COLOR_0\":{col},\"JOINTS_0\":{jo},\"WEIGHTS_0\":{we}"
+            );
+            if let Some(uv) = uv {
+                let _ = write!(prims, ",\"TEXCOORD_0\":{uv}");
+            }
+            let _ = write!(prims, "}},\"indices\":{ind},\"material\":{}}}", pr.material);
         }
-        let vi = b.vista(&ib, Some(34963));
-        let ind = b.acceso(vi, U32, pt.malla.tri.len() * 3, "SCALAR", None, false);
         if i > 0 {
             mallas.push(',');
-            materiales.push(',');
-            nodos.push(',');
-        } else {
-            nodos.push(',');
         }
         mallas.push_str("{\"name\":");
-        json::texto(&mut mallas, &pt.nombre);
-        let _ = write!(
-            mallas,
-            ",\"primitives\":[{{\"attributes\":{{\"POSITION\":{pos},\"NORMAL\":{nor},\"COLOR_0\":{col},\"JOINTS_0\":{jo},\"WEIGHTS_0\":{we}}},\"indices\":{ind},\"material\":{i}}}]}}"
-        );
+        json::texto(&mut mallas, &ml.nombre);
+        let _ = write!(mallas, ",\"primitives\":[{prims}]}}");
+        nodos.push_str(",{\"name\":");
+        json::texto(&mut nodos, &ml.nombre);
+        let _ = write!(nodos, ",\"mesh\":{i},\"skin\":0}}");
+    }
+    let mut materiales = String::new();
+    for (i, mt) in mats.iter().enumerate() {
+        if i > 0 {
+            materiales.push(',');
+        }
         materiales.push_str("{\"name\":");
-        json::texto(&mut materiales, &pt.nombre);
+        json::texto(&mut materiales, &mt.nombre);
         materiales.push_str(",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,");
-        json::num(&mut materiales, pt.mat.opacidad);
-        materiales.push_str("],\"metallicFactor\":");
-        json::num(&mut materiales, pt.mat.metal);
+        json::num(&mut materiales, mt.mat.opacidad);
+        materiales.push(']');
+        if mt.textura && imagen.is_some() {
+            materiales.push_str(",\"baseColorTexture\":{\"index\":0}");
+        }
+        materiales.push_str(",\"metallicFactor\":");
+        json::num(&mut materiales, mt.mat.metal);
         materiales.push_str(",\"roughnessFactor\":");
-        json::num(&mut materiales, pt.mat.rugosidad);
+        json::num(&mut materiales, mt.mat.rugosidad);
         materiales.push('}');
-        if pt.mat.opacidad < 0.999 {
+        if mt.mat.opacidad < 0.999 {
             materiales.push_str(",\"alphaMode\":\"BLEND\"");
         }
         materiales.push('}');
-        nodos.push_str("{\"name\":");
-        json::texto(&mut nodos, &pt.nombre);
-        let _ = write!(nodos, ",\"mesh\":{i},\"skin\":0}}");
+    }
+    let mut texturas = String::new();
+    if let Some((nom, png)) = imagen {
+        let vi = b.vista(png, None);
+        texturas.push_str(",\"images\":[{\"name\":");
+        json::texto(&mut texturas, nom);
+        let _ = write!(
+            texturas,
+            ",\"mimeType\":\"image/png\",\"bufferView\":{vi}}}],\"samplers\":[{{\"magFilter\":9729,\"minFilter\":9729,\"wrapS\":33071,\"wrapT\":33071}}],\"textures\":[{{\"sampler\":0,\"source\":0}}]"
+        );
     }
 
     // animaciones
     let mut anims = String::new();
-    for (ci, clip) in m.clips.iter().enumerate() {
+    for (ci, clip) in clips_.iter().enumerate() {
         let n = clip.rot.len();
         let tiempos: Vec<f32> = (0..n)
             .map(|k| (clip.duracion * k as f64 / (n - 1).max(1) as f64) as f32)
@@ -340,7 +438,7 @@ pub fn escribir(m: &Modelo, nombre: &str) -> Vec<u8> {
     let _ = write!(
         j,
         "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Map Creator · personajes\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\
-         \"nodes\":[{nodos}],\"meshes\":[{mallas}],\"materials\":[{materiales}],\
+         \"nodes\":[{nodos}],\"meshes\":[{mallas}],\"materials\":[{materiales}]{texturas},\
          \"skins\":[{{\"name\":\"Esqueleto\",\"joints\":[{juntas}],\"skeleton\":1,\"inverseBindMatrices\":{a_ibm}}}],\
          \"animations\":[{anims}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         b.accesos,
@@ -383,7 +481,7 @@ mod pruebas {
             assert!(e.mallas.iter().any(|m| m.nombre == "camiseta"));
             assert_eq!(e.pieles.len(), 1);
             assert_eq!(e.pieles[0].juntas.len(), super::HUESOS.len());
-            assert_eq!(e.animaciones.len(), 5);
+            assert_eq!(e.animaciones.len(), 9);
             assert!(e
                 .mallas
                 .iter()
@@ -416,7 +514,7 @@ mod pruebas {
                 .iter()
                 .filter(|n| n.nombre == "AnimationStack")
                 .count(),
-            5
+            9
         );
         // .unitypackage: el FBX va como humanoide con sus animaciones
         let up =

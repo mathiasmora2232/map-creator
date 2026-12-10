@@ -1,6 +1,6 @@
 /* Map Creator: Personajes (/personajes). Crear y guardar personas realistas con parámetros (cuerpo, cara, colores, pelo, ropa y
    accesorios), con esqueleto humanoide y las animaciones quieto, caminar, correr, sentarse y saludar. El modelo lo arma el motor de Rust
-   (nucleo/src/personaje) en un worker; aquí solo se ve con three y se guarda o exporta (GLB, FBX y .unitypackage con nucleo::convertir).
+   (nucleo/src/personaje) en un worker; aquí solo se ve con three y se guarda o exporta (GLB, FBX y .unitypackage para juegos con nucleo::personaje::unity: reducido, LODs, textura y datos de juego).
    ?id=<personaje> abre uno: si es tuyo se edita; si es de la base o de otra persona, Guardar hace una copia tuya. */
 import '../comun';
 import * as THREE from 'three';
@@ -10,8 +10,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { api, aviso, esc, fechaRel, rutaSegura } from '../comun';
 import { $, $$ } from '../dom';
 import type { ParametrosPersonaje, Personaje, Prenda, Proyecto, TablaPersonajes, Usuario, VersionPersonaje } from '../tipos';
-import { armar, convertir } from './motor';
-import { ANIMACIONES, ETIQUETAS, GRUPOS, OPCION, PALETAS, ZONAS, azar } from './tabla';
+import { armar, exportarJuego } from './motor';
+import { ANIMACIONES, CALIDADES, ETIQUETAS, GRUPOS, OPCION, PALETAS, ROLES, UNA_VEZ, ZONAS, azar } from './tabla';
 
 /** Tamaño de celda del motor: 0,006 m es el fino (el que se guarda). Mientras se arrastra un deslizador se usa uno más grueso. */
 const PASO = 0.006, PASO_RAPIDO = 0.011;
@@ -56,6 +56,7 @@ suelo.rotation.x = -Math.PI / 2; suelo.receiveShadow = true; escena.add(suelo);
 let modelo: THREE.Object3D | null = null;
 let mezclador: THREE.AnimationMixer | null = null;
 let clips: THREE.AnimationClip[] = [];
+let unaVez: { accion: THREE.AnimationAction; hasta: number } | null = null;
 let girar = false;
 const reloj = new THREE.Clock();
 
@@ -68,6 +69,11 @@ new ResizeObserver(medir).observe(vista);
 renderer.setAnimationLoop(() => {
   const dt = Math.min(0.05, reloj.getDelta());
   if (mezclador) mezclador.update(dt);
+  // las de una vez se repiten en la vista tras una pausa en la pose final
+  if (unaVez && !unaVez.accion.isRunning()) {
+    if (!unaVez.hasta) unaVez.hasta = performance.now() + 900;
+    else if (performance.now() > unaVez.hasta) { unaVez.accion.reset().play(); unaVez.hasta = 0; }
+  }
   if (girar && modelo) modelo.rotation.y += dt * 0.6;
   controles.update();
   renderer.render(escena, camara);
@@ -78,7 +84,14 @@ function animar(nombre: string): void {
   if (!mezclador || !modelo) return;
   mezclador.stopAllAction();
   const c = clips.find(x => x.name === nombre) || clips[0];
-  if (c) mezclador.clipAction(c).reset().play();
+  if (!c) return;
+  const a = mezclador.clipAction(c).reset();
+  if (UNA_VEZ.includes(c.name)) {
+    // atacar, golpeado, morir…: una vez, se queda en la pose final un momento y vuelve a empezar (en el juego van una vez)
+    a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true;
+    unaVez = { accion: a, hasta: 0 };
+  } else { a.setLoop(THREE.LoopRepeat, Infinity); unaVez = null; }
+  a.play();
   // caminar y correr avanzan en el sitio: el clip lleva la cadera, no la raíz
 }
 
@@ -201,6 +214,12 @@ function pintarControles(): void {
   }).join('');
   $('#pjColores').innerHTML = tabla.colores.map(([n, , desc]) => `<label class="pj-color"><input type="color" data-color="${n}" title="${esc(desc)}"><span>${esc(ETIQUETAS[n] || n)}</span></label>
     ${PALETAS[n] ? `<div class="pj-paleta">${PALETAS[n].map(c => `<button style="background:${c}" data-color-rapido="${n}" data-valor="${c}" title="${c}" aria-label="${c}"></button>`).join('')}</div>` : ''}`).join('');
+  const vida = tabla.juego?.vida || [1, 100000, 100];
+  $('#pjJuego').innerHTML = `<div class="pj-juego">
+    <label>Rol <select id="pjRol">${(tabla.juego?.roles || Object.keys(ROLES)).map(r => `<option value="${esc(r)}">${esc(ROLES[r] || r)}</option>`).join('')}</select></label>
+    <label>Clase <input id="pjClase" maxlength="40" placeholder="Hechicero, guardia, aldeano…"></label>
+    <label>Vida <input id="pjVida" type="number" min="${vida[0]}" max="${vida[1]}" step="1" placeholder="${vida[2]}"></label></div>`;
+  $('#pjCalidad').innerHTML = CALIDADES.map(([n, t]) => `<option value="${n}"${n === 20000 ? ' selected' : ''}>${esc(t)}</option>`).join('');
   $('#pjAnims').innerHTML = tabla.animaciones.map(a => `<button data-anim="${esc(a)}" title="Ver la animación">${esc(ANIMACIONES[a] || a)}</button>`).join('');
 }
 
@@ -237,6 +256,10 @@ function sincronizar(): void {
   });
   $$('[data-color]').forEach(el => { (el as HTMLInputElement).value = color(el.dataset.color || ''); });
   $$('#pjAnims button').forEach(b => b.classList.toggle('activa', b.dataset.anim === (params.animacion || 'quieto')));
+  const j = params.juego || {};
+  ($('#pjRol') as HTMLSelectElement).value = j.rol || 'npc';
+  ($('#pjClase') as HTMLInputElement).value = j.clase || '';
+  ($('#pjVida') as HTMLInputElement).value = j.vida ? String(j.vida) : '';
   pintarResumen();
 }
 
@@ -271,10 +294,18 @@ document.addEventListener('input', e => {
     const cual = t.dataset.colorPieza as 'color' | 'color2';
     params.ropa = (params.ropa || []).map(x => x === p ? { ...x, [cual]: t.value } : x);
     rearmar(true);
+  } else if (t.id === 'pjClase' || t.id === 'pjVida' || t.id === 'pjRol') {
+    if (!arrastrando) { apuntar(); arrastrando = true; }
+    const vida = +($('#pjVida') as HTMLInputElement).value;
+    params.juego = { rol: ($('#pjRol') as HTMLSelectElement).value, clase: ($('#pjClase') as HTMLInputElement).value.trim().slice(0, 40), ...(vida > 0 ? { vida: Math.round(vida) } : {}) };
   } else if (t.id === 'pjNombre' || t.id === 'pjDescripcion') marcarCambio();
 });
 let arrastrando = false;
-document.addEventListener('change', e => { if ((e.target as Element).matches('input[type=range], input[type=color]')) { arrastrando = false; rearmar(false); } });
+document.addEventListener('change', e => {
+  const t = e.target as Element;
+  if (t.matches('input[type=range], input[type=color]')) { arrastrando = false; rearmar(false); }
+  else if (t.matches('#pjClase, #pjVida, #pjRol')) arrastrando = false;
+});
 
 document.addEventListener('click', e => {
   const t = e.target as Element;
@@ -434,13 +465,11 @@ function descargar(datos: Uint8Array | Blob, nombre: string, tipo = 'application
 }
 async function exportar(formato: 'glb' | 'fbx' | 'unitypackage'): Promise<void> {
   const base = nombreModelo().replace(/[^\p{L}\p{N}_.-]+/gu, '_').slice(0, 60) || 'Personaje';
-  aviso('Preparando ' + formato.toUpperCase() + '…');
+  const triangulos = +($('#pjCalidad') as HTMLSelectElement).value || 0, lods = ($('#pjLods') as HTMLInputElement).checked;
+  aviso('Preparando ' + (formato === 'unitypackage' ? 'el paquete de Unity' : formato.toUpperCase()) + (triangulos ? ' (' + triangulos.toLocaleString('es') + ' triángulos)' : '') + '…');
   try {
-    const glb = await glbFino();
-    if (!glb) throw new Error('No se pudo armar el personaje.');
-    if (formato === 'glb') { descargar(glb, base + '.glb', 'model/gltf-binary'); return; }
-    const h = await convertir(formato, glb, base);
-    descargar(h.datos, base + (formato === 'fbx' ? '.fbx' : '.unitypackage'));
+    const h = await exportarJuego(formato, params, base, triangulos, lods);
+    descargar(h.datos, base + (formato === 'glb' ? '.glb' : formato === 'fbx' ? '.fbx' : '.unitypackage'), formato === 'glb' ? 'model/gltf-binary' : 'application/octet-stream');
   } catch (ex: any) { aviso(ex.message, 'err'); }
 }
 

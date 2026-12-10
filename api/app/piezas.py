@@ -15,7 +15,7 @@ import re
 
 from fastapi import HTTPException
 
-from . import db, modelos, permisos, plataforma
+from . import db, modelos, permisos, plataforma, publicaciones
 from .seguridad import parsear_uuid
 
 MAX_OBJETOS = 500
@@ -159,14 +159,15 @@ def contenido(origen: str, c) -> tuple[dict, list[float] | None]:
 
 # ───────────── consultas ─────────────
 
-_CAMPOS = "p.id, p.dueno, u.nombre AS autor, p.nombre, p.categoria, p.etiquetas, p.descripcion, p.origen, p.tamano, p.miniatura, p.version, p.publicada, p.usos, p.creado, p.actualizado"
+_CAMPOS = "p.id, p.dueno, u.nombre AS autor, p.nombre, p.categoria, p.etiquetas, p.descripcion, p.origen, p.tamano, p.miniatura, p.version, p.publicada, p.usos, p.creado, p.actualizado, p.publicado_en"
 
 
 def _fila(f, uid, con_contenido: bool = False) -> dict:
     d = {"id": str(f["id"]), "nombre": f["nombre"], "categoria": f["categoria"], "etiquetas": list(f["etiquetas"] or []),
          "descripcion": f["descripcion"], "origen": f["origen"], "tamano": json.loads(f["tamano"]) if f["tamano"] else None,
          "miniatura": f["miniatura"], "version": f["version"], "publicada": f["publicada"], "usos": f["usos"], "autor": f["autor"],
-         "mia": f["dueno"] == uid, "creado": f["creado"].isoformat(), "actualizado": f["actualizado"].isoformat()}
+         "mia": f["dueno"] == uid, "creado": f["creado"].isoformat(), "actualizado": f["actualizado"].isoformat(),
+         "publicado_en": f["publicado_en"].isoformat() if f["publicada"] and f["publicado_en"] else None}
     if con_contenido:
         c = json.loads(f["contenido"])
         d["contenido"] = c
@@ -316,11 +317,15 @@ async def borrar(usuario, pieza_id: str) -> dict:
     return {"borrada": str(f["id"])}
 
 
-async def publicar(usuario, pieza_id: str, publicada: bool) -> dict:
+async def publicar(usuario, pieza_id: str, publicada: bool, via: str = "web") -> dict:
+    """Las piezas no guardan una versión fija: publicada, quien tiene la sección ve siempre la última."""
     u = await _exigir(usuario, "publicar")
     f = await _leer(pieza_id, u["id"], para_editar=True)
     async with db.pool.acquire() as con:
-        await con.execute("UPDATE piezas SET publicada = $2, actualizado = now() WHERE id = $1", f["id"], bool(publicada))
+        await con.execute("UPDATE piezas SET publicada = $2, actualizado = now(), publicado_en = CASE WHEN $2 THEN now() ELSE publicado_en END "
+                          "WHERE id = $1", f["id"], bool(publicada))
+        if bool(publicada) != bool(f["publicada"]):
+            await publicaciones.apuntar(con, "pieza", f["id"], "publicar" if publicada else "despublicar", f.get("version"), u["id"], via)
     return await obtener(u, pieza_id)
 
 

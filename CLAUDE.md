@@ -70,8 +70,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `mcp_servidor.py`: una herramienta nueva sale así sola). Prueba: `api/pruebas/prueba_mcp_clientes.py` (como `prueba_oauth.py`).
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
-- Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las
-  herramientas del MCP se niegan. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
+- Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo. La IA solo publica con
+  `publicar_assets` (o `editar_asset(publicar=true)`), lo propio, si el token tiene el permiso «Publicar» (`tokens_api.publicar`,
+  `oauth_conexiones.publicar`, migración 026, apagado; Cuenta → Conexiones) y si pasa las validaciones (`api/app/publicar.py`; ficha,
+  miniatura, revisión, triángulos, personaje armado). El chat del panel no publica. Cada publicación va a `asset_publicaciones` (web y MCP)
+  con `via`. Prueba: `prueba_mcp_publicar.py`; detalles en `docs/MCP.md`. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
   apunta a una versión y nunca cambia solo. Prueba: `api/pruebas/prueba_catalogo.py` (incluye que todo pida sesión).
 - Texturas de las piezas: `api/app/texturas.py` (base en `api/texturas/`, mismos ids que los materiales del editor; subidas con Pillow).
   Las coordenadas son gemelas: `uv_textura` (`mallas.py`) y `uvTextura` (`mallas.ts`). Prueba: `api/pruebas/prueba_texturas.py`.
@@ -140,6 +143,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
   `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
   `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
+- Laderas: llaves, cofres y enemigos en más de 40° avisan al colocar (`espacio.en_ladera`, `OOLaderas` en `juego/laderas.ts`: gemelas) y se
+  bajan al punto caminable más cercano (≤ 35°) con `bajar_a_caminable` (MCP) o el botón de la pestaña Juego. Prueba: `prueba_relieve.py`.
+- Escaleras que no llegan al piso (hueco o desnivel en la última huella): `llegada` en `escalera_plan.ts`/`.py` (gemelas); la herramienta,
+  `construir` (`_escaleras_hasta_el_piso`) y el revisor las recolocan; `revisor_obra.ts` las marca con «Arreglar».
+- Paso estrecho (< 80 cm delante de una puerta por un objeto que no es arquitectura): `estrechos` en `revisor_obra.ts` y su gemela en
+  planta `pasos_estrechos` (`espacio.py`); casos en `prueba_revisor_obra_nav.mjs` y `prueba_espacio.py`.
 - Revisor de la construcción (Construir → «Revisar construcción», `construccion/revisor_obra.ts`, `OORevisorObra`): huecos, bordes con
   caída sin baranda, flotando y atravesado en Rust (`nucleo/src/revisor.rs` por el motor); pasos bloqueados (puertas, vanos, arcos)
   con la misma colisión de Caminar (`A.pickRayo`, `todo: true`), diciendo qué bloquea. El asistente los recibe como `obra` en
@@ -254,6 +263,13 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   `api/personajes/base/*.json`. Sección de permisos `personajes`. El GLB lo sube el navegador (al guardar, o solo al abrir uno sin modelo).
 - En el editor: `importar.ts` clona los assets con piel con `SkeletonUtils` y los anima (`props.animacion` de cada copia; Propiedades →
   Animación; `editar_objetos(animacion)` en `asistente.ts` y `plataforma.editar`: gemelas).
+- Exportar para juegos (`nucleo/src/personaje/juego.rs` y `unity.rs`, función `personaje_exportar` del motor): reduce con
+  `decimar.rs` (colapso de aristas con error cuadrático) a la calidad elegida, una malla por LOD con una submalla por material (ojos
+  juntos), color horneado en una textura (UV por par de triángulos), pies en y = 0, 9 animaciones (`bucle` en el manifiesto) y datos de
+  juego (`juego` de los parámetros: rol, clase, vida; gemelas `datos_juego` y `limpiar`). El paquete trae su propio importador
+  **versionado** `nucleo/src/unity/MapCreatorPersonajes_v1.cs` (Humanoid, bucles, materiales, controlador y prefab) y
+  `MapCreatorPersonaje.cs` (solo se le añaden campos); no lleva el importador de mapas. Un cambio incompatible va en `_v2` y
+  `"importador": 2`, sin tocar el v1.
 - Pruebas: `api/pruebas/prueba_personajes.py` (servidor, permisos, MCP), `node sitio/pruebas/prueba_personajes_nav.mjs <url> [carpeta]`
   (página con capturas) y `node editor/pruebas/prueba_personajes_editor.mjs <url> [carpeta]` (en un mapa); Rust con `cargo test`.
 
@@ -312,6 +328,15 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   `?exportar_juego=<formato>`; `nucleo/nube.ts` llama a `OOExportar.archivosNivel` y manda los archivos con `postMessage`; el zip se
   arma en el panel (`sitio/src/zip.ts`). Uso: `docs/JUEGOS.md`. Pruebas: `prueba_juegos.py` y `node sitio/pruebas/prueba_juegos_panel.mjs <url>`.
 
+## Versiones y Novedades
+
+- La versión sale de `CHANGELOG.md` (Keep a Changelog en español, secciones Agregado/Cambiado/Arreglado/Eliminado/Seguridad, textos
+  para usuarios). La leen `api/app/novedades.py` (`/api/salud`, `/api/novedades`) y su gemela `leer` de `scripts/novedades.mjs`: si
+  cambias una, cambia la otra (`prueba_novedades.py` las compara). Panel: `sitio/src/panel/vistas/novedades.ts` (página, aviso, punto rojo,
+  versión del pie). Guía y flujo de publicación en `docs/VERSIONES.md`.
+- Antes de cada PR a `production`: `npm run novedades` (borrador desde los PRs de `main` que faltan), revisarlo y quitar la marca
+  «borrador». El flujo `version.yml` frena el PR si la versión no sube. El reporte a StellarCode está preparado en `deploy.yml`.
+
 ## Producción
 
 - Stack `map-creator` en el VPS, publicado en https://map-creator.stellarcodestudio.com (Cloudflare Tunnel).
@@ -361,7 +386,7 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).
 - Exportar a Unity (`.unitypackage`, `nucleo/src/unitypackage.rs`). Estado frente al informe del 2026-12-09 en `docs/exportar/ESTADO_UNITY.md`.
   - El manifiesto es la versión 2:
-    - posición y giro en ejes de Unity (x → −x);
+    - posición y giro en ejes de Unity (z → −z; el FBX del paquete se gira 180° en Y con `girar_para_unity`, así que Unity ya no lo espeja);
     - datos de juego en campos, sacados por `nucleo/src/juego.rs` del nombre, los comportamientos y `props.juego`;
     - luces del GLB y de braseros y antorchas;
     - ambiente (`extras.oo_ambiente` de la raíz);
@@ -371,7 +396,11 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   - En el editor (`glbDe`):
     - se espera a que carguen los modelos y uno que falta queda como `FALTA_MODELO`, nunca como caja;
     - `prepararMallas` pasa los colores de vértice a float (el GLTFExporter r147 rompe los uint8) y hornea en las UV el mapeo en metros y la repetición.
-  - `modelos.py` pone la «barra de vida» en un nodo `BarraVida`, que el importador apaga.
+  - Barra de vida: `modelos.py` la pone en un nodo `BarraVida` (por el nombre de la pieza o, si el modelo dice «barra de vida», por la forma:
+    placa fina que flota encima de todo). Al exportar, `nucleo/src/barra.rs` la separa también en modelos viejos; los guardados se arreglan
+    al arrancar (`separar_barras_guardadas` en `rutas/biblioteca.py`, `separar_barra_glb`). Gemelas: `barra::de_barra` y `trozos_de_barra`.
+    El importador la apaga. Prueba: `api/pruebas/prueba_barra_vida.py [url]`.
+  - Avisos del editor en el manifiesto: `glbDe` pone en la raíz `oo_avisos` (pasos estrechos y escaleras que no llegan, de `OORevisorObra`).
   - Pruebas: `cargo test` y `node editor/pruebas/prueba_exportar_unity.mjs <url> [carpeta]`.
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.

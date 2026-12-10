@@ -11,11 +11,14 @@
 
 pub mod animacion;
 pub mod cuerpo;
+pub mod decimar;
 pub mod glb;
+pub mod juego;
 pub mod malla;
 pub mod parametros;
 pub mod ropa;
 pub mod sdf;
+pub mod unity;
 
 use cuerpo::{Cuerpo, Esqueleto, OJO};
 use malla::Malla;
@@ -330,12 +333,24 @@ pub fn armar(p: &Personaje, paso: f64) -> Modelo {
             mat: pz.mat,
         });
     }
-    let clips = animacion::clips(e);
-    Modelo {
-        esq: c.esq.clone(),
-        partes,
-        clips,
+    // pies exactamente en y = 0: lo más bajo (la suela de las botas, el pie descalzo) apoya en el suelo
+    let mut esq = c.esq.clone();
+    let suelo = partes
+        .iter()
+        .flat_map(|pt| pt.malla.pos.iter().map(|q| q[1]))
+        .fold(f64::INFINITY, f64::min);
+    if suelo.is_finite() && suelo.abs() > 1e-9 {
+        for pt in &mut partes {
+            for q in &mut pt.malla.pos {
+                q[1] -= suelo;
+            }
+        }
+        for q in esq.pos.iter_mut().chain(esq.fin.iter_mut()) {
+            q[1] -= suelo;
+        }
     }
+    let clips = animacion::clips(&esq);
+    Modelo { esq, partes, clips }
 }
 
 /// JSON del personaje → GLB (`paso` en metros; `nombre` del nodo raíz).
@@ -380,8 +395,14 @@ mod pruebas {
             y0 = y0.min(q[1]);
             y1 = y1.max(q[1]);
         }
-        assert!(y0.abs() < 0.03, "pies en {y0}");
-        assert!((y1 - 1.8).abs() < 0.04, "cabeza en {y1}");
+        let suelo = m
+            .partes
+            .iter()
+            .flat_map(|p| p.malla.pos.iter().map(|q| q[1]))
+            .fold(f64::MAX, f64::min);
+        assert!(suelo.abs() < 1e-9, "lo más bajo en {suelo}");
+        assert!(y0.abs() < 0.04, "pies en {y0}");
+        assert!((y1 - 1.8).abs() < 0.05, "cabeza en {y1}");
         // pesos normalizados y huesos válidos
         for pt in &m.partes {
             assert_eq!(pt.pesos.len(), pt.malla.pos.len());
@@ -391,7 +412,8 @@ mod pruebas {
                 assert!(h.iter().all(|&b| (b as usize) < HUESOS.len()));
             }
         }
-        assert_eq!(m.clips.len(), 5);
+        assert_eq!(m.clips.len(), 9);
+        assert_eq!(m.clips.iter().filter(|c| c.bucle).count(), 5);
         assert!(m.triangulos() > 5000);
     }
 

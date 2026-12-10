@@ -7,6 +7,7 @@
 //!
 //! Revisor determinista de la construcción ([`revisor`]): huecos, bordes con caída sin baranda, cosas flotando o atravesadas.
 
+pub mod barra;
 pub mod componentes;
 pub mod crc;
 pub mod deflate;

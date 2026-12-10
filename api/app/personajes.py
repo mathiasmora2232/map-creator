@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import config, db, permisos, plataforma
+from . import config, db, permisos, plataforma, publicaciones
 from .seguridad import exigir_rol, parsear_uuid
 
 CARPETA = "_personajes"
@@ -77,6 +77,15 @@ def limpiar(p) -> dict:
         ropa.append(x)
     out["ropa"] = ropa
     out["animacion"] = p.get("animacion") if p.get("animacion") in TABLA["animaciones"] else "quieto"
+    # datos de juego (van al exportar a Unity): mismas reglas que juego::datos_juego en nucleo/src/personaje/juego.rs
+    j = p.get("juego")
+    if isinstance(j, dict):
+        vmin, vmax, vdef = TABLA["juego"]["vida"]
+        vida = j.get("vida")
+        vida = vdef if not isinstance(vida, (int, float)) or isinstance(vida, bool) or vida != vida else vida
+        out["juego"] = {"rol": j.get("rol") if j.get("rol") in TABLA["juego"]["roles"] else "npc",
+                        "clase": (j.get("clase") if isinstance(j.get("clase"), str) else "").strip()[:40],
+                        "vida": int(round(min(vmax, max(vmin, float(vida)))))}
     return out
 
 
@@ -104,7 +113,7 @@ def opciones() -> dict:
 # ───────────── base de datos ─────────────
 
 CAMPOS = ("p.id, p.autor_id, u.nombre AS autor, p.nombre, p.descripcion, p.parametros, p.mini, p.bytes, p.visibilidad, p.version, p.estado, "
-          "p.usos, p.creado, p.actualizado, (p.archivo IS NOT NULL) AS con_glb")
+          "p.usos, p.creado, p.actualizado, (p.archivo IS NOT NULL) AS con_glb, p.publicado_en")
 
 
 def _fila(r, uid) -> dict:
@@ -262,7 +271,7 @@ async def _borrar_si_libre(rel: str) -> None:
         (config.DIR_ARCHIVOS / rel).unlink(missing_ok=True)
 
 
-async def publicar(pid, usuario) -> dict:
+async def publicar(pid, usuario, via: str = "web") -> dict:
     """Versión fija (copia del GLB) y visible para las personas con cuenta. Hace falta el GLB: se arma al abrirlo en Personajes."""
     d = await obtener(pid, usuario, para_editar=True)
     if d["estado"] == "papelera":
@@ -278,14 +287,17 @@ async def publicar(pid, usuario) -> dict:
         async with con.transaction():
             await con.execute("INSERT INTO personaje_versiones (personaje_id, version, nombre, parametros, archivo, mini, bytes) "
                               "SELECT id, $2, nombre, parametros, $3, mini, bytes FROM personajes WHERE id = $1", p, n, rel)
-            await con.execute("UPDATE personajes SET visibilidad = 'publica', version = $2, actualizado = now() WHERE id = $1", p, n)
+            await con.execute("UPDATE personajes SET visibilidad = 'publica', version = $2, publicado_en = now(), actualizado = now() WHERE id = $1", p, n)
+            await publicaciones.apuntar(con, "personaje", p, "actualizar" if d["publicado"] else "publicar", n, usuario["id"], via)
     return await obtener(pid, usuario)
 
 
-async def despublicar(pid, usuario) -> dict:
+async def despublicar(pid, usuario, via: str = "web") -> dict:
     d = await obtener(pid, usuario, para_editar=True)
     async with db.pool.acquire() as con:
         await con.execute("UPDATE personajes SET visibilidad = 'privada', actualizado = now() WHERE id = $1", parsear_uuid(d["id"]))
+        if d["publicado"]:
+            await publicaciones.apuntar(con, "personaje", parsear_uuid(d["id"]), "despublicar", d.get("version"), usuario["id"], via)
     return await obtener(pid, usuario)
 
 

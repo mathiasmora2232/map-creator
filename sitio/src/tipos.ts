@@ -11,6 +11,8 @@ export interface Preferencias {
   recorrido_editor?: boolean | null;
   pasos_ocultos?: boolean | null;
   enlace_creado?: boolean | null;
+  novedades_vista?: string | null;   // última versión cuya página Novedades vio
+  novedades_aviso?: string | null;   // última versión cuyo aviso «Hay novedades» cerró
   [k: string]: unknown;
 }
 
@@ -326,6 +328,7 @@ export interface ConexionApp {
   sitio: string | null;
   creado: string;
   ultimo_uso: string | null;
+  publicar: boolean;
 }
 export interface Conexiones {
   url_mcp: string | null;
@@ -338,6 +341,7 @@ export interface TokenApi {
   prefijo: string;
   creado: string;
   ultimo_uso: string | null;
+  publicar: boolean;
   token?: string;
 }
 
@@ -368,6 +372,8 @@ export interface ParametrosPersonaje {
   barba?: string;
   ropa?: Prenda[];
   animacion?: string;
+  /** datos de juego (van al exportar: personaje.json de Unity) */
+  juego?: { rol?: string; clase?: string; vida?: number };
 }
 export interface TablaPersonajes {
   formato: number;
@@ -380,6 +386,8 @@ export interface TablaPersonajes {
   barba: string[];
   /** [pieza, zona, color por defecto, descripción] */
   ropa: [string, string, string, string][];
+  /** roles válidos y vida [mínimo, máximo, por defecto] */
+  juego?: { roles: string[]; vida: [number, number, number] };
   animaciones: string[];
 }
 export interface Personaje {
@@ -466,3 +474,9 @@ export interface ManifiestoJuego {
   niveles: { nivel: number; proyecto: string; mapa: string; nombre: string; subtitulo: string; descripcion: string; objetivo: string }[];
   recursos: { id: string; nombre: string; categoria: string; personaje: boolean; tamano_m: number[] | null; archivo: string }[];
 }
+
+/* Novedades (CHANGELOG.md → /api/novedades; mismo formato que api/app/novedades.py) */
+export interface PuntoNovedad { titulo: string; texto: string }
+export interface SeccionNovedad { nombre: 'Agregado' | 'Cambiado' | 'Arreglado' | 'Eliminado' | 'Seguridad'; puntos: PuntoNovedad[] }
+export interface VersionApp { version: string; fecha: string; secciones: SeccionNovedad[] }
+export interface Novedades { version: string; fecha: string | null; commit: string; vista: string | null; versiones: VersionApp[] }

@@ -32,6 +32,7 @@ EJ = {
  "analizar_mapa": '{%s}' % M,
  "revisar_mapa": '{%s, "dry_run": false}' % M,
  "renderizar_mapa": '{%s, "x": 0, "z": 0, "radio": 25, "px": 900}' % M,
+ "bajar_a_caminable": '{%s, "ids": ["n-mapa-llave3"], "dry_run": true}' % M,
  "marcar_intencional": '{%s, "avisos": [{"clase": "se_meten", "id": "n-mapa-abc1", "con": "n-mapa-abc2"}]}' % M,
  "ordenar_mapa": '{%s, "dry_run": true}' % M,
  "crear_efectos": '{%s, "efectos": [{"clase": "particulas", "x": 4, "z": 2, "fx": {"preset": "fuego"}}, {"clase": "postpro", "x": 0, "z": 0, "tamano": [12, 5, 12], "fx": {"bloom": 1, "vineta": 0.3}}, {"clase": "foco", "en_objeto": "n-mapa-coche1", "p": [2.2, 0.7, 0.6], "fx": {"alcance": 30}}]}' % M,
@@ -64,6 +65,7 @@ EJ = {
  "crear_asset": '{"nombre": "Farol", "piezas": [{"forma": "cilindro", "centro": [0, 1.5, 0], "tamano": [0.12, 3, 0.12], "color": "#333333"}, {"forma": "esfera", "centro": [0, 3.15, 0], "tamano": [0.4, 0.4, 0.4], "material": "luz"}]}',
  "crear_asset_desde_seleccion": '{%s, "ids": ["a", "b"], "nombre": "Banca con farola"}' % M,
  "editar_asset": '{"asset": "<id de pieza>", "actualizar_copias": true}',
+ "publicar_assets": '{"ids": ["<id de modelo, pieza o personaje>"], "dry_run": true}',
  "aplicar_override_a_prefab": '{%s, "ins": "<copia>"}' % M,
  "revertir_instancia": '{%s, "ins": "<copia>"}' % M,
  "desvincular_instancia": '{%s, "id": "n-mapa-abc1"}' % M,
@@ -81,12 +83,12 @@ EJ = {
 GRUPOS = [
  ("Cuenta", ["quien_soy"]),
  ("Mapas", ["listar_mapas", "crear_mapa", "ver_mapa", "editar_mapa", "duplicar_mapa", "borrar_mapa", "restaurar_papelera", "listar_plantillas", "guardar_plantilla"]),
- ("Leer y medir", ["buscar_catalogo", "listar_objetos", "ver_objeto", "medir_objetos", "medir_distancias", "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "revisar_mapa", "marcar_intencional", "renderizar_mapa"]),
+ ("Leer y medir", ["buscar_catalogo", "listar_objetos", "ver_objeto", "medir_objetos", "medir_distancias", "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "revisar_mapa", "marcar_intencional", "bajar_a_caminable", "renderizar_mapa"]),
  ("Escribir objetos", ["colocar_asset", "crear_objeto", "construir", "editar_objetos", "editar_vertices", "alinear_objetos", "duplicar_objetos", "borrar_objetos", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa", "ordenar_mapa", "generar_terreno"]),
  ("Utilizables y efectos", ["crear_efectos", "marcar_utilizable"]),
  ("Motor e historial", ["listar_operaciones", "aplicar_operaciones", "deshacer", "guardar_version", "ver_historial", "restaurar_version"]),
  ("Intercambio", ["exportar_mapa", "importar_mapa"]),
- ("Assets y piezas", ["listar_assets", "ver_asset", "renderizar_asset", "crear_asset", "crear_asset_desde_seleccion", "editar_asset", "aplicar_override_a_prefab", "revertir_instancia", "desvincular_instancia"]),
+ ("Assets y piezas", ["listar_assets", "ver_asset", "renderizar_asset", "crear_asset", "crear_asset_desde_seleccion", "editar_asset", "publicar_assets", "aplicar_override_a_prefab", "revertir_instancia", "desvincular_instancia"]),
  ("Personajes", ["crear_personaje", "buscar_personajes", "leer_personaje", "cambiar_personaje", "historial_personaje", "volver_personaje", "personaje_a_proyecto"]),
  ("Juegos", ["ver_juego", "crear_juego", "editar_juego"]),
 ]
@@ -105,7 +107,8 @@ def generar(l: dict, destino: str) -> None:
      "  guardar nada; las demás (mapas, assets, personajes, juegos, versiones) solo comprueban permisos y acceso, y lo dicen.",
      "- Las que cambian objetos aceptan `si_version` (`{id: v}` de `listar_objetos`/`ver_objeto`): si alguien tocó el objeto, conflicto y nada cambia.",
      "- Cada llamada que escribe en un mapa es **un lote** del historial: viene en `lote` y se deshace con `deshacer` o desde Historial del editor.",
-     "- Lo borrado va a la papelera (`restaurar_papelera`). Nada publica: publicar lo hace la persona.", "",
+     "- Lo borrado va a la papelera (`restaurar_papelera`). Solo `publicar_assets` (y `editar_asset(publicar=true)`) publica, y solo con el",
+     "  permiso «Publicar» del token, que la persona activa en Cuenta → Conexiones (viene apagado). Pruébalo antes con `dry_run`.", "",
      "Escritura: ✏️ · Solo lectura: 👁️", ""]
     for titulo, ns in GRUPOS:
         out += ["## " + titulo, ""]

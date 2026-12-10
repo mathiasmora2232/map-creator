@@ -149,6 +149,85 @@
     return out;
   }
 
+  /* ---------- pasos estrechos delante de las puertas (informe de Unity del 2026-12-10: candelabro delante de la Puerta 7, paso de 45 cm) ----------
+     A cada lado de cada puerta, vano o arco se lanzan rayos hacia fuera (la misma colisión de Caminar) cada 5 cm a lo ancho, hasta 1,2 m
+     o hasta la pared de enfrente. La franja libre que pasa por la puerta es el paso; si un objeto (no una pared) lo deja en menos de
+     80 cm (y en menos que la propia puerta), se avisa con su nombre. */
+  const PASO_MIN = 0.8;
+  const ARQUITECTURA = new Set(['muro', 'edificio', 'kit', 'habitacion', 'fundacion', 'techo', 'escalera', 'rampa', 'balcon', 'baranda', 'puerta', 'hueco', 'ventana']);
+  const esPared = (k: string) => { if (!k || k[0] !== 'n') return true; const o = nv().get(k.slice(1)); return !o || ARQUITECTURA.has(tb(o.tipo)); };
+  function estrechos(soloIds?: Set<string> | null) {
+    const out: any[] = [];
+    const sinPuertas = new Set<string>(); for (const o of nv().values()) { const b = tb(o.tipo); if (b === 'puerta' || b === 'nota' || b === 'luz' || b === 'efecto') sinPuertas.add('n' + o.id); }
+    const rayo = (o: any, dir: any, far: number, excl: Set<string>) => { rc.set(o, dir); rc.near = 0; rc.far = far; const h = A.pickRayo(rc, { todo: true, excluir: excl }); return h && h.t <= far ? h : null; };
+    for (const a of aberturas()) {
+      const excl = new Set<string>(sinPuertas); excl.add(a.k);
+      const objetos = soloIds ? [...soloIds] : null;
+      let peor: any = null;
+      for (const lado of [-1, 1]) {
+        const off = a.grosor / 2 + 0.03, dir = new V3(a.n[0] * lado, 0, a.n[1] * lado);
+        const en = (du: number, dy: number) => new V3(a.x + a.u[0] * du + a.n[0] * lado * off, a.base + dy, a.z + a.u[1] * du + a.n[1] * lado * off);
+        /* hasta la pared de enfrente (un pasillo que cruza delante de la puerta no es un paso estrecho) */
+        let L = 1.2; const fr = rayo(en(0, 1.0), dir, 1.2, excl); if (fr && esPared(fr.key)) L = Math.min(L, fr.t - 0.05);
+        if (L < 0.3) continue;
+        const paso = 0.05, ext = a.w / 2 + 0.6, n = Math.round(2 * ext / paso), libre: boolean[] = [], quien: (string | null)[] = [];
+        for (let i = 0; i <= n; i++) {
+          const du = -ext + i * paso; let h: any = null;
+          for (const dy of [0.4, 1.1]) { const r = rayo(en(du, dy), dir, L, excl); if (r && (!h || r.t < h.t)) h = r; }
+          libre.push(!h); quien.push(h ? h.key : null);
+        }
+        /* el paso: por cada franja libre, lo más estrecho entre su ancho y el trozo de puerta por el que entra (los rayos van paralelos al
+           muro, así que la pared junto al marco se ve libre: el marco es el límite) */
+        const i0 = Math.round((ext - a.w / 2) / paso), i1 = Math.round((ext + a.w / 2) / paso);
+        let mejor = { ancho: 0, a: -1, b: -1 };
+        for (let i = 0; i <= n;) {
+          if (!libre[i]) { i++; continue; }
+          let j = i; while (j + 1 <= n && libre[j + 1]) j++;
+          const ancho = Math.min(j - i + 1, Math.min(j, i1) - Math.max(i, i0)) * paso;
+          if (ancho > mejor.ancho) mejor = { ancho, a: i, b: j };
+          i = j + 1;
+        }
+        if (mejor.ancho < 0.1) mejor = { ancho: 0, a: -1, b: -1 };
+        /* quién lo estrecha: lo que hay en los bordes de la franja (o delante de la puerta si no queda ninguna) */
+        const bordes = mejor.a < 0 ? quien.slice(i0, i1 + 1) : [quien[mejor.a - 1], quien[mejor.b + 1]];
+        const culpables = [...new Set(bordes.filter((k): k is string => !!k && !esPared(k)))];
+        if (!culpables.length || mejor.ancho >= Math.min(PASO_MIN, a.w - 0.05)) continue;
+        if (objetos && !objetos.includes(a.k) && !culpables.some((k) => objetos.includes(k))) continue;
+        if (!peor || mejor.ancho < peor.ancho) peor = { ancho: mejor.ancho, culpables, lado };
+      }
+      if (!peor) continue;
+      const nombres = peor.culpables.map((k: string) => '«' + nombreKey(k) + '»').join(' y ');
+      out.push({ clase: 'estrecho', ids: [a.k].concat(peor.culpables), p: [a.x + a.n[0] * peor.lado * 0.6, a.base + 1, a.z + a.n[1] * peor.lado * 0.6], ancho: Math.round(peor.ancho * 100) / 100,
+        texto: peor.ancho < 0.3 ? `${nombres} tapa «${a.nombre}»: no se puede pasar.` : `Delante de «${a.nombre}» queda un paso de ${Math.round(peor.ancho * 100)} cm (mínimo ${PASO_MIN * 100}): lo estrecha ${nombres}. Muévelo a un lado.` });
+    }
+    return out;
+  }
+
+  /* ---------- escaleras que no llegan al piso de arriba (hueco o desnivel en la última huella) ---------- */
+  function llegadas(soloIds?: Set<string> | null) {
+    const out: any[] = [];
+    if (!window.OOEscaleraPlan || !window.OOEscaleraNueva || !OOEscaleraNueva.pisosLlegada) return out;
+    for (const o of nv().values()) {
+      if (tb(o.tipo) !== 'escalera' || +o.datos.v !== 2) continue;
+      const k = 'n' + o.id; if (soloIds && !soloIds.has(k)) continue;
+      const pisos = OOEscaleraNueva.pisosLlegada(o.id), r = OOEscaleraPlan.llegada(o.datos, pisos); if (!r) continue;
+      const piso = pisos.find((p: any) => p.id === r.id), np = piso ? piso.nombre : 'el piso de arriba';
+      const partes = [];
+      if (r.hueco) partes.push(`queda un hueco de ${cm(r.hueco)} hasta el borde de «${np}»`);
+      if (Math.abs(r.desnivel) > 0.02) partes.push(`el último peldaño queda ${cm(Math.abs(r.desnivel))} ${r.desnivel > 0 ? 'por debajo' : 'por encima'} de «${np}»`);
+      out.push({ clase: 'llegada', ids: [k, 'n' + r.id], p: [+o.datos.x, (+o.datos.y || 0) + (+o.datos.alto || 0), +o.datos.z], arreglo: r.datos, hueco: r.hueco, desnivel: r.desnivel,
+        texto: `«${nombreDe(o)}» no llega: ${partes.join(' y ')}. «Arreglar» la recoloca para que termine en el borde.` });
+    }
+    return out;
+  }
+  function arreglar(a: any) {
+    if (!a || !a.arreglo) return false;
+    const o = nv().get(a.ids[0].slice(1)); if (!o) return false;
+    const antes = o.datos; o.datos = Object.assign({}, antes, a.arreglo); const doc = A.docActualizado(o); o.datos = antes;
+    if (doc) A.guardar([doc], { etiqueta: 'Escalera hasta el borde del piso' });
+    return !!doc;
+  }
+
   /* ---------- todo junto ---------- */
   const fmt = (v: number) => A.fmt ? A.fmt(v) : (Math.round(v * 100) / 100).toString();
   const cm = (v: number) => Math.round(v * 100) + ' cm';
@@ -170,12 +249,14 @@
       }
     }
     avisos.push(...bloqueados(solo));
+    avisos.push(...llegadas(solo));
+    avisos.push(...estrechos(solo));
     return { avisos, motor, sinMotor: motor ? undefined : 'Los huecos, bordes, flotantes y cruces los revisa el motor (Rust), que no cargó; solo se revisaron los pasos.', piezas: pz.objetos.length, ms: Math.round(performance.now() - t0) };
   }
 
   /* ---------- panel ---------- */
   let panel: HTMLElement | null = null, ultimos: any[] = [];
-  const ETQ: Record<string, string> = { hueco: 'Hueco', caida: 'Sin baranda', flota: 'Flota', atraviesa: 'Atraviesa', bloqueado: 'Paso bloqueado' };
+  const ETQ: Record<string, string> = { hueco: 'Hueco', caida: 'Sin baranda', flota: 'Flota', atraviesa: 'Atraviesa', bloqueado: 'Paso bloqueado', llegada: 'Escalera sin llegar', estrecho: 'Paso estrecho' };
   function mostrar() {
     const r = revisar(); ultimos = r.avisos;
     A.etqVivas = r.avisos.slice(0, 60).map((a: any) => ({ p: new V3(a.p[0], a.p[1] + 0.4, a.p[2]), t: ETQ[a.clase] || a.clase }));
@@ -184,6 +265,7 @@
       panel.style.cssText = 'position:fixed;right:16px;top:96px;z-index:40;width:340px;max-height:60vh;overflow:auto;background:var(--panel,#1f2227);color:var(--texto,#e8e8e8);border:1px solid #3a3f46;border-radius:10px;padding:10px 12px;font:13px system-ui;box-shadow:0 8px 24px #0006';
       panel.addEventListener('click', (e: any) => {
         if (e.target.closest('[data-ro-cerrar]')) { cerrar(); return; }
+        const ar = e.target.closest('[data-ro-arreglar]'); if (ar) { e.stopPropagation(); if (arreglar(ultimos[+ar.dataset.roArreglar])) setTimeout(mostrar, 50); return; }
         const li = e.target.closest('[data-ro]'); if (!li) return; const a = ultimos[+li.dataset.ro]; if (!a) return;
         const keys = a.ids.filter((k: string) => k[0] === 'n' && nv().get(k.slice(1))); if (keys.length) A.seleccionar(keys, { sinTab: true });
         if (window.__editor && __editor.mirar) __editor.mirar(a.p, [a.p[0] + 6, a.p[1] + 5, a.p[2] + 8]);
@@ -192,7 +274,7 @@
     }
     panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>Revisión de la construcción</b><button data-ro-cerrar class="btn" title="Cerrar">✕</button></div>
       ${r.sinMotor ? `<p style="color:#ffb74d">${A.esc(r.sinMotor)}</p>` : ''}
-      ${r.avisos.length ? '<ol style="margin:0;padding-left:18px">' + r.avisos.map((a: any, i: number) => `<li data-ro="${i}" style="cursor:pointer;margin:4px 0"><b>${A.esc(ETQ[a.clase] || a.clase)}</b>: ${A.esc(a.texto)}</li>`).join('') + '</ol>' : '<p>Todo bien: sin huecos, bordes sin baranda, pasos bloqueados ni cosas flotando o atravesadas.</p>'}
+      ${r.avisos.length ? '<ol style="margin:0;padding-left:18px">' + r.avisos.map((a: any, i: number) => `<li data-ro="${i}" style="cursor:pointer;margin:4px 0"><b>${A.esc(ETQ[a.clase] || a.clase)}</b>: ${A.esc(a.texto)}${a.arreglo ? ` <button class="btn" data-ro-arreglar="${i}">Arreglar</button>` : ''}</li>`).join('') + '</ol>' : '<p>Todo bien: sin huecos, bordes sin baranda, pasos bloqueados o estrechos, escaleras sin llegar ni cosas flotando o atravesadas.</p>'}
       <p style="opacity:.6;margin:6px 0 0">${r.piezas} objetos · ${r.ms} ms · clic en un aviso para ir</p>`;
     panel.hidden = false; A.marcar && A.marcar();
     return r;
@@ -200,5 +282,5 @@
   function cerrar() { if (panel) panel.hidden = true; A.etqVivas = []; A.marcar && A.marcar(); }
   E.agregarHerramienta('construir', { fn: mostrar, n: 'Revisar construcción', ic: 'construir' });
 
-  window.OORevisorObra = { revisar, piezas, aberturas, mostrar, cerrar };
+  window.OORevisorObra = { revisar, piezas, aberturas, estrechos, llegadas, arreglar, mostrar, cerrar };
 })();

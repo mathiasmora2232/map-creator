@@ -16,6 +16,7 @@ import json
 import math
 import re
 import struct
+import unicodedata
 import zlib
 
 from . import mallas, texturas
@@ -459,25 +460,185 @@ def aligerar(ps: list[dict]) -> tuple[list[dict], int, bool]:
     return ps, total, bajado
 
 
-_BARRA = re.compile(r"barra\s*(de\s*)?(vida|salud)|health\s*bar|hp\s*bar|barravida", re.I)
+def _palabras(s) -> list[str]:
+    """Minúsculas, sin tildes, partido por todo lo que no es letra o número (como `juego::palabras` en Rust)."""
+    t = unicodedata.normalize("NFD", str(s or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return [w for w in re.split(r"[^a-z0-9]+", t) if w]
 
 
 def es_barra_vida(nombre) -> bool:
-    """Una pieza que dibuja la barra de vida de un enemigo: en el juego la barra es otra, así que va en un nodo aparte («BarraVida»)
-    que el importador de Unity deja apagado (informe de Unity del 2026-12-09, punto 7)."""
-    return bool(nombre) and bool(_BARRA.search(str(nombre)))
+    """¿El nombre habla de una barra de vida? «Zombi_con_barra_de_vida», «barra vida fondo», «health bar», «HP_bar», «BarraVida».
+    En el juego la barra es otra: va en un nodo aparte («BarraVida») que el importador de Unity deja apagado (informe de Unity,
+    punto 7). Gemela de `barra::menciona_barra` (nucleo/src/barra.rs): si cambias una, cambia la otra."""
+    p = _palabras(nombre)
+    junto = "".join(p)
+    return (("barra" in p and ("vida" in p or "salud" in p)) or (("health" in p or "hp" in p) and "bar" in p)
+            or "barravida" in junto or "healthbar" in junto)
 
 
-def construir(piezas: list[dict], desp: list | None = None) -> dict:
+def trozos_de_barra(cajas: list, flotando: bool = False) -> list[int]:
+    """Cuáles de los trozos (cajas [mín, máx] en ejes del modelo) son la barra: el grupo de placas delgadas (finas en un eje horizontal,
+    bajas y anchas) a la altura de la más alta, en la parte de arriba y por encima de todo lo demás (una cresta de casco más abajo se
+    queda en el cuerpo). Tiene que flotar: 2 cm por encima de lo demás, o 5 cm con flotando. Vacío si no hay o si sería todo. Gemela de `barra::de_barra`."""
+    if len(cajas) < 2:
+        return []
+    bajo = min(c[0][1] for c in cajas)
+    h = max(max(c[1][1] for c in cajas) - bajo, 1e-6)
+
+    def placa(c):
+        d = [c[1][k] - c[0][k] for k in range(3)]
+        return (d[1] <= min(0.12 * h + 0.05, 0.35) and min(d[0], d[2]) <= 0.2 and max(d[0], d[2]) >= 2 * max(d[1], 0.01)
+                and c[0][1] >= bajo + 0.7 * h)
+
+    cand = [i for i, c in enumerate(cajas) if placa(c)]
+    if not cand:
+        return []
+    arriba = max(cand, key=lambda i: cajas[i][1][1])
+
+    def medio(i):
+        return (cajas[i][0][1] + cajas[i][1][1]) / 2
+    margen = max(cajas[arriba][1][1] - cajas[arriba][0][1], 0.1)
+    grupo = [i for i in cand if abs(medio(i) - medio(arriba)) <= margen]
+    if len(grupo) == len(cajas):
+        return []
+    techo = max(c[1][1] for i, c in enumerate(cajas) if i not in grupo)
+    piso = min(cajas[i][0][1] for i in grupo)
+    return grupo if piso >= techo + (0.05 if flotando else 0.02) else []
+
+
+def barras_de(ps: list[dict], nombre: str = "") -> set:
+    """Índices de las piezas que son la barra de vida: las que se llaman así o, si el modelo dice que la lleva y ninguna pieza se llama
+    así («Zombi con barra de vida» con piezas «fondo» y «relleno»), las placas que flotan encima de todo."""
+    por_nombre = {i for i, p in enumerate(ps) if es_barra_vida(p.get("nombre"))}
+    if por_nombre or not es_barra_vida(nombre):
+        return por_nombre
+    cajas = []
+    for p in ps:
+        c = _caja_de(p)
+        cajas.append((c["mn"], c["mx"]))
+    return set(trozos_de_barra(cajas))
+
+
+def separar_barra_glb(bruto: bytes) -> bytes | None:
+    """Un GLB viejo de piezas (generator «Map Creator (piezas)») con la barra fundida en la malla del cuerpo → el mismo GLB con la barra
+    en un nodo hijo «BarraVida». No cambia vértices ni materiales: solo parte los índices de cada primitiva (los nuevos van al final del
+    binario). None si no es de piezas, ya está separada o no se encuentra la barra."""
+    try:
+        if bruto[:4] != b"glTF":
+            return None
+        jl = struct.unpack_from("<I", bruto, 12)[0]
+        g = json.loads(bruto[20:20 + jl])
+        bin_ = bytearray(bruto[20 + jl + 8:])
+        if "piezas" not in str(g.get("asset", {}).get("generator", "")) or any(n.get("name") == "BarraVida" for n in g.get("nodes", [])):
+            return None
+        nodos = g["nodes"]
+        if not nodos or "mesh" not in nodos[0] or len(g["meshes"]) != 1:
+            return None
+        acc, vistas = g["accessors"], g["bufferViews"]
+
+        def leer(i, comps):
+            a = acc[i]
+            v = vistas[a["bufferView"]]
+            ini = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            f = {5126: "f", 5125: "I", 5123: "H", 5121: "B"}[a["componentType"]]
+            n = a["count"] * comps
+            return struct.unpack_from("<%d%s" % (n, f), bin_, ini)
+
+        prims = g["meshes"][0]["primitives"]
+        # trozos conexos por posición soldada, en todas las primitivas
+        ids, puntos, tris = {}, [], []
+        for pi, pr in enumerate(prims):
+            pos = leer(pr["attributes"]["POSITION"], 3)
+            ind = leer(pr["indices"], 1)
+            loc = []
+            for k in range(0, len(pos), 3):
+                clave = tuple(round(c * 10000) for c in pos[k:k + 3])
+                if clave not in ids:
+                    ids[clave] = len(puntos)
+                    puntos.append(pos[k:k + 3])
+                loc.append(ids[clave])
+            for t in range(len(ind) // 3):
+                tris.append((pi, t, [loc[ind[3 * t + q]] for q in range(3)], ind[3 * t:3 * t + 3]))
+        padre = list(range(len(puntos)))
+
+        def raiz(i):
+            while padre[i] != i:
+                padre[i] = padre[padre[i]]
+                i = padre[i]
+            return i
+        for _, _, gl, _ in tris:
+            a = raiz(gl[0])
+            for v in gl[1:]:
+                b = raiz(v)
+                if a != b:
+                    padre[b] = a
+        grupo, cajas, de_tri = {}, [], []
+        for _, _, gl, _ in tris:
+            r = raiz(gl[0])
+            if r not in grupo:
+                grupo[r] = len(cajas)
+                cajas.append([[1e18] * 3, [-1e18] * 3])
+            k = grupo[r]
+            de_tri.append(k)
+            for v in gl:
+                for q in range(3):
+                    cajas[k][0][q] = min(cajas[k][0][q], puntos[v][q])
+                    cajas[k][1][q] = max(cajas[k][1][q], puntos[v][q])
+        barra = set(trozos_de_barra(cajas))
+        if not barra:
+            return None
+        cuerpo_p, barra_p = [], []
+
+        def indices(lista, nv) -> int:
+            corto = nv < 65536
+            datos = struct.pack("<%d%s" % (len(lista), "H" if corto else "I"), *lista)
+            while len(bin_) % 4:
+                bin_.append(0)
+            vistas.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(datos), "target": 34963})
+            bin_.extend(datos)
+            acc.append({"bufferView": len(vistas) - 1, "componentType": 5123 if corto else 5125, "count": len(lista), "type": "SCALAR"})
+            return len(acc) - 1
+        for pi, pr in enumerate(prims):
+            mios = [(k, t) for k, t in enumerate(tris) if t[0] == pi]
+            b = [i for k, t in mios if de_tri[k] in barra for i in t[3]]
+            c = [i for k, t in mios if de_tri[k] not in barra for i in t[3]]
+            nv = acc[pr["attributes"]["POSITION"]]["count"]
+            if b and c:
+                cuerpo_p.append({**pr, "indices": indices(c, nv)})
+                barra_p.append({**pr, "indices": indices(b, nv)})
+            elif b:
+                barra_p.append(pr)
+            else:
+                cuerpo_p.append(pr)
+        g["meshes"][0]["primitives"] = cuerpo_p
+        g["meshes"].append({"name": "BarraVida", "primitives": barra_p})
+        nodos[0]["children"] = nodos[0].get("children", []) + [len(nodos)]
+        nodos.append({"name": "BarraVida", "mesh": len(g["meshes"]) - 1})
+        while len(bin_) % 4:
+            bin_.append(0)
+        g["buffers"] = [{"byteLength": len(bin_)}]
+        js = json.dumps(g, separators=(",", ":")).encode()
+        js += b" " * ((4 - len(js) % 4) % 4)
+        total = 12 + 8 + len(js) + 8 + len(bin_)
+        return (struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<I4s", len(js), b"JSON") + js
+                + struct.pack("<I4s", len(bin_), b"BIN\x00") + bytes(bin_))
+    except (KeyError, IndexError, ValueError, TypeError, struct.error):
+        return None
+
+
+def construir(piezas: list[dict], desp: list | None = None, nombre: str = "") -> dict:
     """Mallas agrupadas por material: {clave_material: {"mat":…, "v":[], "n":[], "t":[], "o":[]}} ya recolocadas (base en 0). En desp (si se
-    pasa) deja el desplazamiento aplicado [dx, dy, dz]. o = sombra de contacto por vértice (0–1)."""
+    pasa) deja el desplazamiento aplicado [dx, dy, dz]. o = sombra de contacto por vértice (0–1). nombre: el del modelo (para encontrar
+    la barra de vida aunque sus piezas no se llamen así)."""
     grupos: dict = {}
-    for p in piezas:
+    de_barra = barras_de(piezas, nombre)
+    for ip, p in enumerate(piezas):
         uv, un, ut = mallas.unitaria(p)
         R, s, c = _rot(p["giro"]), p["tamano"], p["centro"]
         mat0 = (p["color"], round(p["rugosidad"], 2), round(p["metal"], 2), round(p["opacidad"], 2), p["brillo"])
         caras, tex0 = p.get("caras") or {}, p.get("textura")
-        barra = es_barra_vida(p.get("nombre"))
+        barra = ip in de_barra
         # textura de cada vértice (la de su cara si la caja la cambia) → un grupo por material + textura
         tex_v = [caras.get(mallas.cara_de(nn, s), tex0) for nn in un] if caras else None
         vistos: dict = {}
@@ -1248,7 +1409,7 @@ def generar(piezas, nombre: str = "Modelo", arreglar: bool = False, propias: dic
     rev = revisar(validar(piezas), nombre, arreglar)
     ps, _tri, bajado = aligerar(rev["piezas"])
     desp: list = []
-    grupos = construir(ps, desp)
+    grupos = construir(ps, desp, nombre)
     datos = glb(grupos, nombre, imagenes_de(grupos, propias))
     todos = [v for g in grupos.values() for v in g["v"]]
     tam = [round(max(v[k] for v in todos) - min(v[k] for v in todos), 3) for k in range(3)]

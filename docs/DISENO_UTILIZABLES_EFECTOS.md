@@ -136,7 +136,7 @@ El objeto efecto se dibuja como una marca del editor (`ayuda`). No se exporta co
 
 **Unity** (manifiesto versión 2: solo se añaden campos, así que el importador viejo sigue funcionando):
 - Cada objeto lleva además `con_utilizable` y `utilizable`: `UtilizableMC`, con todos los campos y los puntos ya en ejes de Unity
-  (x → −x).
+  (z → −z; x igual: el FBX del paquete va girado 180° para que Unity no lo espeje).
 - `efectos` es una lista de `EfectoMC`: clase, posición y giro en ejes de Unity, tamaño, `ruta` del objeto al que va pegado (vacía si es
   suelto) y todos los campos.
 - Lo prepara el editor en los extras del GLB: `oo_utilizable` (ya resuelto) y `oo_efectos` (objeto efecto o componentes, con su

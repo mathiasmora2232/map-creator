@@ -331,6 +331,222 @@ def _etq(o) -> str:
     return _llano(o["tipo"].split(":")[-1] + " " + nombre(o) + " " + o["base"]).replace("_", " ")
 
 
+# ───────────── objetos de juego en laderas (informe de Unity del 2026-12-10, punto 8) ─────────────
+# Mismas palabras que `nucleo/src/juego.rs` (rol del objeto al exportar): si añades una, añádela allí.
+
+ENEMIGOS = {"zombi", "zombie", "esqueleto", "caballero", "hechicero", "brujo", "bruja", "arquero", "guardia", "orco", "goblin", "trasgo",
+            "arana", "murcielago", "fantasma", "espectro", "liche", "lich", "vampiro", "lobo", "rata", "demonio", "golem", "necrofago",
+            "soldado", "bandido", "monstruo", "enemigo", "prisionero", "momia", "gul"}
+LADERA_MAX = 40.0       # grados: más empinado no se sube caminando (el aviso del exportador usa lo mismo)
+CAMINABLE = 35.0        # grados: dónde se deja un objeto al bajarlo
+
+
+def rol_juego(o) -> str | None:
+    """llave, cofre, jefe, enemigo, objetivo o utilizable; None si no parece de juego (por su tipo y su nombre, palabra a palabra)."""
+    t = o["tipo"]
+    if base_tipo(t) in ("puerta", "ventana", "muro") or "puerta" in t:
+        return None
+    if base_tipo(t) == "utilizable":
+        return "utilizable"
+    w = set(re.split(r"[^a-z0-9]+", _llano(nombre(o) + " " + t.split(":")[-1] + " " + str(o.get("asset") or ""))))
+    if "puerta" in w or "porton" in w:
+        return None
+    if "llave" in w:
+        return "llave"
+    if w & {"cofre", "tesoro", "arcon"}:
+        return "cofre"
+    if "jefe" in w:
+        return "jefe"
+    if w & ENEMIGOS:
+        return "enemigo"
+    if w & {"corona", "portal", "salida", "objetivo"}:
+        return "objetivo"
+    return None
+
+
+def pendiente(m: Mapa, x: float, z: float) -> float:
+    """Pendiente del terreno en grados en (x, z) (diferencias centradas con el paso de la grilla)."""
+    if not m.t:
+        return 0.0
+    d = m.t["paso"]
+    gx = (m.altura(x + d, z) - m.altura(x - d, z)) / (2 * d)
+    gz = (m.altura(x, z + d) - m.altura(x, z - d)) / (2 * d)
+    return math.degrees(math.atan(math.hypot(gx, gz)))
+
+
+def punto_caminable(m: Mapa, x: float, z: float, sin=(), radio: float = 40.0) -> dict | None:
+    """El punto más cercano a (x, z) donde se puede dejar un objeto de juego: terreno con pendiente ≤ CAMINABLE (también a 1 m
+    alrededor, para no quedar en un saliente), dentro del mapa, fuera del agua y sin otro objeto encima. None si no hay en el radio."""
+    if not m.t:
+        return None
+    paso = max(0.5, min(1.0, m.t["paso"] / 2))
+    tapan = [o for o in m.objetos.values() if o["id"] not in sin and o["base"] not in ("luz", "habitacion", "techo") and not _LIGERO.search(_etq(o))]
+    agua = m.t["agua"] if isinstance(m.t["agua"], (int, float)) else None
+    r = paso
+    while r <= radio:
+        n = max(8, int(2 * math.pi * r / paso))
+        mejor = None
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            px, pz = x + r * math.cos(a), z + r * math.sin(a)
+            if m.fuera(px, pz):
+                continue
+            h = m.altura(px, pz)
+            if agua is not None and h < agua and not m.en_base(px, pz):
+                continue
+            g = pendiente(m, px, pz)
+            if g > CAMINABLE or any(pendiente(m, px + dx, pz + dz) > LADERA_MAX for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                continue
+            if any(o["y0"] < h + 2 and o["y1"] > h + 0.1 and dentro(px, pz, o.get("contorno") or o["huella"]) for o in tapan):
+                continue
+            # a igual distancia, el más llano y después el más bajo (lo alto de un acantilado no suele alcanzarse)
+            if mejor is None or (round(g / 5), h) < (round(mejor["pendiente"] / 5), mejor["y"]):
+                mejor = {"x": round(px, 2), "z": round(pz, 2), "y": round(h, 3), "pendiente": round(g, 1), "distancia": round(r, 1)}
+        if mejor:
+            return mejor
+        r += paso
+    return None
+
+
+def en_ladera(m: Mapa, o: dict) -> dict | None:
+    """Si un objeto de juego (llave, cofre, enemigo…) está apoyado en el terreno con más de LADERA_MAX grados: su pendiente y el punto
+    caminable más cercano."""
+    if not m.t or o["libre"] or not rol_juego(o):
+        return None
+    x, z = _centro(o)
+    if abs(o["y0"] - m.altura(x, z)) > 0.6 or m.apoyo(o)[1] != "el suelo":
+        return None
+    g = pendiente(m, x, z)
+    if g <= LADERA_MAX:
+        return None
+    return {"pendiente": round(g, 1), "caminable": punto_caminable(m, x, z, (o["id"],))}
+
+
+# ───────────── escaleras que no llegan al piso de arriba (informe de Unity del 2026-12-10, punto 9) ─────────────
+
+def pisos_llegada(m: Mapa, sin: str | None = None) -> list[dict]:
+    """Pisos a los que puede llegar una escalera, con la cara de arriba donde se pisa. Gemela de `pisosLlegada` (escalera_nueva.ts)."""
+    out = []
+    for o in m.objetos.values():
+        if o["id"] == sin or o["base"] not in ("habitacion", "fundacion", "techo", "balcon"):
+            continue
+        d = m.docs[o["id"]][1].get("datos") or {}
+        if o["base"] == "techo" and d.get("forma") not in (None, "", "plano"):
+            continue
+        y = _n(d.get("y"))
+        if o["base"] == "fundacion":
+            y += max(0.0, _n(d.get("elevacion")))
+        elif o["base"] == "habitacion":
+            y += 0.012 + _n(d.get("elevacion")) + (_n(d.get("grosor"), 0.03) if d.get("grosor") is not None else 0.03)
+        else:
+            y += _n(d.get("grosor"), 0.15 if o["base"] == "techo" else 0.2) or (0.15 if o["base"] == "techo" else 0.2)
+        out.append({"id": o["id"], "pts": [list(p) for p in (o.get("contorno") or o["huella"])], "y": y, "nombre": nombre(o)})
+    return out
+
+
+def llegada_escalera(m: Mapa, o: dict) -> dict | None:
+    """Si una escalera nueva (v 2) no llega al piso de arriba: el hueco, el desnivel y los datos arreglados (escalera_plan.llegada)."""
+    from . import escalera_plan as ep
+    d = m.docs[o["id"]][1].get("datos") or {}
+    if o["base"] != "escalera" or _n(d.get("v")) != 2:
+        return None
+    pisos = pisos_llegada(m, o["id"])
+    r = ep.llegada(dict(d), pisos)
+    if r:
+        r["piso"] = next((p["nombre"] for p in pisos if p["id"] == r["id"]), "el piso de arriba")
+    return r
+
+
+# ───────────── pasos estrechos delante de las puertas (informe de Unity del 2026-12-10: candelabro delante de la Puerta 7) ─────────────
+# Gemela en planta de `estrechos` (construccion/revisor_obra.ts, que usa la colisión de Caminar): a cada lado de la puerta, cada 5 cm a
+# lo ancho, se avanza hasta 1,2 m (o hasta la pared de enfrente); la franja libre que pasa por la puerta es el paso.
+
+PASO_MIN = 0.8
+ARQUITECTURA = {"muro", "edificio", "kit", "habitacion", "fundacion", "techo", "escalera", "rampa", "balcon", "baranda"}
+_PISOS = {"habitacion", "fundacion", "techo", "suelo", "calle"}
+
+
+def pasos_estrechos(m: Mapa, ids: set | None = None) -> list[dict]:
+    out = []
+    for i, (_k, d) in m.docs.items():
+        b = base_tipo(d.get("tipo"))
+        dd = d.get("datos") or {}
+        if b not in ("puerta", "hueco") or dd.get("muro") is None:
+            continue
+        w, h = max(0.3, _n(dd.get("sx"), 0.9) or 0.9), _n(dd.get("sy"), 2.1) or 2.1
+        base = _n(dd.get("y")) + (_n(dd.get("alfeizar")) if b == "hueco" else 0)
+        if h < 1.6:
+            continue
+        g = math.radians(_n(dd.get("giroY")))
+        n, u = (math.sin(g), math.cos(g)), (math.cos(g), -math.sin(g))
+        x, z, grosor = _n(dd.get("x")), _n(dd.get("z")), max(0.1, _n(dd.get("sz"), 0.2) or 0.2)
+        r_ = w / 2 + 2.0      # solo lo que está cerca de la puerta (si no, un castillo tardaría segundos)
+        tapan = [o for o in m.objetos.values() if o["base"] not in _PISOS and o["base"] != "luz" and o["y0"] < base + 1.7 and o["y1"] > base + 0.1
+                 and min(p[0] for p in o["huella"]) < x + r_ and max(p[0] for p in o["huella"]) > x - r_
+                 and min(p[1] for p in o["huella"]) < z + r_ and max(p[1] for p in o["huella"]) > z - r_ and not _LIGERO.search(_etq(o))]
+        if not any(o["base"] not in ARQUITECTURA for o in tapan):
+            continue
+        peor = None
+        for lado in (-1, 1):
+            off = grosor / 2 + 0.03
+
+            def quien(du, t):
+                px, pz = x + u[0] * du + n[0] * lado * (off + t), z + u[1] * du + n[1] * lado * (off + t)
+                return next((o for o in tapan if dentro(px, pz, o.get("contorno") or o["huella"])), None)
+
+            L = 1.2
+            for k in range(0, 25):
+                o = quien(0, k * 0.05)
+                if o and o["base"] in ARQUITECTURA:
+                    L = min(L, k * 0.05 - 0.05)
+                    break
+            if L < 0.3:
+                continue
+            paso, ext = 0.05, w / 2 + 0.6
+            nn = round(2 * ext / paso)
+            libre, quienes = [], []
+            for j in range(nn + 1):
+                du = -ext + j * paso
+                hit = None
+                for k in range(0, int(L / 0.05) + 1):
+                    hit = quien(du, k * 0.05)
+                    if hit:
+                        break
+                libre.append(hit is None)
+                quienes.append(hit["id"] if hit else None)
+            # lo más estrecho entre el ancho de la franja y el trozo de puerta por el que entra (el marco es el límite)
+            i0, i1 = round((ext - w / 2) / paso), round((ext + w / 2) / paso)
+            mejor = (0.0, -1, -1)
+            j = 0
+            while j <= nn:
+                if not libre[j]:
+                    j += 1
+                    continue
+                e_ = j
+                while e_ + 1 <= nn and libre[e_ + 1]:
+                    e_ += 1
+                ancho = min(e_ - j + 1, min(e_, i1) - max(j, i0)) * paso
+                if ancho > mejor[0]:
+                    mejor = (ancho, j, e_)
+                j = e_ + 1
+            if mejor[0] < 0.1:
+                mejor = (0.0, -1, -1)
+            bordes = quienes[i0:i1 + 1] if mejor[1] < 0 else [quienes[mejor[1] - 1] if mejor[1] > 0 else None, quienes[mejor[2] + 1] if mejor[2] < nn else None]
+            culpables = list(dict.fromkeys(k for k in bordes if k and m.objetos[k]["base"] not in ARQUITECTURA))
+            if not culpables or mejor[0] >= min(PASO_MIN, w - 0.05):
+                continue
+            if peor is None or mejor[0] < peor[0]:
+                peor = (mejor[0], culpables)
+        if not peor or (ids is not None and i not in ids and not set(peor[1]) & ids):
+            continue
+        nd = m.nombre_doc(i)
+        nombres = " y ".join("«%s»" % nombre(m.objetos[k]) for k in peor[1])
+        texto = ("%s tapa «%s»: no se puede pasar" % (nombres, nd) if peor[0] < 0.3 else
+                 "Delante de «%s» queda un paso de %d cm (mínimo %d): lo estrecha %s" % (nd, round(peor[0] * 100), PASO_MIN * 100, nombres))
+        out.append({"clase": "paso_estrecho", "id": peor[1][0], "con": i, "ancho": round(peor[0], 2), "texto": texto})
+    return out
+
+
 # ───────────── medidas para el asistente ─────────────
 
 def _r(v):
@@ -652,6 +868,7 @@ def _recintos(m: Mapa, ids: set) -> list[dict]:
 
 def _problemas(m: Mapa, ids: set) -> list[dict]:
     out = _recintos(m, ids)
+    out += pasos_estrechos(m, ids)
     for i in ids:
         o = m.objetos.get(i)
         if not o:
@@ -677,6 +894,20 @@ def _problemas(m: Mapa, ids: set) -> list[dict]:
                 out.append({"clase": "flotando", "id": i, "texto": "«%s» flota %.2f m sobre %s" % (n, flota, que), "dy": ap - o["y0"]})
             elif hundido > max(TOL, (0.35 if _ENTERRABLE.search(_etq(o)) else 0.04) * alto) and not _SUELO.search(_etq(o)):
                 out.append({"clase": "hundido", "id": i, "texto": "«%s» está hundido %.2f m en el suelo" % (n, hundido), "dy": m.altura(x, z) - o["y0"]})
+        lle = llegada_escalera(m, o) if o["base"] == "escalera" else None
+        if lle:
+            partes = []
+            if lle["hueco"]:
+                partes.append("queda un hueco de %d cm hasta el borde de «%s»" % (round(lle["hueco"] * 100), lle["piso"]))
+            if abs(lle["desnivel"]) > 0.02:
+                partes.append("el último peldaño queda %d cm %s de «%s»" % (round(abs(lle["desnivel"]) * 100), "por debajo" if lle["desnivel"] > 0 else "por encima", lle["piso"]))
+            out.append({"clase": "llegada", "id": i, "con": lle["id"], "arreglo": lle["datos"], "texto": "«%s» no llega: %s" % (n, " y ".join(partes))})
+        lad = en_ladera(m, o)
+        if lad:
+            c = lad["caminable"]
+            out.append({"clase": "ladera", "id": i, "caminable": c,
+                        "texto": "«%s» está en una ladera de %d°: no se llega caminando%s" % (
+                            n, round(lad["pendiente"]), " (bajar_a_caminable lo deja a %.1f m, en %d°)" % (c["distancia"], round(c["pendiente"])) if c else "")})
     vistos = set()
     for i in ids:
         a = m.objetos.get(i)
@@ -699,10 +930,22 @@ def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, r
     mirar = {i for i in (ids if ids is not None else m.objetos) if i in m.objetos}
     propios = mirar & (propios if propios is not None else {i for i in mirar if m.objetos[i]["ia"]})
     cambios, corregido, pr, hechas = {}, [], [], 0
+    arreglos_llegada: dict = {}
     for ronda in range(max(1, min(RONDAS, rondas)) + 1):
         pr = _problemas(m, mirar)
         hechas = ronda + 1
         arreglos = [p for p in pr if "dy" in p and p["id"] in propios and (m.conocido or p["clase"] == "hundido" and m.t)] if ronda < rondas else []
+        # escaleras que no llegan al piso de arriba: el solucionador las recoloca (solo las propias, como lo demás)
+        llegan = [p for p in pr if p["clase"] == "llegada" and p["id"] in propios] if ronda < rondas else []
+        for p in llegan:
+            k, d = m.docs[p["id"]]
+            datos = dict(d.get("datos") or {}, **{c: p["arreglo"][c] for c in plataforma.CAMPOS_LLEGADA if c in p["arreglo"]})
+            m.docs[p["id"]] = (k, dict(d, datos=datos))
+            m.objetos[p["id"]] = objeto(p["id"], m.docs[p["id"]][1])
+            arreglos_llegada[p["id"]] = datos
+            corregido.append("%s: recolocada hasta el borde" % p["texto"])
+        if llegan and not arreglos:
+            continue
         if not arreglos:
             break
         for p in sorted(arreglos, key=lambda p: m.objetos[p["id"]]["y0"]):     # primero lo de abajo
@@ -732,6 +975,9 @@ def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, r
             q["texto"] += " (no se tocó: no lo creó el asistente)"
         elif "dy" in p and not m.conocido:
             q["texto"] += " (no se tocó: puede apoyar en piezas del mapa base que solo ve el editor)"
+        if p["clase"] == "ladera" and p.get("caminable"):
+            c = p["caminable"]
+            q["sitio_libre"] = {"id": p["id"], "x": c["x"], "z": c["z"], "y": c["y"]}
         if p["clase"] == "se_meten" and len(pend) < 12:
             o = m.objetos[p["id"]] if p["id"] in propios else m.objetos.get(p["con"]) if p["con"] in propios else None
             if o and not o.get("contorno"):
@@ -740,7 +986,8 @@ def revisar(m: Mapa, ids: list[str] | None = None, propios: set | None = None, r
                     q["sitio_libre"] = {"id": o["id"], "x": s[0]["x"], "z": s[0]["z"], "y": s[0]["y"]}
         pend.append(q)
     return {"revisados": len(mirar), "rondas": hechas, "corregido": corregido[:MAX_AVISOS], "pendiente": pend[:MAX_AVISOS], "mas_pendientes": max(0, len(pend) - MAX_AVISOS),
-            "intencionales": intencionales, "cambios": [{"id": i, "y": y} for i, y in cambios.items()]}
+            "intencionales": intencionales, "cambios": [{"id": i, "y": y} for i, y in cambios.items()],
+            "cambios_datos": [{"id": i, "datos": d} for i, d in arreglos_llegada.items()]}
 
 
 # ───────────── avisos marcados como intencionales ─────────────
@@ -800,10 +1047,11 @@ def resumen(r: dict) -> str:
 async def revisar_y_guardar(pid, mapa: str, usuario, ids: list[str] | None = None, propios: set | None = None, aplicar: bool = True) -> dict:
     m = await cargar(pid, mapa)
     r = revisar(m, ids, propios)
-    if aplicar and r["cambios"]:
-        docs = [(m.docs[c["id"]][0], dict(m.docs[c["id"]][1], actualizado=plataforma.ahora_iso())) for c in r["cambios"]]
+    tocados = list(dict.fromkeys([c["id"] for c in r["cambios"]] + [c["id"] for c in r["cambios_datos"]]))
+    if aplicar and tocados:
+        docs = [(m.docs[i][0], dict(m.docs[i][1], actualizado=plataforma.ahora_iso())) for i in tocados]
         await plataforma.escribir(pid, {"cambios": docs}, usuario["id"])
-    r["aplicado"] = bool(aplicar and r["cambios"])
+    r["aplicado"] = bool(aplicar and tocados)
     r["resumen"] = resumen(r)
     return r
 

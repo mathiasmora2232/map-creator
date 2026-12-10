@@ -235,14 +235,14 @@ pub fn de_catalogo(subtipo: &str) -> Valor {
         .clone()
 }
 
-/// Un punto de un objeto (ejes propios del editor) en ejes de Unity (x → −x).
+/// Un punto de un objeto (ejes propios del editor) en ejes de Unity (z → −z; ver `unitypackage::a_unity`).
 pub fn a_unity(p: &Valor) -> Valor {
     match p {
         Valor::Lista(l) if l.len() == 3 => Valor::Lista(
             l.iter()
                 .enumerate()
                 .map(|(i, x)| match (i, x) {
-                    (0, Valor::Num(n)) => Valor::Num(if *n == 0.0 { 0.0 } else { -n }),
+                    (2, Valor::Num(n)) => Valor::Num(if *n == 0.0 { 0.0 } else { -n }),
                     _ => x.clone(),
                 })
                 .collect(),
@@ -463,8 +463,8 @@ mod pruebas {
         assert_eq!(u.de("ruedas").lista().len(), 1);
         assert_eq!(u.de("ruedas").en(0).de("radio").num(), Some(5.0));
         let unity = utilizable_unity(&u);
-        assert_eq!(a_texto(unity.de("ruedas").en(0).de("p")), "[-1,0.3,0.8]");
-        assert_eq!(a_texto(unity.de("camara")), "[6,2.5,0]");
+        assert_eq!(a_texto(unity.de("ruedas").en(0).de("p")), "[1,0.3,-0.8]");
+        assert_eq!(a_texto(unity.de("camara")), "[-6,2.5,0]");
     }
 
     #[test]

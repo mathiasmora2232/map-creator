@@ -236,5 +236,31 @@
     return { ok: false, propuestas: [], descartadas: malas, motivo: 'No cabe ninguna forma: la más pequeña (' + minimo.nombre + ') necesita ' + minimo.medidas + (minimo.motivo ? ' y ' + minimo.motivo : '') + '. Libera espacio, baja el desnivel o usa un ancho menor.' };
   }
 
-  (window as any).OOEscaleraPlan = { PRESETS, ESTRUCTURAS, BARANDAS, FORMAS, MAX_TRAMO, peldanos, plan, normalizar, desfase, aMundo, pieDe, conPie, huellasMundo, revisar, colocar, pegar, proponer, solapan, dentro, rectObj };
+  /* Llegada (informe de Unity del 2026-12-10, punto 9): la última huella tiene que tocar el borde del piso de arriba y quedar a su nivel.
+     pisos: [{ id, pts (planta en el mundo), y (cara de arriba) }]. Busca, desde el borde de salida de la escalera y hacia donde sube, un piso
+     a menos de 60 cm y con su cara a ±60 cm de la última huella. null si ya llega (≤ 2 cm) o si no hay ninguno; si no,
+     { id, hueco, desnivel, datos }: datos = la misma escalera movida lo que falta y con el alto del piso (el solucionador la recoloca con
+     colocar, así los peldaños siguen cumpliendo las reglas). Gemela: llegada() de api/app/escalera_plan.py. */
+  function llegada(d: any, pisos: any[]) {
+    const P = plan(d), pie = pieDe(d), g = (+d.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g);
+    const tl = P.forma === 'caracol' ? [-Math.sin(P.angFin), P.s * Math.cos(P.angFin)] : P.uFin;
+    const dir = [tl[0] * c + tl[1] * s, -tl[0] * s + tl[1] * c], F = aMundo(d, pie, P.fin), perp = [-dir[1], dir[0]];
+    const ytop = (+d.y || 0) + (+d.alto || 0), m = Math.max(0, P.W / 2 - 0.1);
+    const muestras = [F, [F[0] + perp[0] * m, F[1] + perp[1] * m], [F[0] - perp[0] * m, F[1] - perp[1] * m]];
+    let mejor: any = null;
+    for (const pi of pisos || []) {
+      if (!pi || !Array.isArray(pi.pts) || pi.pts.length < 3) continue;
+      const dv = r3(+pi.y - ytop); if (!(Math.abs(dv) <= 0.6)) continue;
+      const ts = muestras.map((q) => { for (let k = -5; k <= 60; k++) { const t = k / 100; if (dentro(q[0] + dir[0] * t, q[1] + dir[1] * t, pi.pts)) return t; } return null; });
+      if (ts[0] == null) continue;
+      const hueco = ts[0] > 0.02 ? r3(ts[0]) : 0, nota = hueco + Math.abs(dv);
+      if (!mejor || nota < mejor.nota) mejor = { id: pi.id, hueco, desnivel: dv, nota };
+    }
+    if (!mejor || (mejor.hueco <= 0.02 && Math.abs(mejor.desnivel) <= 0.02)) return null;
+    const E = [F[0] + dir[0] * mejor.hueco, F[1] + dir[1] * mejor.hueco];
+    const datos = colocar(Object.assign({}, d, { alto: r3((+d.alto || 0) + mejor.desnivel) }), E, dir);
+    return { id: mejor.id, hueco: mejor.hueco, desnivel: mejor.desnivel, datos };
+  }
+
+  (window as any).OOEscaleraPlan = { PRESETS, ESTRUCTURAS, BARANDAS, FORMAS, MAX_TRAMO, peldanos, plan, normalizar, desfase, aMundo, pieDe, conPie, huellasMundo, revisar, colocar, pegar, proponer, llegada, solapan, dentro, rectObj };
 })();

@@ -260,6 +260,11 @@
     const { raiz, nPiezas, faltan } = exportarEscena(keys, opts);
     if (opts && opts.todo && window.OOTerreno) { const t = OOTerreno.mallaExport(); if (t) raiz.add(t); }
     const amb = ambiente(); if (amb) raiz.userData.oo_ambiente = amb;
+    /* avisos del revisor de la obra que importan en el juego (pasos estrechos delante de puertas, escaleras que no llegan al piso de arriba): el
+       manifiesto de Unity los lleva en «avisos» (Rust los toma de extras.oo_avisos de la raíz) */
+    if (opts && opts.todo && window.OORevisorObra) {
+      try { const av = [...OORevisorObra.estrechos(null), ...OORevisorObra.llegadas(null)].map((a?) => a.texto); if (av.length) raiz.userData.oo_avisos = av.slice(0, 200); } catch (e) { console.warn('avisos de la obra', e); }
+    }
     A.pista('Exportando ' + A.fmtInt(nPiezas) + ' piezas a glTF…'); await new Promise<any>((r?) => setTimeout(r, 30));
     prepararMallas(raiz);
     raiz.updateMatrixWorld(true);

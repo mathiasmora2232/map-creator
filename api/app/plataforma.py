@@ -786,9 +786,26 @@ async def construir(pid, mapa: str, pisos: list, techos: list, escaleras: list, 
             id_s = nuevo_id(mapa) + "s" + str(j) + str(k)
             docs.append((id_s, doc_nuevo(mapa, id_s, tipo_s, ds, usuario["nombre"], {"ia": True, "nombre": "Salida al balcón"})))
             ids.append(id_s)
+    if any(d.get("tipo") == "escalera" for _, d in docs):
+        await _escaleras_hasta_el_piso(pid, mapa, docs)
     if docs:
         await escribir(pid, {"cambios": docs}, usuario["id"])
     return {"creados": len(ids), "ids": ids, **({"errores": errores} if errores else {})}
+
+
+CAMPOS_LLEGADA = ("x", "z", "giroY", "alto", "n", "contrahuella", "huella", "sx", "sy", "sz")
+
+
+async def _escaleras_hasta_el_piso(pid, mapa: str, docs: list) -> None:
+    """El solucionador de escaleras (escalera_plan.llegada): cada escalera nueva termina en el borde del piso de arriba y a su nivel,
+    con los pisos que ya hay y los que se crean en la misma llamada (informe de Unity del 2026-12-10, punto 9)."""
+    from . import espacio
+    em = await espacio.cargar(pid, mapa, {d.get("id_objeto") or k: d for k, d in docs})
+    for j, (k, d) in enumerate(docs):
+        o = em.objetos.get(d.get("id_objeto") or k) if d.get("tipo") == "escalera" else None
+        r = espacio.llegada_escalera(em, o) if o else None
+        if r:
+            docs[j] = (k, dict(d, datos=dict(d["datos"], **{c: r["datos"][c] for c in CAMPOS_LLEGADA if c in r["datos"]})))
 
 
 async def _docs_por_ids(pid, ids: list[str]) -> dict:
@@ -985,6 +1002,25 @@ async def importar(datos: dict, usuario, nombre: str | None = None) -> dict:
                               aid, pid, str(a.get("tipo") or "asset")[:20], nombre_a, str(a.get("content_type") or "application/octet-stream")[:100], len(bruto), rel, usuario["id"])
             n_arch += 1
     return {"proyecto": str(pid), "mapa": mapa, "documentos": len(docs), "archivos": n_arch}
+
+
+def triangulos_glb(bruto: bytes) -> int | None:
+    """Triángulos de un .glb (índices o vértices / 3 de cada primitiva en modo triángulos), sin contar instancias de nodos. None si no se lee."""
+    try:
+        if bruto[:4] != b"glTF":
+            return None
+        n = int.from_bytes(bruto[12:16], "little")
+        j = json.loads(bruto[20:20 + n])
+        total = 0
+        for m in j.get("meshes", []):
+            for pr in m.get("primitives", []):
+                if pr.get("mode", 4) != 4:
+                    continue
+                a = j["accessors"][pr["indices"]] if "indices" in pr else j["accessors"][pr["attributes"]["POSITION"]]
+                total += int(a.get("count", 0)) // 3
+        return total
+    except Exception:
+        return None
 
 
 def tamano_glb(bruto: bytes) -> list[float] | None:

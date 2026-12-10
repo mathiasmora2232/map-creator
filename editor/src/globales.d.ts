@@ -118,6 +118,7 @@ declare var OOMejoras: any;
 declare var OOComponentes: any;
 declare var OOCatalogoJuego: any;
 declare var OOUtilizables: any;
+declare var OOLaderas: any;
 declare var OOEfectos: any;
 declare var OOColor: { realista: boolean } | undefined;
 declare var OOMini: any;

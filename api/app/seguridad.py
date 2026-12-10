@@ -244,7 +244,7 @@ async def usuario_de_token(token: str):
     """Usuario de un token de acceso personal vigente (cuenta no suspendida), o None. Apunta el último uso (como mucho una vez por minuto)."""
     async with db.pool.acquire() as con:
         fila = await con.fetchrow(
-            f"SELECT t.id AS token_id, {COLS_USUARIO} FROM tokens_api t "
+            f"SELECT t.id AS token_id, t.publicar AS token_publicar, {COLS_USUARIO} FROM tokens_api t "
             "JOIN usuarios u ON u.id = t.usuario_id WHERE t.hash = $1 AND t.revocado IS NULL AND u.suspendido IS NULL", _hash_token(token))
         if fila:
             await con.execute("UPDATE tokens_api SET ultimo_uso = now() WHERE id = $1 AND (ultimo_uso IS NULL OR ultimo_uso < now() - interval '1 minute')",

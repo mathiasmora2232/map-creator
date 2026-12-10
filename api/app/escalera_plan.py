@@ -189,6 +189,75 @@ def colocar(base: dict, E: list[float], direccion: list[float]) -> dict:
     return con_pie(d, [E[0] - (fin[0] * c + fin[1] * s), E[1] - (-fin[0] * s + fin[1] * c)])
 
 
+def pie_de(d: dict) -> list[float]:
+    ox, oz = desfase(d)
+    g = _num(d.get("giroY")) * math.pi / 180
+    c, s = math.cos(g), math.sin(g)
+    return [r3(_num(d.get("x")) - ox * c - oz * s), r3(_num(d.get("z")) + ox * s - oz * c)]
+
+
+def a_mundo(d: dict, pie: list[float], p: list[float]) -> list[float]:
+    g = _num(d.get("giroY")) * math.pi / 180
+    c, s = math.cos(g), math.sin(g)
+    return [r3(pie[0] + p[0] * c + p[1] * s), r3(pie[1] - p[0] * s + p[1] * c)]
+
+
+def _dentro(x: float, z: float, pts) -> bool:
+    ins, j = False, len(pts) - 1
+    for i in range(len(pts)):
+        xi, zi = pts[i][0], pts[i][1]
+        xj, zj = pts[j][0], pts[j][1]
+        if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+            ins = not ins
+        j = i
+    return ins
+
+
+def llegada(d: dict, pisos: list) -> dict | None:
+    """La última huella tiene que tocar el borde del piso de arriba y quedar a su nivel (informe de Unity del 2026-12-10, punto 9).
+    pisos: [{"id", "pts" (planta en el mundo), "y" (cara de arriba)}]. None si ya llega (≤ 2 cm) o no hay piso; si no,
+    {"id", "hueco", "desnivel", "datos"} con la escalera recolocada. Gemela de llegada() en escalera_plan.ts."""
+    P = plan(d)
+    pie = pie_de(d)
+    g = _num(d.get("giroY")) * math.pi / 180
+    c, s = math.cos(g), math.sin(g)
+    tl = [-math.sin(P["angFin"]), P["s"] * math.cos(P["angFin"])] if P["forma"] == "caracol" else P["uFin"]
+    dr = [tl[0] * c + tl[1] * s, -tl[0] * s + tl[1] * c]
+    F = a_mundo(d, pie, P["fin"])
+    perp = [-dr[1], dr[0]]
+    ytop = _num(d.get("y")) + _num(d.get("alto"))
+    m = max(0.0, P["W"] / 2 - 0.1)
+    muestras = [F, [F[0] + perp[0] * m, F[1] + perp[1] * m], [F[0] - perp[0] * m, F[1] - perp[1] * m]]
+    mejor = None
+    for pi in pisos or []:
+        pts = pi.get("pts") if isinstance(pi, dict) else None
+        if not pts or len(pts) < 3:
+            continue
+        dv = r3(_num(pi.get("y")) - ytop)
+        if not abs(dv) <= 0.6:
+            continue
+        ts = []
+        for q in muestras:
+            t0 = None
+            for k in range(-5, 61):
+                t = k / 100
+                if _dentro(q[0] + dr[0] * t, q[1] + dr[1] * t, pts):
+                    t0 = t
+                    break
+            ts.append(t0)
+        if ts[0] is None:
+            continue
+        hueco = r3(ts[0]) if ts[0] > 0.02 else 0
+        nota = hueco + abs(dv)
+        if mejor is None or nota < mejor["nota"]:
+            mejor = {"id": pi.get("id"), "hueco": hueco, "desnivel": dv, "nota": nota}
+    if mejor is None or (mejor["hueco"] <= 0.02 and abs(mejor["desnivel"]) <= 0.02):
+        return None
+    E = [F[0] + dr[0] * mejor["hueco"], F[1] + dr[1] * mejor["hueco"]]
+    datos = colocar(dict(d, alto=r3(_num(d.get("alto")) + mejor["desnivel"])), E, dr)
+    return {"id": mejor["id"], "hueco": mejor["hueco"], "desnivel": mejor["desnivel"], "datos": datos}
+
+
 if __name__ == "__main__":
     # para la prueba gemela: [{"op": "normalizar"|"colocar", "d": {...}, "E": [x, z], "dir": [dx, dz], "pie": [x, z]}] → resultados
     casos = json.load(sys.stdin)
@@ -196,6 +265,8 @@ if __name__ == "__main__":
     for k in casos:
         if k["op"] == "colocar":
             out.append(colocar(k["d"], k["E"], k["dir"]))
+        elif k["op"] == "llegada":
+            out.append(llegada(k["d"], k["pisos"]))
         else:
             out.append(con_pie(normalizar(dict(k["d"])), k["pie"]))
     json.dump(out, sys.stdout)
