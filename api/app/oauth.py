@@ -11,7 +11,7 @@
 - `POST /oauth/revoke` (RFC 7009) y Cuenta → Conexiones (`/api/cuenta/conexiones`).
 
 Un solo scope, `mapas`: lo que puede hacer el token son los permisos del usuario en el panel en ese momento (los aplica el MCP en cada
-herramienta). De los tokens y códigos solo se guarda el sha256.
+herramienta). Publicar es aparte: cada conexión lleva `publicar` (apagado; la persona lo activa en Cuenta → Conexiones, migración 025). De los tokens y códigos solo se guarda el sha256.
 """
 import base64
 import hashlib
@@ -24,6 +24,7 @@ from urllib.parse import urlencode, urlparse, quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 from . import config, db, permisos
 from .codigos import ip_cliente
@@ -489,7 +490,7 @@ async def usuario_de_acceso(token: str):
         return None
     async with db.pool.acquire() as con:
         f = await con.fetchrow(
-            f"SELECT k.id AS conexion_id, k.ultimo_uso AS k_uso, c.nombre AS app, {COLS_USUARIO} FROM oauth_tokens t "
+            f"SELECT k.id AS conexion_id, k.ultimo_uso AS k_uso, k.publicar AS token_publicar, c.nombre AS app, {COLS_USUARIO} FROM oauth_tokens t "
             "JOIN oauth_conexiones k ON k.id = t.conexion_id JOIN oauth_clientes c ON c.id = k.cliente_id JOIN usuarios u ON u.id = k.usuario_id "
             "WHERE t.hash = $1 AND t.tipo = 'acceso' AND t.vence > now() AND k.revocado IS NULL AND u.suspendido IS NULL", _h(token))
         if f and (f["k_uso"] is None or _ahora() - f["k_uso"] > timedelta(minutes=1)):
@@ -512,11 +513,28 @@ def _solo_navegador(request: Request):
 async def listar_conexiones(request: Request, usuario=Depends(usuario_actual)):
     _solo_navegador(request)
     async with db.pool.acquire() as con:
-        filas = await con.fetch("SELECT k.id, c.nombre, c.sitio, k.creado, k.ultimo_uso FROM oauth_conexiones k JOIN oauth_clientes c ON c.id = k.cliente_id "
+        filas = await con.fetch("SELECT k.id, c.nombre, c.sitio, k.creado, k.ultimo_uso, k.publicar FROM oauth_conexiones k JOIN oauth_clientes c ON c.id = k.cliente_id "
                                 "WHERE k.usuario_id = $1 AND k.revocado IS NULL ORDER BY coalesce(k.ultimo_uso, k.creado) DESC", usuario["id"])
     return {"url_mcp": recurso() if base() else None,
-            "conexiones": [{"id": str(f["id"]), "app": f["nombre"], "sitio": f["sitio"], "creado": f["creado"].isoformat(),
+            "conexiones": [{"id": str(f["id"]), "app": f["nombre"], "sitio": f["sitio"], "creado": f["creado"].isoformat(), "publicar": f["publicar"],
                             "ultimo_uso": f["ultimo_uso"].isoformat() if f["ultimo_uso"] else None} for f in filas]}
+
+
+class PermisoPublicar(BaseModel):
+    publicar: bool
+
+
+@conexiones.patch("/{cid}")
+async def cambiar_conexion(cid: str, d: PermisoPublicar, request: Request, usuario=Depends(usuario_actual)):
+    """Permiso «Publicar» de una app conectada (publicar_assets del MCP). Apagado por defecto."""
+    _solo_navegador(request)
+    async with db.pool.acquire() as con:
+        f = await con.fetchrow("UPDATE oauth_conexiones k SET publicar = $3 FROM oauth_clientes c WHERE c.id = k.cliente_id AND k.id = $1 "
+                               "AND k.usuario_id = $2 AND k.revocado IS NULL RETURNING k.id, c.nombre", parsear_uuid(cid), usuario["id"], d.publicar)
+        if not f:
+            raise HTTPException(404, {"error": "Esa conexión no existe.", "code": "not_found"})
+        await auditar(con, "plataforma", "token_permiso", request, usuario_id=usuario["id"], detalle={"app": f["nombre"], "publicar": d.publicar})
+    return {"ok": True, "publicar": d.publicar}
 
 
 @conexiones.delete("/{cid}")

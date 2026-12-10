@@ -325,6 +325,7 @@ export interface ConexionApp {
   sitio: string | null;
   creado: string;
   ultimo_uso: string | null;
+  publicar: boolean;
 }
 export interface Conexiones {
   url_mcp: string | null;
@@ -337,6 +338,7 @@ export interface TokenApi {
   prefijo: string;
   creado: string;
   ultimo_uso: string | null;
+  publicar: boolean;
   token?: string;
 }
 

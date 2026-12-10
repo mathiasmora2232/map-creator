@@ -4,7 +4,7 @@
   ({nombre, descripcion, categoria, etiquetas, escala, tamano_m}). Al arrancar se sincronizan como públicos (autor_id NULL): para hacer
   crecer la biblioteca basta con añadir archivos y reiniciar.
 - Assets de los usuarios: privados al crearlos. Publicar los comparte con las personas que tienen cuenta (todas las rutas piden sesión) y
-  guarda una versión fija (asset_versiones). Nada se publica solo, tampoco lo que crea la IA.
+  guarda una versión fija (asset_versiones). Nada se publica solo; la IA, solo con publicar_assets y el permiso «Publicar» del token (publicar.py).
 - Catálogo de cada persona: lo suyo (guardado), los de la base y los de otros que añadió (catalogo_usuario, con la versión que añadió).
   Si el autor publica otra versión se avisa; nunca cambia sola. Despublicar o borrar no rompe nada: los mapas guardan su copia.
 - Estados: borrador, guardado, archivado y papelera. Duplicar crea una copia propia con crédito (si la licencia lo permite).
@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import config, db, modelos, plataforma, texturas
+from .. import config, db, modelos, plataforma, publicaciones, texturas
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api/biblioteca", tags=["biblioteca"])
@@ -29,7 +29,7 @@ CARPETA = "_biblioteca"
 MAX_GLB = 50 * 1024 * 1024
 CAMPOS = ("a.id, a.nombre, a.descripcion, a.categoria, a.etiquetas, a.visibilidad, a.tamano_m, a.escala, a.mini, a.bytes, a.usos, a.creado, "
           "a.actualizado, a.autor_id, u.nombre AS autor, (a.piezas IS NOT NULL) AS con_piezas, a.estado, a.subcategoria, a.uso, a.apoyo, a.estilo, "
-          "a.materiales, a.licencia, a.version, a.origen_id, a.origen_autor, a.retirado")
+          "a.materiales, a.licencia, a.version, a.origen_id, a.origen_autor, a.retirado, a.publicado_en")
 ESTADOS = ("borrador", "guardado", "archivado", "papelera")
 LICENCIAS = {"cc-by": "Se puede usar y duplicar citando al autor", "cc-by-sa": "Se puede duplicar citando al autor y compartiendo igual",
              "cc0": "Libre, sin condiciones", "sin-copias": "Se puede usar, pero no duplicar"}
@@ -290,8 +290,9 @@ async def cambiar(aid, usuario, cambios: dict) -> dict:
     return await obtener(aid, usuario)
 
 
-async def publicar(aid, usuario) -> dict:
-    """Guarda una versión fija (copia del archivo) y lo comparte con las personas con cuenta."""
+async def publicar(aid, usuario, via: str = "web") -> dict:
+    """Guarda una versión fija (copia del archivo) y lo comparte con las personas con cuenta. Si ya estaba publicado, la versión nueva
+    pasa a ser la pública (accion «actualizar» en el historial de publicaciones)."""
     a = await obtener(aid, usuario, para_editar=True)
     if a["retirado"] and not usuario["es_admin"]:
         raise HTTPException(403, {"error": "Un administrador retiró este asset; no se puede volver a publicar.", "code": "permission_denied"})
@@ -306,7 +307,9 @@ async def publicar(aid, usuario) -> dict:
         async with con.transaction():
             await con.execute("INSERT INTO asset_versiones (asset_id, version, nombre, archivo, piezas, mini, tamano_m, bytes) "
                               "SELECT id, $2, nombre, $3, piezas, mini, tamano_m, bytes FROM biblioteca_assets WHERE id = $1", p, n, rel)
-            await con.execute("UPDATE biblioteca_assets SET visibilidad = 'publica', version = $2, estado = 'guardado', actualizado = now() WHERE id = $1", p, n)
+            await con.execute("UPDATE biblioteca_assets SET visibilidad = 'publica', version = $2, estado = 'guardado', publicado_en = now(), "
+                              "actualizado = now() WHERE id = $1", p, n)
+            await publicaciones.apuntar(con, "modelo", p, "actualizar" if a["publicado"] else "publicar", n, usuario["id"], via)
             # sus texturas subidas ya van dentro del .glb: se publican con él para que quien lo duplique pueda seguir editándolo
             pz = await con.fetchval("SELECT piezas FROM biblioteca_assets WHERE id = $1", p)
             tids = [u for u in (texturas.uuid_de(t) for t in texturas.ids_de(json.loads(pz) if isinstance(pz, str) else pz or [])) if u]
@@ -315,11 +318,13 @@ async def publicar(aid, usuario) -> dict:
     return await obtener(aid, usuario)
 
 
-async def despublicar(aid, usuario) -> dict:
+async def despublicar(aid, usuario, via: str = "web") -> dict:
     """Deja de salir en la Comunidad. Quien ya lo añadió a su catálogo conserva su versión; los mapas, su copia."""
     a = await obtener(aid, usuario, para_editar=True)
     async with db.pool.acquire() as con:
         await con.execute("UPDATE biblioteca_assets SET visibilidad = 'privada', actualizado = now() WHERE id = $1", parsear_uuid(a["id"]))
+        if a["publicado"]:
+            await publicaciones.apuntar(con, "modelo", parsear_uuid(a["id"]), "despublicar", a.get("version"), usuario["id"], via)
     return await obtener(aid, usuario)
 
 

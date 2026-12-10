@@ -9,7 +9,8 @@ misma que ve Claude. Un ejemplo por herramienta. Conceptos comunes en [docs/MCP.
   guardar nada; las demás (mapas, assets, personajes, juegos, versiones) solo comprueban permisos y acceso, y lo dicen.
 - Las que cambian objetos aceptan `si_version` (`{id: v}` de `listar_objetos`/`ver_objeto`): si alguien tocó el objeto, conflicto y nada cambia.
 - Cada llamada que escribe en un mapa es **un lote** del historial: viene en `lote` y se deshace con `deshacer` o desde Historial del editor.
-- Lo borrado va a la papelera (`restaurar_papelera`). Nada publica: publicar lo hace la persona.
+- Lo borrado va a la papelera (`restaurar_papelera`). Solo `publicar_assets` (y `editar_asset(publicar=true)`) publica, y solo con el
+  permiso «Publicar» del token, que la persona activa en Cuenta → Conexiones (viene apagado). Pruébalo antes con `dry_run`.
 
 Escritura: ✏️ · Solo lectura: 👁️
 
@@ -521,10 +522,20 @@ Parámetros: **mapa**, **nombre**, ids, modelo, categoria, etiquetas, descripcio
 
 Cambia un asset tuyo.
 
-Parámetros: **asset**, publicar, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota, mapa, objetos, actualizar_copias, dry_run.
+Parámetros: **asset**, publicar, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota, mapa, objetos, actualizar_copias, actualizar_publica, dry_run.
 
 ```json
 {"asset": "<id de pieza>", "actualizar_copias": true}
+```
+
+### `publicar_assets` ✏️
+
+Publica (publico=true) o despublica (false) modelos, piezas y personajes TUYOS: publicar es compartirlo con todas las personas con cuenta.
+
+Parámetros: **ids**, publico, actualizar_publica, dry_run.
+
+```json
+{"ids": ["<id de modelo, pieza o personaje>"], "dry_run": true}
 ```
 
 ### `aplicar_override_a_prefab` ✏️

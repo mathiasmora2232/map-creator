@@ -70,8 +70,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `mcp_servidor.py`: una herramienta nueva sale así sola). Prueba: `api/pruebas/prueba_mcp_clientes.py` (como `prueba_oauth.py`).
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
-- Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las
-  herramientas del MCP se niegan. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
+- Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo. La IA solo publica con
+  `publicar_assets` (o `editar_asset(publicar=true)`), lo propio, si el token tiene el permiso «Publicar» (`tokens_api.publicar`,
+  `oauth_conexiones.publicar`, migración 025, apagado; Cuenta → Conexiones) y si pasa las validaciones (`api/app/publicar.py`; ficha,
+  miniatura, revisión, triángulos, personaje armado). El chat del panel no publica. Cada publicación va a `asset_publicaciones` (web y MCP)
+  con `via`. Prueba: `prueba_mcp_publicar.py`; detalles en `docs/MCP.md`. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
   apunta a una versión y nunca cambia solo. Prueba: `api/pruebas/prueba_catalogo.py` (incluye que todo pida sesión).
 - Texturas de las piezas: `api/app/texturas.py` (base en `api/texturas/`, mismos ids que los materiales del editor; subidas con Pillow).
   Las coordenadas son gemelas: `uv_textura` (`mallas.py`) y `uvTextura` (`mallas.ts`). Prueba: `api/pruebas/prueba_texturas.py`.

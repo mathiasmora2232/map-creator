@@ -227,7 +227,7 @@ NOMBRES_EVENTOS = {
     "pieza_publicar": "Publicó o retiró una pieza", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
     "token_crear": "Creó un token de acceso (MCP)", "token_revocar": "Revocó un token de acceso", "invitacion_crear": "Creó una invitación",
     "invitacion_cambiar": "Cambió una invitación", "invitacion_revocar": "Revocó una invitación",
-    "cuenta_borrar": "Borró su cuenta", "personaje_crear": "Creó un personaje", "personaje_publicar": "Publicó un personaje",
+    "cuenta_borrar": "Borró su cuenta", "token_permiso": "Cambió el permiso «Publicar» de un token o una app conectada", "personaje_crear": "Creó un personaje", "personaje_publicar": "Publicó un personaje",
     "personaje_despublicar": "Retiró un personaje publicado", "personaje_borrar": "Borró un personaje",
     "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
     "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",

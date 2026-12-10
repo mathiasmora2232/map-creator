@@ -19,6 +19,16 @@ const tk = await js(`const t=id=>document.querySelector('#'+id)?.textContent||''
 let gj = null; try { gj = JSON.parse(tk.gemini); } catch { }
 ok(tk.tok.startsWith('mc_') && tk.codex.includes('[mcp_servers.map-creator]') && tk.codex.includes('url = "' + r.url + '"') && tk.codex.includes('bearer_token_env_var = "MAP_CREATOR_TOKEN"') && tk.codex.includes('export MAP_CREATOR_TOKEN="' + tk.tok + '"'), 'Codex con token: config.toml con bearer_token_env_var', tk.codex);
 ok(gj && gj.mcpServers['map-creator'].httpUrl === r.url && gj.mcpServers['map-creator'].headers.Authorization === 'Bearer ' + tk.tok, 'Gemini CLI con token: settings.json con httpUrl y la cabecera', tk.gemini);
+/* permiso «Publicar» del token: apagado; encenderlo pide confirmar y se guarda (PATCH) */
+await dormir(800);
+const pub = () => js(`const c=document.querySelector('#listaTokens input[data-pub="token"]'); return c && c.checked`);
+ok(await pub() === false, 'el token nuevo sale con «Puede publicar» apagado');
+await js(`window.confirm=()=>true; const c=document.querySelector('#listaTokens input[data-pub="token"]'); c.scrollIntoView({block:'center'}); c.click(); return 1`); await dormir(1200);
+const srv = await js(`const r=await fetch('/api/cuenta/tokens'); return (await r.json())[0].publicar`);
+ok(srv === true, 'encender «Puede publicar» lo guarda en el servidor', srv);
+if (dir) await N.foto(dir + '/conexiones-publicar');
+await js(`const c=document.querySelector('#listaTokens input[data-pub="token"]'); c.click(); return 1`); await dormir(1200);
+ok(await js(`const r=await fetch('/api/cuenta/tokens'); return (await r.json())[0].publicar`) === false, 'y apagarlo también');
 if (dir) { await js(`document.querySelector('#btnChatgpt').scrollIntoView({block:'start'}); return 1`); await dormir(300); await N.foto(dir + '/conexiones-otros'); }
 if (dir) { await dormir(400); await N.foto(dir + '/conexiones-claude'); }
 await N.fin();
