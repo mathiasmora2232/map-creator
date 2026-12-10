@@ -6,7 +6,7 @@ en metros (bisel, radio del tubo) se divide antes por el tamaño, así sale redo
 """
 import math
 
-FORMAS = ("caja", "cilindro", "cono", "esfera", "cupula", "prisma", "torno", "extrusion", "tubo", "loft")
+FORMAS = ("caja", "cilindro", "cono", "esfera", "cupula", "prisma", "torno", "extrusion", "tubo", "loft", "malla")
 DETALLES = ("basico", "medio", "alto")
 SEG = {"basico": 12, "medio": 24, "alto": 40}               # lados de lo redondo
 FILAS = {"basico": 8, "medio": 12, "alto": 20}              # de polo a polo en una esfera
@@ -432,7 +432,7 @@ def unitaria(p: dict):
     f, det, s = p["forma"], p["detalle"], p["tamano"]
     en_metros = f == "tubo" or (p["bisel"] > 0 and f in ("caja", "cilindro", "cono", "extrusion"))
     k = (f, det, p["arriba"], p["bisel"], p["irregular"], p["semilla"], p["radio"], p["recto"], repr(p["perfil"] or p["camino"] or p["secciones"]),
-         s if en_metros else None)
+         s if en_metros else None, repr((p.get("vertices"), p.get("poligonos"), p.get("simetria"))) if f == "malla" else None)
     m = _CACHE.get(k)
     if m is None:
         if len(_CACHE) > 400:
@@ -464,7 +464,46 @@ def _hacer(p):
         return _extrusion([(x - 0.5, y - 0.5) for x, y in p["perfil"]], s if b > 0 else (1.0, 1.0, 1.0), b, det)
     if f == "tubo":
         return _tubo([(x - 0.5, y - 0.5, z - 0.5) for x, y, z in p["camino"]], s, p["radio"], det, p["recto"])
+    if f == "malla":
+        return malla(p["vertices"], p["poligonos"], p.get("simetria") or "")
     return _loft(p["secciones"], det, p["recto"])
+
+
+def poligonos_espejo(V, F, simetria: str):
+    """Malla editable con el modificador espejo: por cada eje de `simetria` (x, y, z, en ese orden) se añade la mitad reflejada en el
+    plano 0 (vértices con índice desplazado y polígonos al revés). Los polígonos que están sobre el plano se quitan (quedarían dobles).
+    Igual que poligonosEspejo en mallas.ts y en modelado.ts."""
+    V, F = [tuple(q) for q in V], [list(f) for f in F]
+    for k, eje in enumerate("xyz"):
+        if eje not in simetria:
+            continue
+        F = [f for f in F if not all(abs(V[i][k]) < 1e-6 for i in f)]
+        n = len(V)
+        V = V + [tuple(-c if j == k else c for j, c in enumerate(q)) for q in V]
+        F = F + [[i + n for i in reversed(f)] for f in F]
+    return V, F
+
+
+def malla(V, F, simetria: str = ""):
+    """Forma «malla» (modelado del creador): vértices en el cubo unidad (−0,5…0,5) y polígonos como listas de índices, en sentido
+    antihorario vistos desde fuera. Caras planas (cada polígono con sus vértices y la normal de Newell) y triangulación en abanico."""
+    V, F = poligonos_espejo(V, F, simetria)
+    v, n, t = [], [], []
+    for f in F:
+        nx = ny = nz = 0.0
+        for a, b in zip(f, f[1:] + f[:1]):
+            p, q = V[a], V[b]
+            nx += (p[1] - q[1]) * (p[2] + q[2])
+            ny += (p[2] - q[2]) * (p[0] + q[0])
+            nz += (p[0] - q[0]) * (p[1] + q[1])
+        nn = _norm(nx, ny, nz)
+        base = len(v)
+        for i in f:
+            v.append(V[i])
+            n.append(nn)
+        for j in range(1, len(f) - 1):
+            t.append((base, base + j, base + j + 1))
+    return v, n, t
 
 
 # ───────────── texturas: coordenadas por proyección (gemela de uvTextura en mallas.ts) ─────────────

@@ -13,9 +13,12 @@ import type { CaraCaja, FormaPieza, Pieza, Proyecto, TexturaBiblioteca, TexturaP
 import { colocar, fijarEscalas, geometria, ICONOS, malla, NOMBRES, pintarMalla, PISTAS } from './formas';
 import { chatGuardado, iniciarChat } from './chat';
 import { ACABADOS, acabadoDe, CATEGORIAS, EJEMPLOS_IA, PALETA, PLANTILLAS } from './plantillas';
+import { iniciarEdicion } from './edicion';
+import { iniciarPiezas } from './piezas';
+import * as MD from './modelado';
 
 const FORMAS: FormaPieza[] = ['caja', 'cilindro', 'cono', 'esfera', 'cupula', 'prisma', 'torno', 'extrusion', 'tubo', 'loft'];
-const TAM_INICIAL: Record<FormaPieza, V3> = { caja: [1, 1, 1], cilindro: [0.6, 1, 0.6], cono: [0.8, 1.2, 0.8], esfera: [0.8, 0.8, 0.8], cupula: [1, 0.5, 1], prisma: [1.4, 0.7, 1.2], torno: [0.6, 1, 0.6], extrusion: [1, 1, 0.3], tubo: [1.2, 0.8, 0.4], loft: [1, 0.8, 2] };
+const TAM_INICIAL: Record<FormaPieza, V3> = { caja: [1, 1, 1], cilindro: [0.6, 1, 0.6], cono: [0.8, 1.2, 0.8], esfera: [0.8, 0.8, 0.8], cupula: [1, 0.5, 1], prisma: [1.4, 0.7, 1.2], torno: [0.6, 1, 0.6], extrusion: [1, 1, 0.3], tubo: [1.2, 0.8, 0.4], loft: [1, 0.8, 2], malla: [1, 1, 1] };
 /* Lo que necesita cada forma nueva para existir (se puede pedir otra cosa al asistente o copiar de una plantilla). */
 const GEO_INICIAL: Partial<Record<FormaPieza, Partial<Pieza>>> = {
   torno: { perfil: [[0.5, 0], [0.55, 0.06], [0.25, 0.18], [0.35, 0.5], [0.9, 0.75], [1, 1]] },
@@ -23,7 +26,7 @@ const GEO_INICIAL: Partial<Record<FormaPieza, Partial<Pieza>>> = {
   tubo: { camino: [[0, 0, 0.5], [0.05, 0.8, 0.5], [0.5, 1, 0.5], [0.95, 0.8, 0.5], [1, 0, 0.5]], radio: 0.03 },
   loft: { secciones: [[0, 0.6, 0.15, 0.7, 0.8, 0.5], [0.3, 1, 0, 1, 0.85, 0.35], [0.7, 1, 0, 0.9, 0.85, 0.35], [1, 0.5, 0.1, 0.5, 0.9, 0.6]] },
 };
-const PROPIOS = ['arriba', 'bisel', 'perfil', 'camino', 'radio', 'secciones', 'recto', 'irregular', 'semilla'] as const;
+const PROPIOS = ['arriba', 'bisel', 'perfil', 'camino', 'radio', 'secciones', 'recto', 'irregular', 'semilla', 'vertices', 'poligonos', 'simetria'] as const;
 function ponerForma(p: Pieza, f: FormaPieza): void { for (const k of PROPIOS) delete p[k]; p.forma = f; Object.assign(p, structuredClone(GEO_INICIAL[f] || {})); }
 let claveBorrador = 'mc-creador-borrador';   // + id del usuario (arrancar): cada cuenta tiene su borrador en este navegador
 const MAX_HISTORIA = 120;
@@ -131,6 +134,26 @@ function ajustarIman(): void {
 }
 ajustarIman();
 
+/* modo edición de mallas (Tab): edicion.ts */
+const edicion = iniciarEdicion({
+  escena, camara, lienzo: renderer.domElement, gizmo, acento,
+  actual: () => sel.length === 1 && piezas[sel[0]] && mallas[sel[0]] ? { p: piezas[sel[0]], m: mallas[sel[0]] } : null,
+  poner: (p, conf) => {
+    if (sel.length !== 1) return;
+    piezas[sel[0]] = p; actualizarMalla(sel[0]);
+    for (const b of marcos) b.update();
+    if (conf) { confirmar(); lista(); } else medidas();
+  },
+  repartir: ps => {
+    if (sel.length !== 1) return;
+    const i = sel[0]; piezas.splice(i, 1, ...ps);
+    pintarTodo(); seleccionar(ps.map((_, k) => i + k)); confirmar();
+    aviso(ps.length + ' piezas separadas.');
+  },
+  aviso: (t, tipo) => aviso(t, tipo as 'err' | undefined),
+  panel: () => panelPropiedades(),
+});
+
 // La barra de la IA tapa la parte de abajo: el centro de la imagen se sube a la mitad del hueco libre (entre la barra de herramientas
 // y la de la IA), así «Encuadrar» deja el modelo a la vista.
 let libre = 1;   // parte de la altura (virtual) de la imagen que queda a la vista entre las dos barras
@@ -150,6 +173,7 @@ new ResizeObserver(redimensionar).observe($('#crIa'));
 function bucle(): void {
   orbita.update();
   for (const m of marcos) m.update();
+  edicion.seguir();
   renderer.render(escena, camara);
   requestAnimationFrame(bucle);
 }
@@ -190,11 +214,14 @@ function caja(): THREE.Box3 {
 
 /* ───────────── selección ───────────── */
 function seleccionar(indices: number[], repintarPanel = true): void {
-  sel = [...new Set(indices)].filter(i => i >= 0 && i < mallas.length);
+  const nuevos = [...new Set(indices)].filter(i => i >= 0 && i < mallas.length);
+  if (edicion.activo() && !(nuevos.length === 1 && nuevos[0] === sel[0])) edicion.salir();
+  sel = nuevos;
   for (const b of marcos) { escena.remove(b); b.dispose(); }
   marcos.length = 0;
   for (const i of sel) { const b = new THREE.BoxHelper(mallas[i], acento); escena.add(b); marcos.push(b); }
-  if (sel.length === 1) gizmo.attach(mallas[sel[0]]);
+  if (edicion.activo()) { edicion.refrescar(); }
+  else if (sel.length === 1) gizmo.attach(mallas[sel[0]]);
   else if (sel.length > 1) {
     const c = new THREE.Vector3();
     for (const i of sel) c.add(mallas[i].position);
@@ -227,6 +254,7 @@ renderer.domElement.addEventListener('pointerdown', e => { abajo = { x: e.client
 renderer.domElement.addEventListener('pointerup', e => {
   if (!abajo || Math.hypot(e.clientX - abajo.x, e.clientY - abajo.y) > 5 || (gizmo as any).dragging) { abajo = null; return; }
   abajo = null;
+  if (edicion.clic(e)) return;
   const r = renderer.domElement.getBoundingClientRect();
   ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, camara);
@@ -256,7 +284,7 @@ function irHistoria(paso: number): void {
   const n = hPos + paso;
   if (n < 0 || n >= historia.length) return;
   hPos = n; piezas = JSON.parse(historia[hPos]);
-  pintarTodo(); panelPropiedades(); despuesDeCambio();
+  pintarTodo(); edicion.refrescar(); panelPropiedades(); despuesDeCambio();
 }
 function botonesHistoria(): void {
   $('[data-a=deshacer]').toggleAttribute('disabled', hPos <= 0);
@@ -287,6 +315,7 @@ function cargar(ps: Pieza[], opciones: { nombre?: string; encuadrar?: boolean; r
   piezas = JSON.parse(JSON.stringify(ps));
   if (opciones.nombre) ($('#crNombre') as HTMLInputElement).value = opciones.nombre;
   sel = [];
+  edicion.salir();
   pintarTodo(); panelPropiedades();
   if (opciones.reiniciar) { historia = []; hPos = -1; }
   confirmar();
@@ -357,9 +386,17 @@ function panelIzquierdo(): void {
 // miniaturas de las plantillas: se pintan una vez con el mismo renderizador de la vista, en una textura aparte (otro renderizador
 // gastaría otro contexto WebGL y el navegador solo da unos pocos)
 function miniPlantillas(): void {
-  const W = 160, H = 120, destino = new THREE.WebGLRenderTarget(W, H), px = new Uint8Array(W * H * 4);
+  for (const p of PLANTILLAS) {
+    const el = document.querySelector<HTMLElement>(`[data-mini="${p.id}"]`), src = fotoPiezas(p.piezas);
+    if (el && src) el.innerHTML = `<img src="${src}" alt="">`;
+  }
+}
+/** Foto de unas piezas (fondo transparente, PNG) con el mismo renderizador: miniaturas de plantillas y de piezas reutilizables. */
+function fotoPiezas(ps: Pieza[], W = 160, H = 120): string | null {
+  if (!ps.length) return null;
+  const destino = new THREE.WebGLRenderTarget(W, H), px = new Uint8Array(W * H * 4);
   const lienzo = document.createElement('canvas'); lienzo.width = W; lienzo.height = H;
-  const g2 = lienzo.getContext('2d'); if (!g2) return;
+  const g2 = lienzo.getContext('2d'); if (!g2) return null;
   const img = g2.createImageData(W, H);
   const e = new THREE.Scene(); e.environment = escena.environment;
   e.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.8));
@@ -367,20 +404,29 @@ function miniPlantillas(): void {
   const c = new THREE.PerspectiveCamera(35, W / H, 0.05, 500);
   const fondo = new THREE.Color(), alfa = renderer.getClearAlpha(); renderer.getClearColor(fondo);
   renderer.setClearColor(0x000000, 0);
-  for (const p of PLANTILLAS) {
-    const g = new THREE.Group(); p.piezas.forEach(q => g.add(malla(q))); e.add(g);
+  let url: string | null = null;
+  {
+    const g = new THREE.Group(); ps.forEach(q => g.add(malla(q))); e.add(g);
     const b = new THREE.Box3().setFromObject(g), s = b.getBoundingSphere(new THREE.Sphere());
     c.position.copy(s.center).add(new THREE.Vector3(1, 0.7, 1.25).normalize().multiplyScalar(s.radius * 3)); c.lookAt(s.center);
     renderer.setRenderTarget(destino); renderer.render(e, c);
     renderer.readRenderTargetPixels(destino, 0, 0, W, H, px);
     for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // la textura viene de abajo arriba
     g2.putImageData(img, 0, 0);
-    const el = document.querySelector<HTMLElement>(`[data-mini="${p.id}"]`);
-    if (el) el.innerHTML = `<img src="${lienzo.toDataURL()}" alt="">`;
+    url = lienzo.toDataURL('image/png');
     e.remove(g);
   }
   renderer.setRenderTarget(null); renderer.setClearColor(fondo, alfa);
   destino.dispose();
+  return url;
+}
+
+/* piezas reutilizables: piezas.ts */
+let piezasCr: ReturnType<typeof iniciarPiezas> | null = null;
+function hueco(t: V3): V3 {
+  if (!piezas.length) return [0, 0, 0];
+  const b = caja();
+  return [r2(b.max.x + t[0] / 2 + 0.3), 0, r2((b.min.z + b.max.z) / 2)];
 }
 
 function lista(): void {
@@ -397,6 +443,7 @@ const deslizador = (campo: string, etiqueta: string, v: number, min: number, max
 
 function panelPropiedades(): void {
   const el = $('#crProps');
+  if (edicion.activo()) { el.innerHTML = edicion.panel(); return; }
   if (!sel.length) {
     const b = caja(), t = b.isEmpty() ? null : b.getSize(new THREE.Vector3());
     el.innerHTML = `<h2>El modelo</h2>
@@ -423,6 +470,9 @@ function panelPropiedades(): void {
       <button class="btn peq" data-a="suelo" title="Bajar hasta el suelo">Al suelo</button>
       <button class="btn peq peligro" data-a="borrar" title="Supr">Borrar</button>
     </div>
+    <div class="cr-botones cr-modelar">${varias ? '<button class="btn peq" data-a="unir" title="Ctrl+J: una sola malla">Unir en una malla</button>'
+      : `<button class="btn peq prim" data-a="editar-malla" title="Tab: extruir, biselar, cortar en bucle, simetría">${p.forma === 'malla' ? 'Editar malla' : 'Convertir y editar malla'}</button>${p.forma === 'malla' ? '<button class="btn peq" data-a="separar-partes" title="Cada parte suelta, una pieza">Separar partes</button>' : ''}`}</div>
+    ${piezasCr ? piezasCr.panel() : ''}
     ${varias ? '' : `<h3 class="cr-sub">Forma</h3><div class="cr-formas mini">${FORMAS.map(f => `<button class="cr-forma${f === p.forma ? ' activa' : ''}" data-cambiar-forma="${f}" title="${NOMBRES[f]}">${ICONOS[f]}</button>`).join('')}</div>`}
     <h3 class="cr-sub">Color</h3>
     <div class="cr-paleta">${PALETA.map(c => `<button data-color="${c}" style="background:${c}" class="${c === p.color.toLowerCase() ? 'activa' : ''}" title="${c}" aria-label="Color ${c}"></button>`).join('')}
@@ -547,10 +597,11 @@ props.addEventListener('input', e => {
   for (const o of $$(`#crProps [data-campo="${k}"]`)) if (o !== el) o.value = el.value;
   if (k === 'nombre') lista();
 });
-props.addEventListener('change', e => { if ((e.target as HTMLElement).dataset.campo) confirmar(); });
+props.addEventListener('change', e => { if (edicion.campoPanel(e.target as HTMLInputElement)) return; if ((e.target as HTMLElement).dataset.campo) confirmar(); });
 props.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('button');
   if (!b) return;
+  if (edicion.botonPanel(b)) return;
   if (b.dataset.color) { cambiar(p => { p.color = b.dataset.color as string; }); panelPropiedades(); }
   else if (b.dataset.texCara !== undefined) { caraTex = b.dataset.texCara as CaraCaja | ''; panelPropiedades(); }
   else if (b.dataset.tex !== undefined) { const id = b.dataset.tex; cambiar(p => ponerTextura(p, id ? { ...(texActual(p)?.id === id ? texActual(p) : {}), id } : undefined)); panelPropiedades(); }
@@ -731,6 +782,9 @@ document.addEventListener('click', e => {
     case 'guardar': abrirGuardar(); break;
     case 'publicar': abrirPublicarCr(); break;
     case 'descargar': descargar(); break;
+    case 'editar-malla': edicion.entrar(); break;
+    case 'unir': unirElegidas(); break;
+    case 'separar-partes': separarPartes(); break;
     case 'iman': iman = !iman; b.classList.toggle('activa', iman); ajustarIman(); break;
     case 'persona': persona.visible = !persona.visible; b.classList.toggle('activa', persona.visible); break;
     case 'cerrar-guia': ls('mc-creador-guia', 'no'); $('#crGuia').hidden = true; break;
@@ -742,8 +796,24 @@ document.addEventListener('click', e => {
       cargar([], { nombre: 'Mi objeto', reiniciar: true });
       $('#crIaMsj').hidden = true;
       break;
+    default: if (b.dataset.a && piezasCr) piezasCr.accion(b.dataset.a); break;
   }
 });
+
+function unirElegidas(): void {
+  if (sel.length < 2) { aviso('Elige al menos dos piezas (Mayús + clic) para unirlas.', 'err'); return; }
+  try {
+    const orden = [...sel].sort((x, y) => x - y), nueva = MD.unir(orden.map(i => piezas[i]));
+    piezas = piezas.filter((_, i) => !orden.includes(i)); piezas.splice(orden[0], 0, nueva);
+    sel = []; pintarTodo(); seleccionar([orden[0]]); confirmar();
+    aviso('Unidas en una malla. Tab para editarla.');
+  } catch (ex) { aviso((ex as Error).message, 'err'); }
+}
+function separarPartes(): void {
+  if (sel.length !== 1) return;
+  try { const i = sel[0], ps = MD.separar(piezas[i]); piezas.splice(i, 1, ...ps); pintarTodo(); seleccionar(ps.map((_, k) => i + k)); confirmar(); aviso(ps.length + ' piezas separadas.'); }
+  catch (ex) { aviso((ex as Error).message, 'err'); }
+}
 
 $('#crNombre').addEventListener('input', () => { guardarBorrador(); estado(); });
 $('#crIa').addEventListener('submit', e => { e.preventDefault(); pedirIa(($('#crIaTexto') as HTMLInputElement).value); });
@@ -784,8 +854,10 @@ $('#crGuardarForm').addEventListener('submit', e => {
 
 document.addEventListener('keydown', e => {
   const t = e.target as HTMLElement;
-  if ((t instanceof HTMLElement && t.matches('input, textarea, select')) || ($('#crGuardar') as unknown as HTMLDialogElement).open) return;
+  if ((t instanceof HTMLElement && t.matches('input, textarea, select')) || ($('#crGuardar') as unknown as HTMLDialogElement).open || document.querySelector('dialog[open]')) return;
+  if (edicion.tecla(e)) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (ctrl && k === 'j') { e.preventDefault(); unirElegidas(); return; }
   if (ctrl && k === 'z') { e.preventDefault(); irHistoria(e.shiftKey ? 1 : -1); }
   else if (ctrl && k === 'y') { e.preventDefault(); irHistoria(1); }
   else if (ctrl && k === 'd') { e.preventDefault(); duplicar(); }
@@ -817,6 +889,14 @@ window.addEventListener('beforeunload', e => {
 /* ───────────── arranque ───────────── */
 async function arrancar(): Promise<void> {
   panelIzquierdo(); redimensionar(); bucle();
+  piezasCr = iniciarPiezas({
+    piezas: () => piezas, sel: () => sel, foto: ps => fotoPiezas(ps, 192, 144), hueco,
+    anadir: ps => { const desde = piezas.length; piezas.push(...ps); pintarTodo(); seleccionar(ps.map((_, k) => desde + k)); confirmar(); encuadrar(); },
+    cargar: ps => { const s = sel; piezas = ps; pintarTodo(); seleccionar(s); confirmar(); },
+  });
+  piezasCr.categorias(); piezasCr.refrescar();
+  // para las pruebas en el navegador (sitio/pruebas/prueba_creador_nav.mjs)
+  (window as unknown as { __creador: unknown }).__creador = { piezas: () => piezas, sel: () => sel, seleccionar, cargar, edicion, piezasCr, camara, mallas: () => mallas };
   api<{ asistente?: boolean }>('/api/config').then(c => {
     iaActiva = !!c.asistente;
     $('#crIa').classList.toggle('apagada', !iaActiva);
@@ -857,6 +937,7 @@ async function arrancar(): Promise<void> {
 }
 
 arrancar().finally(() => {
+  piezasCr?.revisar();
   api<{ asistente?: boolean }>('/api/config').then(c => {
     if (!c.asistente) return;
     iniciarChat({
@@ -864,6 +945,14 @@ arrancar().finally(() => {
       seleccionar: (indices) => seleccionar(indices.filter((i) => i < piezas.length)),
       definir: (ps, n) => { const vacio = !piezas.length; cargar(ps, { nombre: n && (vacio || nombre() === 'Mi objeto') ? n : undefined, encuadrar: vacio }); iaOpciones(); },
       asset: () => assetMio ? assetId : null,
+      insertarPieza: async (id, donde) => {
+        if (!piezasCr) throw new Error('Las piezas no están disponibles.');
+        const r = await piezasCr.insertarEn(id, donde); return { nombre: r.pieza.nombre, version: r.pieza.version, indices: r.indices };
+      },
+      guardarPieza: async (indices, datos) => {
+        if (!piezasCr) throw new Error('Las piezas no están disponibles.');
+        const p = await piezasCr.guardarIndices(indices, datos); return { id: p.id, nombre: p.nombre, version: p.version };
+      },
     });
   }).catch(() => { /* sin asistente */ });
 });

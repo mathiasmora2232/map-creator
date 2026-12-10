@@ -2,13 +2,16 @@
    - «← Mis mapas», nombre del proyecto y rol en la barra superior; aviso fijo si el usuario solo puede ver.
    - El selector de mapas deja solo los del proyecto: el mapa de su plantilla y los propios (u-…); los mapas base de otras plantillas
      se quitan para no mezclar proyectos. «＋ Nuevo mapa…» sigue disponible.
-   - Recorrido guiado (sitio/js/recorrido.js, que sale de sitio/src/recorrido.ts) la primera vez que el usuario abre el editor, con ?recorrido=1 o con el botón «Guía». */
+   - Recorrido guiado (sitio/js/recorrido.js, que sale de sitio/src/recorrido.ts) la primera vez que el usuario abre el editor, con ?recorrido=1 o con el botón «Guía».
+   - Si el mapa es un nivel de un juego: «Juego › Nivel 2 · nombre» y flechas al nivel anterior y al siguiente.
+   - ?exportar_juego=<formato> dentro de un marco (Panel → Juegos → Exportar): al cargar, exporta el nivel y manda los archivos al panel. */
 (function () {
   'use strict';
   const N = window.OONube; if (!N) return;
   document.documentElement.classList.add('modo-nube');
   const esc = (t?) => String(t == null ? '' : t).replace(/[&<>"']/g, (c?) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ROLES = { dueno: 'Dueño', editor: 'Editor', lector: 'Solo lectura' };
+  const EXPORTAR = window.parent !== window ? new URLSearchParams(location.search).get('exportar_juego') : null;
   N.info.then((p?) => {
     if (!p) return;
     N.nombre = p.nombre; /* lo usa la exportación para nombrar la raíz de la escena */
@@ -18,9 +21,11 @@
       marca.innerHTML = `<a class="nube-volver" href="/app" title="Volver a Mis mapas">←</a>`
         + `<span class="nube-nombre" title="${esc(p.descripcion || p.nombre)}">${esc(p.nombre)}</span>`
         + `<span class="nube-rol rol-${esc(p.rol)}">${esc(ROLES[p.rol] || p.rol)}</span>`
+        + (p.juego ? juegoHtml(p.juego) : '')
         + `<button class="nube-guia" type="button" title="Recorrido guiado por el editor">Guía</button>`;
       marca.querySelector('.nube-guia').addEventListener('click', () => recorrido(p));
     }
+    if (EXPORTAR) { cuandoCargue(() => exportarParaJuego(p)); return; }
     if (p.rol === 'lector') {
       const a = document.createElement('div'); a.className = 'nube-aviso';
       a.innerHTML = p.rol_mapa
@@ -48,6 +53,24 @@
       cuandoCargue(() => recorrido(p));
     });
   });
+
+  /* ---------- juego: cabecera y exportar el nivel para el panel ---------- */
+  function juegoHtml(j?) {
+    const url = (n?) => `/editor/?p=${encodeURIComponent(n.id)}&m=${encodeURIComponent(n.mapa_inicial)}`;
+    const flecha = (n?, txt?, tit?) => n ? `<a class="nube-nivel-ir" href="${url(n)}" title="${esc(tit + ': nivel ' + n.nivel + ' · ' + n.nombre)}">${txt}</a>` : `<span class="nube-nivel-ir off" aria-hidden="true">${txt}</span>`;
+    const juego = j.propio ? `<a href="/app#juegos?id=${encodeURIComponent(j.id)}">${esc(j.titulo)}</a>` : esc(j.titulo);
+    return `<span class="nube-juego" title="${esc(j.titulo + (j.subtitulo ? ' — ' + j.subtitulo : ''))}">${flecha(j.anterior, '‹', 'Anterior')}`
+      + `<span class="nube-juego-t">${juego} <b>›</b> Nivel ${j.nivel}<small>/${j.total}</small> · ${esc(j.nombre)}</span>${flecha(j.siguiente, '›', 'Siguiente')}</span>`;
+  }
+  async function exportarParaJuego(p?) {
+    const enviar = (d?, t?) => parent.postMessage(Object.assign({ tipo: 'oo-nivel-exportado', proyecto: p.id }, d), location.origin, t || []);
+    try {
+      await new Promise<any>((ok?) => setTimeout(ok, 800)); /* lo que se dibuja justo al terminar de cargar (terreno, modelos) */
+      const r = await OOExportar.archivosNivel(EXPORTAR);
+      const archivos = r.archivos.map((a?) => ({ nombre: a.nombre, datos: typeof a.datos === 'string' ? a.datos : a.datos.slice().buffer }));
+      enviar({ archivos, nPiezas: r.nPiezas }, archivos.filter((a?) => typeof a.datos !== 'string').map((a?) => a.datos));
+    } catch (e) { enviar({ error: (e && e.message) || String(e) }); }
+  }
 
   function cuandoCargue(fn?) {
     const t0 = Date.now();

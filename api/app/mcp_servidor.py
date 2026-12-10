@@ -21,6 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from . import config, db, espacio, personajes as PJ, plataforma, texturas
+from . import piezas as PZ
 from .rutas import biblioteca as BIB
 from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
 
@@ -38,6 +39,9 @@ Formas (los puntos van de 0 a 1 dentro del tamaño de la pieza):
 - loft: secciones [[z, ancho, y0, y1, estrecho, redondo], …] a lo largo de Z: carrocerías, cascos, fuselajes, cojines. estrecho = ancho de
   arriba / abajo (1 = igual); redondo 0 = casi rectangular, 1 = elipse.
 - irregular (0–0.5) y semilla deforman esfera, cupula y torno: rocas, copas de árbol, telas.
+- malla: vertices [[x, y, z], …] de −0.5 a 0.5 y poligonos [[i, j, k, l], …] (índices, antihorario visto desde fuera); simetria "x" (o "y",
+  "z", "xz"…) refleja la malla en el plano 0 de la pieza. Es la forma que deja el modelado del creador (extruir, biselar, cortar en bucle):
+  para cambiar una existente, conserva sus vertices y poligonos.
 Para no escribir de más: repetir {"veces": n, "paso": [dx, dy, dz]} o {"veces": n, "alrededor": [x, y, z], "eje": "y", "arco": 360}, con
 variacion 0–0.5 (pequeñas diferencias de tono, tamaño y giro); espejo "x", "z" o "xz" añade la copia simétrica.
 material: madera, madera_oscura, madera_clara, corteza, acero, acero_pulido, cromo, hierro_forjado, aluminio, laton, cobre, oxido,
@@ -466,6 +470,38 @@ async def importar_proyecto(exportacion_json: str, nombre: str | None = None) ->
 
 
 # ───────────── biblioteca ─────────────
+# ───────────── piezas reutilizables (app/piezas.py) ─────────────
+
+@mcp.tool(description="Busca piezas reutilizables (selecciones guardadas: una ventana con marco, una torre, una escalera con baranda…): las tuyas y "
+                      "las publicadas. texto busca en nombre, categoría y etiquetas; de: 'todas'|'mias'|'publicadas'. Úsala antes de construir "
+                      "algo que se repite: insertar una pieza es más rápido y queda enlazado a la original.", annotations=LEER)
+async def buscar_piezas(texto: str = "", categoria: str = "", de: Literal["todas", "mias", "publicadas"] = "todas", limite: int = 30) -> dict:
+    u = await _usuario()
+    lista = await _llamar(PZ.lista, u, texto, categoria, de, limite)
+    for x in lista:
+        x.pop("miniatura", None)
+    return {"piezas": lista, "uso": "insertar_pieza(proyecto, pieza, x, z, giro). Las piezas de origen 'modelo' van en un asset (creador) o como modelo desde el editor."}
+
+
+@mcp.tool(description="Inserta una pieza (de buscar_piezas) en el mapa del proyecto: crea sus objetos con el origen (centro de su base) en x, z; "
+                      "y opcional (sin ella, sobre el terreno); giro en grados. Los objetos quedan enlazados a la pieza (se actualizan desde el editor).", annotations=CREAR)
+async def insertar_pieza(proyecto: str, pieza: str, x: float, z: float, y: float | None = None, giro: float = 0) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=True)
+    r = await _llamar(PZ.insertar_en_mapa, u, pid, p["mapa_inicial"], pieza, x, z, y, giro)
+    return dict(r, revision=await _revision(pid, p, r["ids"]))
+
+
+@mcp.tool(description="Guarda como pieza reutilizable los objetos del mapa con esos ids (de listar_objetos o de lo que acabas de crear): nombre, "
+                      "categoria (ventanas, puertas, escaleras, torres, muros, techos, muebles, decoracion, iluminacion, vegetacion, estructuras, "
+                      "exteriores o general) y etiquetas. Queda privada; publicarla lo hace la persona desde el panel.", annotations=CREAR)
+async def guardar_pieza(proyecto: str, ids: list[str], nombre: str, categoria: str = "general", etiquetas: list[str] | None = None, descripcion: str = "") -> dict:
+    u, pid, p, rol = await _proy(proyecto)
+    r = await _llamar(PZ.guardar_desde_mapa, u, pid, ids, nombre, categoria, etiquetas, descripcion)
+    r.pop("contenido", None)
+    r.pop("miniatura", None)
+    return r
+
+
 NO_PUBLICAR = "Nada se publica desde el asistente: queda guardado y privado. Para compartirlo, la persona usa Publicar en «Mis assets» (ve antes cómo lo verán los demás)."
 
 @mcp.tool(description="Busca en la biblioteca: tipo 'assets' o 'mapas' (plantillas para crear proyectos). En assets, biblioteca '' = tu catálogo "
@@ -715,6 +751,107 @@ async def volver_personaje(personaje: str, version: int) -> dict:
 async def personaje_a_proyecto(personaje: str, proyecto: str) -> dict:
     u = await _usuario_personajes("ver")
     return await _llamar(PJ.a_proyecto, personaje, proyecto, u)
+
+
+# ───────────── juegos (un juego agrupa mapas como niveles en orden, con recursos y personajes; app/juegos.py) ─────────────
+
+async def _usuario_permisos():
+    """El usuario con su rol y permisos por sección (el chat del panel llama a las herramientas sin pasar por el middleware)."""
+    u = await _usuario()
+    async with db.pool.acquire() as con:
+        return await con.fetchrow("SELECT * FROM usuarios WHERE id = $1", u["id"])
+
+
+async def _juego(con, juego: str, proyecto: str, u, escribir: bool = False):
+    from . import juegos as J
+    if not juego and proyecto:
+        pid = parsear_uuid(proyecto)
+        juego = str(await con.fetchval("SELECT x.carpeta_id FROM carpeta_mapas x JOIN carpetas c ON c.id = x.carpeta_id AND c.usuario_id = $2 "
+                                       "WHERE x.proyecto_id = $1 AND x.juego", pid, u["id"]) or "") if pid else ""
+        if not juego:
+            raise ToolError("Ese proyecto no es un nivel de ningún juego tuyo.")
+    return await J.cargar(con, juego, u, escribir, True)
+
+
+def _juego_para_ia(d: dict) -> dict:
+    return {"id": d["id"], "titulo": d["nombre"], "subtitulo": d["subtitulo"], "descripcion": d["descripcion"], "instrucciones": d["instrucciones"],
+            "niveles": [{"nivel": m["nivel"], "proyecto": m["id"], "mapa": m["mapa_inicial"], "nombre": m["nombre"], "subtitulo": m["subtitulo"],
+                         "descripcion": m["descripcion"], "objetivo": m["objetivo"] or "(sin objetivo)",
+                         "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), m["id"], m["mapa_inicial"])} for m in d["mapas"]],
+            "recursos": [{"asset": a["id"], "nombre": a["nombre"], "categoria": a["categoria"], "tamano_m": a["tamano_m"],
+                          "uso": "colocar_objetos con tipo 'modelo:<id>' tras anadir_asset_a_proyecto"} for a in d["assets"] if not a["personaje"]],
+            "personajes": [{"asset": a["id"], "nombre": a["nombre"], "tamano_m": a["tamano_m"]} for a in d["assets"] if a["personaje"]],
+            "avisos": ["El nivel %d no tiene objetivo." % m["nivel"] for m in d["mapas"] if not m["objetivo"]]}
+
+
+@mcp.tool(description="Tus juegos. Sin argumentos, la lista (id, título, cuántos niveles). Con juego (id) o proyecto (un nivel), el detalle: "
+                      "título, subtítulo, de qué trata, reglas, niveles en orden con su objetivo, recursos (assets) y personajes. Úsalo para "
+                      "mantener la coherencia y reutilizar lo del juego antes de crear algo nuevo.", annotations=LEER)
+async def ver_juego(juego: str = "", proyecto: str = "") -> dict:
+    from . import juegos as J
+    u = await _usuario_permisos()
+    try:
+        if not juego and not proyecto:
+            return {"juegos": [{"id": c["id"], "titulo": c["nombre"], "subtitulo": c["subtitulo"], "niveles": c["n_mapas"], "recursos": c["n_assets"]}
+                               for c in await J.lista(u, solo_juegos=True)]}
+        async with db.pool.acquire() as con:
+            return _juego_para_ia(await J.detalle(con, await _juego(con, juego, proyecto, u), u))
+    except HTTPException as e:
+        raise ToolError(_msg(e))
+
+
+@mcp.tool(description="Crea un juego que agrupa mapas como niveles en orden. proyectos: ids de tus mapas, en el orden de los niveles (cada mapa "
+                      "está en un solo juego). Se puede dar título, subtítulo, descripción (de qué trata) e instrucciones (reglas, estilo, escala).",
+          annotations=CREAR)
+async def crear_juego(titulo: str, subtitulo: str = "", descripcion: str = "", instrucciones: str = "", proyectos: list[str] | None = None) -> dict:
+    from . import juegos as J
+    u = await _usuario_permisos()
+    try:
+        d = await J.crear(u, {"nombre": titulo, "subtitulo": subtitulo, "descripcion": descripcion, "instrucciones": instrucciones,
+                              "mapas": proyectos or []}, es_juego=True)
+    except HTTPException as e:
+        raise ToolError(_msg(e))
+    return dict(_juego_para_ia(d), panel="%s/app#juegos?id=%s" % (base_enlaces(), d["id"]))
+
+
+@mcp.tool(description="Cambia un juego: título, subtítulo, descripción, instrucciones; añade niveles (anadir_niveles: ids de tus mapas, van al final), "
+                      "los reordena (orden: ids de proyecto en el orden nuevo) o cambia los textos de cada nivel (niveles: [{proyecto, nombre?, "
+                      "subtitulo?, descripcion?, objetivo?}]). No borra mapas ni publica nada.", annotations=CAMBIAR)
+async def cambiar_juego(juego: str, titulo: str | None = None, subtitulo: str | None = None, descripcion: str | None = None,
+                        instrucciones: str | None = None, anadir_niveles: list[str] | None = None, orden: list[str] | None = None,
+                        niveles: list[dict[str, Any]] | None = None) -> dict:
+    from . import juegos as J
+    u = await _usuario_permisos()
+    try:
+        async with db.pool.acquire() as con, con.transaction():
+            f = await _juego(con, juego, "", u, True)
+            await J.cambiar(con, f, u, {"nombre": titulo, "subtitulo": subtitulo, "descripcion": descripcion, "instrucciones": instrucciones})
+            for pid in anadir_niveles or []:
+                await J.anadir_mapa(con, await J.cargar(con, f["id"], u, True), pid, u)
+            if orden:
+                await J.ordenar(con, f, orden)
+            for n in niveles or []:
+                if not isinstance(n, dict) or not n.get("proyecto"):
+                    raise ToolError("Cada nivel necesita su «proyecto».")
+                await J.cambiar_mapa(con, f, str(n["proyecto"]), {k: n.get(k) for k in J.TEXTOS_NIVEL})
+            return _juego_para_ia(await J.detalle(con, await J.cargar(con, f["id"], u), u))
+    except HTTPException as e:
+        raise ToolError(_msg(e))
+
+
+@mcp.tool(description="Añade assets (ids de la biblioteca: tuyos o publicados) a los recursos de un juego, p. ej. un modelo que acabas de crear "
+                      "para un nivel. Los personajes son assets de categoría «personaje».", annotations=CREAR)
+async def anadir_al_juego(juego: str, assets: list[str]) -> dict:
+    from . import juegos as J
+    u = await _usuario_permisos()
+    try:
+        async with db.pool.acquire() as con, con.transaction():
+            f = await _juego(con, juego, "", u, True)
+            for aid in assets[:50]:
+                await J.anadir_asset(con, await J.cargar(con, f["id"], u, True), aid, u, por="ia")
+            return _juego_para_ia(await J.detalle(con, await J.cargar(con, f["id"], u), u))
+    except HTTPException as e:
+        raise ToolError(_msg(e))
 
 
 app = mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,

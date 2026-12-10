@@ -12,6 +12,9 @@ const estrella = (p: Proyecto): string => `<button class="estrella${p.favorito ?
     aria-label="${p.favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'}" title="${p.favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'}">${ICONO_ESTRELLA}</button>`;
 const quien = (p: Proyecto): string => p.rol !== 'dueno' ? `<span class="rol ${esc(p.rol)}">${esc(ROL[p.rol])}</span><span>de ${esc(p.dueno_nombre)}</span>` : '';
 const nombrePlantilla = (id: string): string => esc(NOMBRE_PLANTILLA[id] || id);
+/** «Nivel 2 · La Última Cosecha» si el mapa es un nivel de un juego. */
+export const marcaJuego = (p: Proyecto): string => p.juego
+  ? `<a class="marca-juego" href="#juegos?id=${esc(p.juego.id)}" title="Nivel ${p.juego.nivel} de ${p.juego.total} del juego «${esc(p.juego.titulo)}»">Nivel ${p.juego.nivel} · ${esc(p.juego.titulo)}</a>` : '';
 
 export function tarjeta(p: Proyecto, papelera = false): string {
   const meta = papelera
@@ -22,7 +25,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
     ${papelera ? '' : estrella(p)}
     <div class="info">
       <h3>${papelera ? esc(p.nombre) : `<a href="${urlEditor(p)}">${esc(p.nombre)}</a>`}</h3>
-      <div class="meta">${quien(p)}${meta}</div>
+      <div class="meta">${papelera ? '' : marcaJuego(p)}${quien(p)}${meta}</div>
     </div>
     <button class="btn icono fantasma acc" data-a="menu-proyecto" data-id="${esc(p.id)}" aria-label="Opciones de ${esc(p.nombre)}" aria-haspopup="menu">${ICONO_MAS}</button>
   </article>`;
@@ -30,7 +33,7 @@ export function tarjeta(p: Proyecto, papelera = false): string {
 function fila(p: Proyecto): string {
   return `<div class="fila-mapa" role="row" data-id="${esc(p.id)}">
     <span class="fm-mini" aria-hidden="true">${miniatura(p.id, { ancho: 320, alto: 200 })}</span>
-    <span class="fm-nombre" role="cell"><a href="${urlEditor(p)}">${esc(p.nombre)}</a><small>${nombrePlantilla(p.plantilla)}${p.descripcion ? ' · ' + esc(p.descripcion) : ''}</small></span>
+    <span class="fm-nombre" role="cell"><a href="${urlEditor(p)}">${esc(p.nombre)}</a><small>${marcaJuego(p)}${nombrePlantilla(p.plantilla)}${p.descripcion ? ' · ' + esc(p.descripcion) : ''}</small></span>
     <span class="fm-quien" role="cell">${p.rol === 'dueno' ? 'Tú' : esc(p.dueno_nombre)}${p.n_miembros > 1 ? ` · ${p.n_miembros} personas` : ''}</span>
     <span class="fm-fecha" role="cell">${fechaRel(p.actualizado)}</span>
     <span class="fm-acc" role="cell">${estrella(p)}<button class="btn icono fantasma" data-a="menu-proyecto" data-id="${esc(p.id)}" aria-label="Opciones de ${esc(p.nombre)}" aria-haspopup="menu">${ICONO_MAS}</button></span>

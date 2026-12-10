@@ -168,6 +168,19 @@ async def main():
                   "MCP: construir balcones (con puerta y vano de salida), almenas y pasarela (%s)" % (r.get("_error") or tipos))
         mal = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "nnoexiste"}])
         comprobar("pared nueva" in mal.get("_error", ""), "MCP: balcón sin pared da un error claro (%s)" % mal.get("_error"))
+        # piezas reutilizables: guardar una pared con su puerta, buscarla e insertarla girada en otro sitio
+        pu = [i for i in r.get("ids", []) if o.get(i, {}).get("tipo") == "puerta"][:1]
+        g = await m.llamar("guardar_pieza", proyecto=p2, ids=[mw["ids"][0]] + pu, nombre="Pared con salida %s" % sufijo, categoria="muros", etiquetas=["prueba"])
+        comprobar(g.get("id") and g["n_objetos"] == 1 + len(pu) and g["origen"] == "mapa" and not g["publicada"], "MCP: guardar_pieza (privada) (%s)" % (g.get("_error") or g.get("n_objetos")))
+        b = await m.llamar("buscar_piezas", texto="salida %s" % sufijo)
+        comprobar([x["id"] for x in b["piezas"]] == [g.get("id")] and "miniatura" not in b["piezas"][0], "MCP: buscar_piezas la encuentra (sin la miniatura)")
+        r = await m.llamar("insertar_pieza", proyecto=p2, pieza=g["id"], x=25, z=-20, giro=90)
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        pared = next((q for q in o.values() if q["tipo"] != "puerta"), {})
+        comprobar(r.get("insertados") == 1 + len(pu) and len(o) == r["insertados"] and abs((pared.get("x") or 0) - 25) < 4,
+                  "MCP: insertar_pieza crea sus objetos en el sitio pedido (%s)" % (r.get("_error") or pared.get("x")))
+        mal = await m.llamar("insertar_pieza", proyecto=p2, pieza="00000000-0000-0000-0000-000000000000", x=0, z=0)
+        comprobar("no existe" in mal.get("_error", ""), "MCP: insertar una pieza que no existe da un error claro")
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")
@@ -346,6 +359,27 @@ async def main():
         r = await m.llamar("mover_a_papelera", proyecto=r["id"] if False else im["proyecto"])
         lp = await m.llamar("listar_proyectos", papelera=True)
         comprobar(any(x["id"] == im["proyecto"] for x in lp["proyectos"]), "MCP: mover_a_papelera")
+
+    # ── juegos: agrupar mapas como niveles, textos, recursos (app/juegos.py) ──
+    pa = [ana.j("POST", "/api/proyectos", {"nombre": n, "plantilla": "vacio"})[1]["id"] for n in ("Nivel uno", "Nivel dos")]
+    async with Mcp(ta["token"]) as m:
+        j = await m.llamar("crear_juego", titulo="Juego MCP", subtitulo="Prueba", proyectos=pa)
+        comprobar(j.get("titulo") == "Juego MCP" and [n["proyecto"] for n in j["niveles"]] == pa and "sin objetivo" in j["niveles"][0]["objetivo"]
+                  and len(j["avisos"]) == 2, "MCP: crear_juego con dos niveles (avisa de los que no tienen objetivo)")
+        r = await m.llamar("cambiar_juego", juego=j["id"], orden=[pa[1], pa[0]], niveles=[{"proyecto": pa[0], "objetivo": "Llegar a la meta", "subtitulo": "El final"}])
+        comprobar([n["proyecto"] for n in r["niveles"]] == [pa[1], pa[0]] and r["niveles"][1]["objetivo"] == "Llegar a la meta",
+                  "MCP: cambiar_juego reordena y cambia los textos de un nivel")
+        a = await m.llamar("crear_modelo", nombre="Farol", piezas=[{"forma": "caja", "pos": [0, 0.5, 0], "tam": [0.3, 1, 0.3]}])
+        aid = (a.get("asset") or a).get("id")
+        r = await m.llamar("anadir_al_juego", juego=j["id"], assets=[aid])
+        comprobar([x["nombre"] for x in r["recursos"]] == ["Farol"], "MCP: anadir_al_juego")
+        v = await m.llamar("ver_juego", proyecto=pa[0])
+        lst = await m.llamar("ver_juego")
+        comprobar(v.get("id") == j["id"] and any(x["id"] == j["id"] for x in lst["juegos"]), "MCP: ver_juego por un nivel y la lista de juegos")
+    async with Mcp(tb["token"]) as m:
+        r = await m.llamar("ver_juego", juego=j["id"])
+        r2 = await m.llamar("cambiar_juego", juego=j["id"], titulo="robado")
+        comprobar("_error" in r and "_error" in r2, "MCP: otra persona no ve ni cambia el juego")
 
     # ── revocar ──
     st, _ = ana.j("DELETE", "/api/cuenta/tokens/%s" % ta["id"])

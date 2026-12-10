@@ -50,6 +50,8 @@ export interface Proyecto {
   n_miembros: number;
   n_cambios: number;
   acceso_expira?: string | null;
+  /** Si el mapa es un nivel de un juego (Panel → Juegos). */
+  juego?: { id: string; titulo: string; nivel: number; total: number } | null;
 }
 
 export interface Plantilla {
@@ -264,7 +266,7 @@ export interface AssetBiblioteca {
 export interface OpcionesFicha { usos: string[]; apoyos: string[]; licencias: Record<string, string>; estados: string[] }
 
 /* Modelos con piezas (api/app/modelos.py): el creador de assets y crear_modelo */
-export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft';
+export type FormaPieza = 'caja' | 'cilindro' | 'cono' | 'esfera' | 'cupula' | 'prisma' | 'torno' | 'extrusion' | 'tubo' | 'loft' | 'malla';
 export type Detalle = 'basico' | 'medio' | 'alto';
 export type V3 = [number, number, number];
 export interface Pieza {
@@ -288,9 +290,14 @@ export interface Pieza {
   radio?: number;        // tubo, m
   secciones?: number[][]; // loft [z, ancho, y0, y1, estrecho, redondo]
   recto?: boolean;
+  vertices?: number[][];  // malla: [x, y, z] en el cubo unidad (−0,5…0,5)
+  poligonos?: number[][]; // malla: índices de vértices, antihorario visto desde fuera
+  simetria?: string;      // malla: ejes del modificador espejo ('x', 'xz'…), reflejado en el plano 0 (no confundir con espejo, que duplica la pieza)
+  pieza?: EnlacePieza;    // si vino de una pieza reutilizable (docs/DISENO_PIEZAS.md)
   textura?: TexturaPieza;                       // imagen sobre la pieza (api/app/texturas.py)
   caras?: Partial<Record<CaraCaja, TexturaPieza>>; // solo caja: otra textura en alguna cara
 }
+export interface EnlacePieza { id: string; v: number; ins: string; o?: number[] }
 export type CaraCaja = 'derecha' | 'izquierda' | 'arriba' | 'abajo' | 'frente' | 'atras';
 export interface TexturaPieza {
   id: string;            // de la base («madera_clara») o tuya («u:<id>»)
@@ -324,6 +331,7 @@ export interface SesionIA {
   proyecto: { id: string; nombre: string; mapa: string; rol: string } | null;
   mapa: string | null;
   asset: { id: string; nombre: string } | null;
+  carpeta?: { id: string; nombre: string; icono: string; juego: boolean } | null;
   mensajes?: any[];
   revisiones?: Record<string, string>;
 }
@@ -376,3 +384,63 @@ export interface Personaje {
   version_historial?: number | null;
 }
 export interface VersionPersonaje { version: number; nombre: string; mini: string | null; origen: string; nota: string; resumen: string; creado: string; actual: boolean }
+
+/** Carpeta del asistente o juego (api/app/juegos.py). Un juego es una carpeta con niveles en orden. */
+export interface Carpeta {
+  id: string;
+  es_juego: boolean;
+  nombre: string;
+  subtitulo: string;
+  descripcion: string;
+  icono: string;
+  instrucciones: string;
+  archivada: boolean;
+  creado: string;
+  actualizado: string;
+  n_mapas: number;
+  n_assets: number;
+  n_archivos: number;
+  n_conversaciones: number;
+}
+
+export interface MapaCarpeta {
+  id: string;
+  nivel: number;
+  proyecto_nombre: string;
+  mapa_inicial: string;
+  rol: Rol | null;
+  nombre: string;
+  subtitulo: string;
+  descripcion: string;
+  objetivo: string;
+  actualizado: string;
+}
+
+export interface AssetCarpeta {
+  id: string;
+  nombre: string;
+  categoria: string;
+  subcategoria: string;
+  mini: string | null;
+  tamano_m: number[] | null;
+  personaje: boolean;
+  propio: boolean;
+  anadido_por: 'persona' | 'ia';
+}
+
+export interface CarpetaDetalle extends Carpeta {
+  mapas: MapaCarpeta[];
+  assets: AssetCarpeta[];
+  archivos: { id: string; nombre: string; clase: string; mini?: string | null }[];
+}
+
+export interface ManifiestoJuego {
+  formato: 'map-creator-juego';
+  version: number;
+  titulo: string;
+  subtitulo: string;
+  descripcion: string;
+  instrucciones: string;
+  niveles: { nivel: number; proyecto: string; mapa: string; nombre: string; subtitulo: string; descripcion: string; objetivo: string }[];
+  recursos: { id: string; nombre: string; categoria: string; personaje: boolean; tamano_m: number[] | null; archivo: string }[];
+}

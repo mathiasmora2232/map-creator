@@ -67,7 +67,7 @@ export async function cargarYo(): Promise<void> {
   aplicarTema(yo.preferencias.tema);
   $$('[data-solo-admin]').forEach(el => { el.hidden = !yo.es_admin; });
   // lo que el administrador no le dio a esta persona no aparece (el servidor lo niega igual)
-  const ocultar: Record<string, boolean> = { asistente: !puede('asistente', 'editar'), assets: !puede('assets', 'ver'), biblioteca: !puede('biblioteca', 'ver'), personajes: !puede('personajes', 'ver') };
+  const ocultar: Record<string, boolean> = { asistente: !puede('asistente', 'editar'), assets: !puede('assets', 'ver'), piezas: !puede('piezas', 'ver'), biblioteca: !puede('biblioteca', 'ver'), personajes: !puede('personajes', 'ver') };
   $$('.menu a[data-vista]').forEach(a => { const v = a.dataset.vista || ''; if (v in ocultar) a.hidden = ocultar[v]; });
   document.body.classList.toggle('sin-editar', !puede('mapas', 'editar'));
 }

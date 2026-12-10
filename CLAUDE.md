@@ -71,6 +71,15 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - El chat del panel (`sitio/src/panel/vistas/asistente.ts` → `POST /api/asistente`) usa las herramientas del MCP: una herramienta nueva
   del MCP aparece sola en el chat. Lanza `ToolError` (no `ValueError`) para que el mensaje llegue al cliente.
 
+- Piezas reutilizables (`docs/DISENO_PIEZAS.md`): tabla `piezas`, lógica en `api/app/piezas.py`, rutas `api/app/rutas/piezas.py`, sección de
+  permisos «piezas». Contenido relativo a su base: `objetos` (del editor) y/o `partes` (del creador). Cada copia lleva `props.pieza = {id, v,
+  ins, o: [x, y, z, giro]}` (en el creador, `pieza` en la parte); el giro se cuenta igual en `objetos_para` (Python) y `colocar`
+  (`editor/src/construccion/piezas.ts`, `OOPiezas`): si cambias una, cambia la otra. Creador: `sitio/src/creador/piezas.ts`; panel:
+  `sitio/src/panel/vistas/piezas.ts`. Asistente: MCP `buscar_piezas`/`insertar_pieza`/`guardar_pieza` y las mismas en los chats del editor
+  (`asistente.ts`) y del creador (`chat.ts`). Pruebas: `prueba_piezas.py`, `prueba_mcp.py` y `node editor/pruebas/prueba_piezas_nav.mjs <url>`.
+- Forma `malla` (vertices de −0.5 a 0.5, `poligonos`, `simetria`): gemelas `malla` en `mallas.py` y `mallas.ts`. La deja el modelado del
+  creador (Tab: `sitio/src/creador/edicion.ts` la interfaz, `modelado.ts` las operaciones puras: extruir, biselar, corte en bucle, medidas,
+  simetría, unir y separar). Pruebas: `prueba_mallas.py`, `node sitio/pruebas/prueba_modelado.mjs` y `prueba_creador_nav.mjs <url>`.
 - Revisor de modelos (`revisar` en `api/app/modelos.py`): mira las mallas de verdad, no solo las cajas (`_revisar_mallas`): piezas
   flotando aunque estén dentro de una carrocería, hundidas en un piso, vidrios que cortan algo; arregla bajando o arrimando a lo más
   cercano. Sin numpy: si lo cambias, mide el tiempo (hoy ~0,5 s un coche de 112 piezas). Casos malos y buenos en `prueba_espacio.py`.
@@ -162,6 +171,19 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `prueba_admin.py`). La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
 - Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
+
+## Juegos y carpetas
+
+- Un juego es una carpeta con `es_juego` (tabla `carpetas`): sus mapas (`carpeta_mapas`, con `juego` y un índice parcial: un mapa en un
+  solo juego) son los niveles en orden, y sus assets (`carpeta_assets`) los recursos; los personajes son assets de categoría «personaje».
+  Lógica en `api/app/juegos.py`; rutas `/api/juegos` y `/api/carpetas` (las dos llevan a lo mismo) en `rutas/juegos.py`; MCP:
+  `ver_juego`, `crear_juego`, `cambiar_juego`, `anadir_al_juego`.
+- Contexto para la IA: `bloque_contexto` (`<juego>` o `<carpeta>`) va dentro del `<contexto>` del mensaje del usuario en
+  `encargos._crear`, para los tres chats, solo cuando cambia; los archivos de la carpeta, una vez (`asistente_sesiones.carpeta_vistos`).
+  El prompt del sistema no cambia.
+- Exportar el juego entero: el panel (`sitio/src/panel/vistas/juegos.ts`) abre cada nivel en el editor en un marco con
+  `?exportar_juego=<formato>`; `nucleo/nube.ts` llama a `OOExportar.archivosNivel` y manda los archivos con `postMessage`; el zip se
+  arma en el panel (`sitio/src/zip.ts`). Uso: `docs/JUEGOS.md`. Pruebas: `prueba_juegos.py` y `node sitio/pruebas/prueba_juegos_panel.mjs <url>`.
 
 ## Producción
 
