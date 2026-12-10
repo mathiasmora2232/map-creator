@@ -112,12 +112,22 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `marcar_intencional` (`props.revision_ok`). Pruebas: `prueba_espacio.py` y `prueba_mcp_mejoras.py`.
 - Capas y grupos solos: `api/app/ordenar.py` (plan sin escribir → operaciones del motor). `construir` y `colocar_asset` ordenan lo
   nuevo en el mismo lote; `ordenar_mapa` ordena un mapa entero (sin forzar, solo lo de «General» y lo que no está en un grupo).
+  En el editor, el chat hace lo mismo con `OOOrdenar` (`construccion/ordenar.ts`, capas por tipo y un grupo por `construir`, en el
+  mismo paso de Deshacer): si cambias las capas o los nombres de grupo, cambia las dos.
 - Deformar caja: `datos.deformar` = 8 desplazamientos [dx, dy, dz] de las esquinas (índice x + 2·y + 4·z, ejes propios). Gemelas:
-  `geo::deformacion` (motor), `espacio.deformacion`/`esquinas` (Python). El motor tiene además espejo, duplicar_circulo, restar,
+  `geo::deformacion` (motor), `espacio.deformacion`/`esquinas` (Python) y `OODeformar` (`construccion/deformar.ts`: solo el dibujo; mover
+  una esquina es la op `deformar` del motor por WASM). Lo deformado se dibuja como malla propia (`f: 'def'`, fuera de las instancias:
+  `sinInst` en `editor.ts`; también en exportar y Unity); los modelos GLB, en `importar.ts`. Editor: Tab (o el botón del inspector en
+  muros, donde Tab es «Puntos de pared») → `edicion_pro.ts`. Prueba: `node editor/pruebas/prueba_deformar_nav.mjs <url>`. El motor tiene además espejo, duplicar_circulo, restar,
   inclinar, seleccionar, alinear y distribuir (`nucleo/src/operaciones/mas.rs`), y `"ids": "$N"` encadena con el resultado de otra.
 - Historial: lo que guarda el editor por `/api/db` (objetos, grupos, capas) también es un lote (`OPS.apuntar_editor`, migración 023):
   se juntan las escrituras seguidas de una persona (4 s); `X-OO-Via` (asistente) y `X-OO-Paso` (nombre del paso) los pone `local.ts`.
   Al actualizar una copia de pieza se conservan los ids (`rehacer_copia`, `props.pieza.po`).
+- Auditoría 2, medios y bajos (`prueba_mcp_auditoria2.py`): medidas ≤ 0 se rechazan (no se recortan), estilo de puerta y modelo de
+  ventana desconocidos dan error con la lista (`_de_lista`/`COLORES_PUERTA` en `plataforma.py` y `deLista` en `asistente.ts`), la ventana
+  no guarda `colorMuro` (lo toma de su pared), el origen de una pieza nueva es el centro de su caja real, `usos` de una pieza cuenta sus
+  copias (`piezas.copias`, índice de la migración 024), `ver_asset` da `version_publicada` y `version_trabajo`, el render no dibuja capas
+  ocultas y las respuestas del MCP salen sin ruido de coma flotante (`_limpiar_numeros`).
 - Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
   recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
 - Escalera nueva (`escalera` con `v: 2`, `docs/DISENO_ESCALERAS.md`): cuentas en `construccion/escalera_plan.ts` (presets, tramos ≤ 16,

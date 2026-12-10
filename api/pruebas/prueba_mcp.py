@@ -308,7 +308,7 @@ async def main():
         # versiones en vez de duplicados: «mejora la banca» cambia el mismo asset y queda historial para volver atrás
         aid = cm["asset"]["id"]
         lm = await m.llamar("ver_asset", asset=aid)
-        comprobar(lm.get("mio") and lm["version_historial"] == 2 and len(lm["piezas"]) == 3, "versiones: ver_asset da las piezas y la versión de ahora (%s)" % lm.get("version_historial"))
+        comprobar(lm.get("mio") and lm["version_trabajo"] == 2 and len(lm["piezas"]) == 3, "versiones: ver_asset da las piezas y la versión de ahora (%s)" % lm.get("version_trabajo"))
         n_antes = len((await m.llamar("listar_assets", clase="modelo", de="mios", limite=100))["modelos"])
         cv = await m.llamar("editar_asset", asset=aid, piezas=lm["piezas"] + [{"forma": "esfera", "centro": [0, 3.2, 0], "tamano": 0.4, "nombre": "Bola"}],
                             nota="Bola arriba")

@@ -390,11 +390,15 @@ async def paredes(pid, mapa: str, tramos: list[dict], usuario) -> dict:
         if pre:
             datos.update({"preset": t["tipo"], "sy": pre[0], "sz": pre[1], "material": pre[2], "color": pre[3]})
         datos.update(extremos_y_datos(x1, z1, x2, z2))
+        for k in ("alto", "grosor"):
+            if t.get(k) is not None and not (isinstance(t[k], (int, float)) and not isinstance(t[k], bool) and 0 < t[k] < 200):
+                raise error("Pared #%d: %s tiene que ser un número mayor que 0 (m), no %r." % (j, k, t[k]))
         datos.update({"y": float(t.get("y") or 0), "sy": float(t.get("alto") or datos.get("sy") or 2.6), "sz": float(t.get("grosor") or datos.get("sz") or 0.15)})
         if t.get("color"):
             datos["color"] = str(t["color"])[:9]
         id_ = nuevo_id(mapa) + "m" + str(j)
-        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"], {"ia": True})))
+        props = {"ia": True, **({"nombre": str(t["nombre"]).strip()[:80]} if str(t.get("nombre") or "").strip() else {})}   # auditoría 2, medio 10
+        docs.append((id_, doc_nuevo(mapa, id_, base["tipo"], datos, usuario["nombre"], props)))
         ids.append(id_)
     if docs:
         await escribir(pid, {"cambios": docs}, usuario["id"])
@@ -480,6 +484,25 @@ ESTILOS_PUERTA = ("metal_oficina", "madera", "paneles", "doble", "simple", "vidr
                   "persiana", "seccional", "basculante", "reja", "medieval", "porton_castillo", "moderna")
 # modelos de ventana del editor (catalogo.ts y aberturas_pro.ts); "" es la clásica con parteluz. Los mismos en asistente.ts
 MODELOS_VENTANA = ("", "fija", "dos_hojas", "corredera", "guillotina", "cuadricula", "contraventanas", "arco", "medieval", "aspillera")
+# colores por defecto de cada estilo (marco, hoja): sin esto una puerta «madera» se guardaba con el gris de la metálica (auditoría 2, medio 14).
+# Mismos en editor/src/nucleo/asistente.ts (COLORES_PUERTA)
+_MADERA = ("#6b4a2f", "#9a6a42")
+COLORES_PUERTA = {"madera": _MADERA, "paneles": _MADERA, "doble": _MADERA, "simple": ("#e8e4dc", "#f2efe8"), "granero": ("#5a3a24", "#8b4a2b"),
+                  "medieval": ("#4a3220", "#6b4a2f"), "porton_castillo": ("#3e2a1a", "#5e4128"), "moderna": ("#2f3338", "#3a3f45")}
+_ALIAS_VENTANA = {"clasica": "", "clásica": "", "normal": ""}
+
+
+def _de_lista(t: dict, k: str, validos, defecto, alias=None, que: str = ""):
+    """Un valor de una lista cerrada: falta → `defecto`; desconocido → error con la lista (antes se cambiaba sin avisar)."""
+    v = t.get(k)
+    if v is None or v == "":
+        return defecto
+    v = (alias or {}).get(str(v).strip().lower(), v)
+    if v not in validos:
+        raise error("%s: %s «%s» no existe. Usa uno de: %s." % (que, k, t.get(k), ", ".join(x or "clasica" for x in validos)))
+    return v
+
+
 class _SinPared(Exception):
     """La puerta apunta a algo que no es una pared nueva del mapa."""
 
@@ -494,11 +517,12 @@ def datos_puerta(t: dict, muro: dict, muro_id: str) -> dict:
     largo, alto_muro = float(muro["sx"]), float(muro["sy"])
     w = min(max(0.4, float(t.get("ancho") or 0.9)), max(0.4, largo - 0.1))
     u = max(-(largo - w) / 2, min((largo - w) / 2, float(t.get("u") or 0)))
-    estilo = t.get("estilo") if t.get("estilo") in ESTILOS_PUERTA else "metal_oficina"
+    estilo = _de_lista(t, "estilo", ESTILOS_PUERTA, "metal_oficina", que="Puerta")
+    marco, hoja = COLORES_PUERTA.get(estilo, ("#5d666b", "#4a555a"))
     d = {"x": float(muro["x"]) + u * math.cos(g), "y": float(muro.get("y") or 0), "z": float(muro["z"]) - u * math.sin(g),
          "giroY": float(muro.get("giroY") or 0) + (180 if t.get("abre_al_otro_lado") else 0),
          "sx": w, "sy": min(float(t.get("alto") or 2.1), alto_muro - 0.1), "sz": float(muro.get("sz") or 0.15), "alfeizar": 0,
-         "color": str(t.get("color") or "#5d666b")[:9], "hoja": str(t.get("hoja") or "#4a555a")[:9], "muro": muro_id, "muro_alto": alto_muro, "estilo": estilo}
+         "color": str(t.get("color") or marco)[:9], "hoja": str(t.get("hoja") or hoja)[:9], "muro": muro_id, "muro_alto": alto_muro, "estilo": estilo}
     if t.get("auto") in ("si", "no"):
         d["auto"] = t["auto"]
     if t.get("hojas") in (1, 2):
@@ -567,7 +591,7 @@ def datos_ventana(t: dict, muro: dict, muro_id: str, losas: list) -> dict:
     largo, alto_muro = float(muro["sx"]), float(muro["sy"])
     w = min(max(0.2, float(t.get("ancho") or 1.2)), max(0.2, largo - 0.3))
     u = max(-(largo - w) / 2 + 0.1, min((largo - w) / 2 - 0.1, float(t.get("u") or 0)))
-    modelo = t.get("modelo") if t.get("modelo") in MODELOS_VENTANA else ""
+    modelo = _de_lista(t, "modelo", MODELOS_VENTANA, "", _ALIAS_VENTANA, que="Ventana")
     al = max(0.0, float(t.get("alfeizar") if t.get("alfeizar") is not None else 0.9))
     h = min(float(t.get("alto") or 1.2), alto_muro - al - 0.15)
     if h < 0.2 or w <= 0:
@@ -580,9 +604,7 @@ def datos_ventana(t: dict, muro: dict, muro_id: str, losas: list) -> dict:
          "giroY": g + (180 if lado == -1 else 0), "sx": w, "sy": h, "sz": float(muro.get("sz") or 0.15), "alfeizar": al,
          "color": str(t.get("color") or ("#4a3220" if modelo in ("arco", "medieval") else "#f2efe8"))[:9],
          "hoja": str(t.get("hoja") or "#3f6b4a")[:9], "muro": muro_id, "muro_alto": alto_muro, "modeloVentana": modelo}
-    if muro.get("color"):
-        d["colorMuro"] = str(muro["color"])[:9]
-    return d
+    return d        # sin colorMuro: el editor lo saca de la pared (`muro`), así no queda viejo al pintarla (auditoría 2, medio 11)
 
 
 def datos_trampilla(t: dict) -> dict:

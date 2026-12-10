@@ -662,7 +662,16 @@ pub fn exacto(
     if l < 1e-4 {
         return Err("la selección no tiene medida en ese eje".to_string());
     }
-    let l2 = (if rel { l + valor } else { valor }).max(MIN);
+    let pedido = if rel { l + valor } else { valor };
+    // auditoría 2 (medio 13): una medida negativa o cero no se recorta a 5 cm sin avisar: se rechaza
+    if pedido <= 0.0 {
+        return Err(format!(
+            "la medida quedaría en {} m: tiene que ser mayor que 0 (mínimo {} m)",
+            r3(pedido),
+            MIN
+        ));
+    }
+    let l2 = pedido.max(MIN);
     let mut f = [1.0; 3];
     f[eje] = l2 / l;
     let mut anc = [0.0; 3];

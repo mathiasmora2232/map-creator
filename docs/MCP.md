@@ -188,6 +188,10 @@ El terreno procedural y las exportaciones 3D (GLB, Unity, Godot) los calcula el 
 - `editar_vertices` en cualquier objeto que no sea suelo, techo o plataforma es «deformar caja»: mueve una de sus 8 esquinas
   (`ver_objeto.esquinas_mundo`), también en altura; `recto` lo deshace; `restar` abre huecos en suelos, techos y muros.
 - En `aplicar_operaciones`, `"ids": "$N"` usa los ids que devolvió la operación N (p. ej. `seleccionar`) y `"$"` los de la anterior.
+- En el editor: «Deformar caja» con Tab (en muros, con el botón del inspector), arrastrando las 8 esquinas (Mayús: en altura). El chat del
+  editor pone capas por tipo y agrupa lo que construye, como `construir` del MCP.
+- Errores y respuestas: «Operación N de M» solo en los lotes de `aplicar_operaciones`; `deshacer` con `dry_run` dice si se puede y qué
+  choca; `renderizar_mapa` no dibuja las capas ocultas (`capas_ocultas=true` sí); `ver_historial(asset=<pieza>)` da su versión y copias.
 
 ## Asistente del panel
 

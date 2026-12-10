@@ -10,7 +10,7 @@ const N = await abrir(B, 'mc-historial-');
 const { js, ok, dormir } = N;
 const pid = await N.cuentaYMapa('Historial');
 ok(await N.abrirEditor(pid), 'abre el editor');
-ok(await js(`await OOMotor.listo; return OOMotor.activo() && OOMotor.version === 9`), 'carga el motor WASM (interfaz 9)');
+ok(await js(`await OOMotor.listo; return OOMotor.activo() && OOMotor.version >= 10`), 'carga el motor WASM (interfaz 10 o más)');
 
 const id = await js(`const A=OOEditor.api, id=A.nuevoId(); const it=A.itemPorId('farola'); A.guardar([{id, data:A.docNuevo(id,it.tipo,Object.assign({},it.datos,{x:1,y:0,z:1}))}]); return id`);
 await dormir(1500);
@@ -46,13 +46,14 @@ ok(x === 6, 'el cambio del MCP llega solo al editor', x);
 
 await js(`document.querySelector('#bHistorial').click(); return 1`);
 await dormir(1200);
-const fila = await js(`const b = document.querySelector('[data-pr="srv-deshacer"]'); return b ? b.closest('li').textContent : null`);
+const MCP = `[...document.querySelectorAll('[data-pr="srv-deshacer"]')].find(b => /MCP/.test(b.closest('li').textContent))`;   // lo del editor también sale (migración 023)
+const fila = await js(`const b = ${MCP}; return b ? b.closest('li').textContent : null`);
 ok(fila && /mover/.test(fila) && /MCP/.test(fila), 'Historial muestra el lote del MCP con su botón Deshacer', fila);
-await js(`document.querySelector('[data-pr="srv-deshacer"]').click(); return 1`);
+await js(`${MCP}.click(); return 1`);
 x = null;
 for (let i = 0; i < 40 && x !== 1; i++) { await dormir(250); x = await js(`return OOEditor.nuevos().get(${JSON.stringify(id)})?.datos.x`); }
 ok(x === 1, 'Deshacer desde el Historial lo vuelve atrás en el editor', x);
-ok(await js(`return !document.querySelector('[data-pr="srv-deshacer"]') && /deshecho/.test(document.querySelector('[data-pr-srv]').textContent)`), '…y el lote queda como deshecho');
+ok(await js(`return !${MCP} && /deshecho/.test(document.querySelector('[data-pr-srv]').textContent)`), '…y el lote queda como deshecho');
 
 // otro cambio por el MCP, luego se toca a mano en el editor: deshacer avisa y no lo pisa
 await js(`return await __mcp('aplicar_operaciones', {mapa: ${JSON.stringify(pid)}, operaciones: [{op:'mover', ids:[${JSON.stringify(id)}], dz: 3}]})`);
@@ -61,7 +62,7 @@ await js(`const A=OOEditor.api, o=OOEditor.nuevos().get(${JSON.stringify(id)}); 
 await dormir(1500);
 await js(`document.querySelector('#bHistorial').click(); await new Promise(r=>setTimeout(r,300)); if (document.querySelector('#popHistorial')?.hidden) document.querySelector('#bHistorial').click(); return 1`);
 await dormir(1200);
-await js(`document.querySelector('[data-pr="srv-deshacer"]').click(); return 1`);
+await js(`${MCP}.click(); return 1`);
 await dormir(1200);
 const z = await js(`return OOEditor.nuevos().get(${JSON.stringify(id)})?.datos`);
 const pista = await js(`return document.querySelector('#pista')?.textContent || document.body.innerText.match(/No se puede deshacer[^\\n]*/)?.[0] || ''`);

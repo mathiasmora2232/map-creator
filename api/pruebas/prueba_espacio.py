@@ -264,7 +264,7 @@ sur = {"x": 0, "y": 0, "z": -4, "sx": 10, "sy": 2.6, "sz": 0.2, "giroY": 0, "col
 este = {"x": 5, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.2, "giroY": 90}                        # su +Z local mira hacia fuera (+x)
 ok(P.lado_exterior(sur, 0, [techo, piso]) == -1 and P.lado_exterior(este, 1, [techo, piso]) == 1, "sabe qué cara de la pared da afuera")
 v = P.datos_ventana({"u": 1, "ancho": 1.2, "modelo": "arco"}, sur, "n1", [techo, piso])
-ok(v["giroY"] == 180 and abs(v["x"] - 1) < 1e-9 and v["colorMuro"] == "#c8b89a" and v["color"] == "#4a3220", "la ventana se gira para mirar afuera", v)
+ok(v["giroY"] == 180 and abs(v["x"] - 1) < 1e-9 and "colorMuro" not in v and v["color"] == "#4a3220", "la ventana se gira para mirar afuera", v)
 v = P.datos_ventana({"ancho": 1}, este, "n2", [techo, piso])
 ok(v["giroY"] == 90 and v["modeloVentana"] == "", "si ya mira afuera no se gira; modelo desconocido = el de siempre", v)
 medio = {"x": 0, "y": 0, "z": 0, "sx": 8, "sy": 2.6, "sz": 0.12, "giroY": 90}

@@ -105,6 +105,16 @@
   const ESTILOS_PUERTA = ['metal_oficina', 'madera', 'paneles', 'doble', 'simple', 'vidrio_aluminio', 'vidrio', 'bano_gris', 'corrediza', 'granero', 'bolsillo', 'persiana', 'seccional', 'basculante', 'reja', 'medieval', 'porton_castillo', 'moderna'];
   /* los mismos que MODELOS_VENTANA de api/app/plataforma.py */
   const MODELOS_VENTANA = ['', 'fija', 'dos_hojas', 'corredera', 'guillotina', 'cuadricula', 'contraventanas', 'arco', 'medieval', 'aspillera'];
+  /* = COLORES_PUERTA y _de_lista de plataforma.py: colores por estilo y nada desconocido se cambia sin avisar (auditoría 2, medio 14) */
+  const MADERA = ['#6b4a2f', '#9a6a42'];
+  const COLORES_PUERTA: Record<string, string[]> = { madera: MADERA, paneles: MADERA, doble: MADERA, simple: ['#e8e4dc', '#f2efe8'], granero: ['#5a3a24', '#8b4a2b'], medieval: ['#4a3220', '#6b4a2f'], porton_castillo: ['#3e2a1a', '#5e4128'], moderna: ['#2f3338', '#3a3f45'] };
+  const ALIAS_VENTANA: Record<string, string> = { clasica: '', 'clásica': '', normal: '' };
+  function deLista(v: any, validos: string[], defecto: string, que: string, alias: Record<string, string> = {}): string {
+    if (v == null || v === '') return defecto;
+    const k = String(v).trim().toLowerCase(), w = k in alias ? alias[k] : v;
+    if (!validos.includes(w)) throw new Error(`${que} «${v}» no existe. Usa uno de: ${validos.map((x) => x || 'clasica').join(', ')}`);
+    return w;
+  }
   /* Qué cara de una pared da afuera en `u` (metros desde su centro): +1 la +Z local, −1 la −Z, 0 muro interior, null no se sabe. Un lado
      está «dentro» si tiene techo o piso encima (1,2 a 15 m sobre la base de la pared): un patio con piso pero sin techo es fuera. Sin
      techos, decide el piso a su altura si solo hay uno. Gemela de lado_exterior de api/app/plataforma.py: si cambias una, cambia la otra. */
@@ -171,6 +181,7 @@
         const id = A.nuevoId() + 'a' + j; ids.push('n' + id);
         lista.push({ id, data: A.docNuevo(id, it.tipo, d, { props: { ia: true, ...(o.nombre ? { nombre: String(o.nombre).slice(0, 80) } : {}), ...(o.en_alto === true ? { libre: true } : {}) } }) });
       });
+      if (lista.length && window.OOOrdenar) OOOrdenar.ponerCapas(lista);   /* capas por tipo (construccion/ordenar.ts) */
       if (lista.length) guardarPaso(lista, 'Asistente: colocar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));
       creados.push(...ids);
       return { colocados: ids.length, ids, errores, revision: await revisarIds(ids) };
@@ -208,7 +219,7 @@
     async construir(e) {
       const lista: any[] = [], ids: string[] = [], errores: string[] = [], avisos: string[] = []; let k = 0;
       const nuevo = (tipo: string, datos: any, nombre: string) => { const id = A.nuevoId() + 'c' + (k++); ids.push('n' + id); lista.push({ id, data: A.docNuevo(id, tipo, datos, { props: { ia: true, nombre } }) }); };
-      const cada = (l: any, que: string, f: (t: any) => void) => (Array.isArray(l) ? l : []).slice(0, 300).forEach((t: any, j: number) => { try { f(t || {}); } catch { errores.push(`${que} #${j}: faltan medidas o no son números`); } });
+      const cada = (l: any, que: string, f: (t: any) => void) => (Array.isArray(l) ? l : []).slice(0, 300).forEach((t: any, j: number) => { try { f(t || {}); } catch (e: any) { errores.push(`${que} #${j}: ` + (e && / no existe\. /.test(e.message) ? e.message : 'faltan medidas o no son números')); } });
       const n = (v: any, def?: number): number => { const r = num(v) ?? def; if (r == null) throw new Error('medida'); return r; };
       const losa = (t: any) => {
         let p: number[][];
@@ -271,8 +282,8 @@
         else { const k = String(t.pared || '').replace(/^n/, ''), o = E.nuevos().get(k); if (o && A.tipoBase(o.tipo) === 'muro') m = { id: k, d: o.datos }; }
         if (!m) { errores.push(`puerta: «pared» tiene que ser el número de una pared de esta llamada o el id n… de una pared nueva (${JSON.stringify(t.pared)})`); return; }
         const g = (+m.d.giroY || 0) * A.DEG, largo = +m.d.sx, altoM = +m.d.sy, w = Math.min(Math.max(0.4, n(t.ancho, 0.9)), Math.max(0.4, largo - 0.1));
-        const u = Math.max(-(largo - w) / 2, Math.min((largo - w) / 2, n(t.u, 0))), estilo = ESTILOS_PUERTA.includes(t.estilo) ? t.estilo : 'metal_oficina';
-        const d: any = { x: A.r3(+m.d.x + u * Math.cos(g)), y: +m.d.y || 0, z: A.r3(+m.d.z - u * Math.sin(g)), giroY: A.r3((+m.d.giroY || 0) + (t.abre_al_otro_lado ? 180 : 0)), sx: A.r3(w), sy: A.r3(Math.min(n(t.alto, 2.1), altoM - 0.1)), sz: +m.d.sz || 0.15, alfeizar: 0, color: col(t, '#5d666b'), hoja: String(t.hoja || '#4a555a').slice(0, 9), muro: m.id, muro_alto: altoM, estilo };
+        const u = Math.max(-(largo - w) / 2, Math.min((largo - w) / 2, n(t.u, 0))), estilo = deLista(t.estilo, ESTILOS_PUERTA, 'metal_oficina', 'puerta: estilo'), cp = COLORES_PUERTA[estilo] || ['#5d666b', '#4a555a'];
+        const d: any = { x: A.r3(+m.d.x + u * Math.cos(g)), y: +m.d.y || 0, z: A.r3(+m.d.z - u * Math.sin(g)), giroY: A.r3((+m.d.giroY || 0) + (t.abre_al_otro_lado ? 180 : 0)), sx: A.r3(w), sy: A.r3(Math.min(n(t.alto, 2.1), altoM - 0.1)), sz: +m.d.sz || 0.15, alfeizar: 0, color: col(t, cp[0]), hoja: String(t.hoja || cp[1]).slice(0, 9), muro: m.id, muro_alto: altoM, estilo };
         if (t.auto === 'si' || t.auto === 'no') d.auto = t.auto;
         if (t.hojas === 1 || t.hojas === 2) d.hojas = t.hojas;
         if (d.sy < 0.5) throw new Error('alto');
@@ -282,6 +293,7 @@
         const tipo = t.tipo === 'sotano' ? 'sotano' : t.tipo === 'lisa' ? 'lisa' : '';
         nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
+      if (lista.length && window.OOOrdenar) OOOrdenar.ponerCapas(lista);   /* capas por tipo (construccion/ordenar.ts) */
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
       /* balcones, terrazas, pasarelas y almenas (balcones.ts): van después, porque se pegan a las paredes y pisos ya guardados (también los
          de esta llamada); se pegan solos, toman la altura del piso, abren la puerta y ponen baranda solo en los lados abiertos */
@@ -297,6 +309,7 @@
           if (r.libre != null && r.libre < 2.1) avisos.push(`${nom}: el techo o alero de encima queda a ${A.r3(r.libre)} m`);
           if (/sin salida/.test(r.que || '')) avisos.push(`${nom}: ${r.que}`);
         });
+        if (lb.length && window.OOOrdenar) OOOrdenar.ponerCapas(lb);   /* capas por tipo (construccion/ordenar.ts) */
         if (lb.length) guardarPaso(lb, 'Asistente: ' + lb.length + ' balcón(es) y salidas');
       }
       /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
@@ -314,7 +327,7 @@
           const o = id ? E.nuevos().get(id) : null, md = o && A.tipoBase(o.tipo) === 'muro' ? o.datos : null;
           if (!md) { errores.push(`ventana: «pared» tiene que ser el número de una pared de esta llamada o el id n… de una pared nueva (${JSON.stringify(t.pared)})`); return; }
           const largo = +md.sx, altoM = +md.sy, w = Math.min(Math.max(0.2, n(t.ancho, 1.2)), Math.max(0.2, largo - 0.3));
-          const u = Math.max(-(largo - w) / 2 + 0.1, Math.min((largo - w) / 2 - 0.1, n(t.u, 0))), modelo = MODELOS_VENTANA.includes(t.modelo) ? t.modelo : '';
+          const u = Math.max(-(largo - w) / 2 + 0.1, Math.min((largo - w) / 2 - 0.1, n(t.u, 0))), modelo = deLista(t.modelo, MODELOS_VENTANA, '', 'ventana: modelo', ALIAS_VENTANA);
           const al = Math.max(0, n(t.alfeizar, 0.9)), h = Math.min(n(t.alto, 1.2), altoM - al - 0.15); if (h < 0.2) throw new Error('alto');
           const lado = ladoExterior(md, u, losas);
           if (lado === 0) { errores.push(`ventana #${kv++}: la pared es interior (hay techo a los dos lados); las ventanas van en muros exteriores`); return; }
@@ -322,13 +335,15 @@
           const g = (+md.giroY || 0) * A.DEG;
           const d: any = { x: A.r3(+md.x + u * Math.cos(g)), y: +md.y || 0, z: A.r3(+md.z - u * Math.sin(g)), giroY: A.r3((+md.giroY || 0) + (lado === -1 ? 180 : 0)), sx: A.r3(w), sy: A.r3(h), sz: +md.sz || 0.15, alfeizar: A.r3(al),
             color: col(t, ['arco', 'medieval'].includes(modelo) ? '#4a3220' : '#f2efe8'), hoja: String(t.hoja || '#3f6b4a').slice(0, 9), muro: id, muro_alto: altoM, modeloVentana: modelo };
-          if (md.color) d.colorMuro = String(md.color).slice(0, 9);
           const vid = A.nuevoId() + 'v' + (kv - 1); idsV.push('n' + vid); lv.push({ id: vid, data: A.docNuevo(vid, 'ventana', d, { props: { ia: true, nombre: t.nombre || 'Ventana' } }) });
         });
+        if (lv.length && window.OOOrdenar) OOOrdenar.ponerCapas(lv);   /* capas por tipo (construccion/ordenar.ts) */
         if (lv.length) { guardarPaso(lv, 'Asistente: ' + lv.length + ' ventana' + (lv.length === 1 ? '' : 's')); ids.push(...idsV); }
       }
+      let grupo: string | null = null;
+      if (ids.length && window.OOOrdenar) { try { grupo = OOOrdenar.agrupar(ids); } catch (err) { console.warn('ordenar', err); } }   /* lo construido, en un grupo */
       creados.push(...ids);
-      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
+      return { creados: ids.length, ids, grupo: grupo || undefined, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
     },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');

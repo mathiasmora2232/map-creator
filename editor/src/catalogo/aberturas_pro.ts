@@ -156,7 +156,8 @@
   }
 
   /* ---------- ventanas ---------- */
-  const colorMuro = (e?) => { if (e.colorMuro) return e.colorMuro; const E = window.OOEditor, m = E && E.nuevos && e.muro ? E.nuevos().get(String(e.muro)) : null; return (m && m.datos && m.datos.color) || '#b5ad9c'; };
+  /* el color de la pared de ahora (el colorMuro guardado por versiones viejas quedaba desfasado al pintarla: auditoría 2, medio 11) */
+  const colorMuro = (e?) => { const E = window.OOEditor, m = E && E.nuevos && e.muro ? E.nuevos().get(String(e.muro)) : null; return (m && m.datos && m.datos.color) || e.colorMuro || '#b5ad9c'; };
   /* alféizar: sale hacia fuera con goterón; repisa por dentro */
   function alfeizar(w?, al?, g?, c?, ancho?) {
     const W = w + 2 * (ancho || 0.08) + 0.1;
