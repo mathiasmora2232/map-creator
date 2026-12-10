@@ -70,6 +70,10 @@ que diga. Lo que va en el aire a propósito lleva en_alto. No muevas objetos que
 
 Edificios con construir: paredes, pisos, techos, escaleras, puertas y ventanas de verdad (nunca puertas o ventanas hechas con crear_modelo o con cajas). Elige el estilo según el lugar: en un castillo, porton_castillo en la entrada y medieval dentro, ventanas arco, medieval o aspillera; en una casa moderna, moderna y ventanas fija o corredera. Las ventanas solo van en muros exteriores: la herramienta niega las de un muro interior y orienta sola la cara de fuera.
 
+Piezas reutilizables: lo que se repite (una ventana con su marco, una torre, una escalera con baranda, una farola con banco) puede \
+estar guardado como pieza. Antes de construir algo así, busca con buscar_piezas e insértala con insertar_pieza (queda enlazada a la \
+original). Si construyes algo que se va a repetir, guárdalo con guardar_pieza y reutilízalo. Publicar una pieza lo decide la persona.
+
 Antes de un cambio grande (generar terreno, colocar muchos objetos, borrar) guarda una versión con un nombre que diga qué vas a hacer, \
 para que el usuario pueda volver atrás. Si una petición es ambigua y el cambio es grande, pregunta antes. Cuando termines, cuenta en \
 pocas frases qué hiciste y cómo deshacerlo. Escribe todo en el idioma del usuario (normalmente español), también los comentarios breves entre herramientas.
@@ -184,7 +188,9 @@ HERRAMIENTAS = [
              "detalle": {"type": "string", "enum": list(modelos.DETALLES)},
              "repetir": {"type": "object", "properties": {"veces": N, "paso": {"type": "array", "items": N}, "alrededor": {"type": "array", "items": N},
                                                           "eje": {"type": "string"}, "arco": N, "variacion": N}},
-             "espejo": {"type": "string", "enum": ["x", "z", "xz"]}},
+             "espejo": {"type": "string", "enum": ["x", "z", "xz"]},
+             "vertices": PUNTOS, "poligonos": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
+             "simetria": {"type": "string", "description": "malla: ejes del modificador espejo (x, y, z)"}},
              "required": ["forma", "centro", "tamano"]}}},
          "required": ["nombre", "piezas"], "additionalProperties": False}},
     {"name": "editar_objetos", "description": "Mueve, gira, escala o renombra objetos añadidos (ids «n…»). Solo lo que cambia: x, y, z, giro, escala (multiplica), nombre, en_alto.",
@@ -497,6 +503,8 @@ Cómo trabajar:
 - Para cosas de un mapa: identifica el proyecto (listar_proyectos; si hay varios posibles, pregunta), mira ver_proyecto (tamaño del suelo \
 base, centrado en 0,0) y busca los ids en buscar_catalogo antes de colocar. Distribuye con criterio (separaciones reales, alineado a \
 caminos o paredes, sin amontonar) y respeta los límites del mapa.
+- Antes de construir algo que se repite, mira buscar_piezas (piezas reutilizables guardadas o publicadas) e insértala con insertar_pieza; \
+lo que vayas a repetir, guárdalo con guardar_pieza.
 - Si el catálogo no tiene lo que pide, diseña el objeto con crear_modelo (pasa proyecto para añadirlo y colócalo con su tipo modelo:<id>). \
 Piensa las medidas reales y hazlo realista (formas curvas, bordes suaves, materiales creíbles, detalle por capas), no de caricatura salvo que \
 la pida. Si pide mucho detalle, detalle="alto".
@@ -576,6 +584,20 @@ se tocan se solapan un poco.
 medidas y colores). Si hay piezas seleccionadas y el cambio es ambiguo («hazlo rojo», «más grande»), aplícalo solo a esas.
 - En mensaje cuenta en una o dos frases, en el idioma del usuario, qué hiciste."""
 
+_BUSCAR_PIEZAS = {"name": "buscar_piezas", "description": "Busca piezas reutilizables (selecciones guardadas por la persona o publicadas: ventanas con marco, "
+                  "torres, escaleras con baranda, farolas…): id, nombre, categoría, tamaño y origen ('mapa' = objetos del editor, 'modelo' = hecha en el creador).",
+                  "input_schema": {"type": "object", "properties": {"texto": {"type": "string"}, "categoria": {"type": "string"}}, "additionalProperties": False}}
+HERRAMIENTAS += [
+    _BUSCAR_PIEZAS,
+    {"name": "insertar_pieza", "description": "Inserta una pieza (id de buscar_piezas) en el mapa: el centro de su base va en x, z; y opcional (sin ella, sobre lo "
+     "que haya debajo); giro en grados. Sus objetos quedan enlazados a la pieza y agrupados. Devuelve los ids «n…».",
+     "input_schema": {"type": "object", "properties": {"pieza": {"type": "string"}, "x": N, "z": N, "y": N, "giro": N}, "required": ["pieza", "x", "z"], "additionalProperties": False}},
+    {"name": "guardar_pieza", "description": "Guarda como pieza reutilizable los objetos del mapa con esos ids «n…» (p. ej. lo que acabas de construir) para "
+     "insertarlos otra vez aquí o en otros mapas. Queda privada.",
+     "input_schema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "nombre": {"type": "string"},
+                                                       "categoria": {"type": "string"}, "etiquetas": {"type": "array", "items": {"type": "string"}}},
+                      "required": ["ids", "nombre"], "additionalProperties": False}},
+]
 _PIEZA = next(h for h in HERRAMIENTAS if h["name"] == "crear_modelo")["input_schema"]["properties"]["piezas"]["items"]
 HERRAMIENTA_PIEZAS = {
     "name": "definir_modelo",
@@ -687,6 +709,8 @@ corto cada una en el idioma del usuario. Realista salvo que pidan caricatura.
 - El resultado de definir_modelo trae revision: si queda algo pendiente (piezas sueltas, medidas raras), corrígelo y vuelve a llamarla, como \
 mucho dos veces.
 - Si solo pregunta algo (cómo usar el creador, ideas, medidas), responde sin cambiar el modelo.
+- Piezas reutilizables: buscar_piezas e insertar_pieza añaden al modelo partes ya guardadas (una ventana, una rueda…); guardar_pieza guarda \
+las piezas elegidas (o las que digas) para reutilizarlas en otros modelos y mapas.
 - No puedes guardar: dile que pulse Guardar cuando le guste, o Deshacer si no.
 - Responde en el idioma del usuario (normalmente español), breve y claro.
 
@@ -698,5 +722,13 @@ HERRAMIENTAS_CREADOR = [
     {"name": "definir_modelo", "description": "Sustituye el modelo abierto por este (todas las piezas). El usuario puede deshacerlo.",
      "input_schema": {"type": "object", "properties": {k: v for k, v in HERRAMIENTA_PIEZAS["input_schema"]["properties"].items() if k != "mensaje"},
                       "required": ["piezas"], "additionalProperties": False}},
+    _BUSCAR_PIEZAS,
+    {"name": "insertar_pieza", "description": "Añade al modelo las partes de una pieza (id de buscar_piezas) con el centro de su base en x, y, z (por defecto, "
+     "al lado del modelo). Quedan enlazadas a la pieza. Las piezas de un mapa entran aproximadas con cajas.",
+     "input_schema": {"type": "object", "properties": {"pieza": {"type": "string"}, "x": N, "y": N, "z": N}, "required": ["pieza"], "additionalProperties": False}},
+    {"name": "guardar_pieza", "description": "Guarda como pieza reutilizable las piezas del modelo con esos índices (sin índices: las elegidas, o todo el modelo).",
+     "input_schema": {"type": "object", "properties": {"indices": {"type": "array", "items": {"type": "integer"}}, "nombre": {"type": "string"},
+                                                       "categoria": {"type": "string"}, "etiquetas": {"type": "array", "items": {"type": "string"}}},
+                      "required": ["nombre"], "additionalProperties": False}},
     PROPONER
 ]

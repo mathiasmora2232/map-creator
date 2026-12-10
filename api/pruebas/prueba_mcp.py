@@ -166,6 +166,19 @@ async def main():
                   "MCP: construir balcones (con puerta y vano de salida), almenas y pasarela (%s)" % (r.get("_error") or tipos))
         mal = await m.llamar("construir", proyecto=p2, balcones=[{"tipo": "balcon", "pared": "nnoexiste"}])
         comprobar("pared nueva" in mal.get("_error", ""), "MCP: balcón sin pared da un error claro (%s)" % mal.get("_error"))
+        # piezas reutilizables: guardar una pared con su puerta, buscarla e insertarla girada en otro sitio
+        pu = [i for i in r.get("ids", []) if o.get(i, {}).get("tipo") == "puerta"][:1]
+        g = await m.llamar("guardar_pieza", proyecto=p2, ids=[mw["ids"][0]] + pu, nombre="Pared con salida %s" % sufijo, categoria="muros", etiquetas=["prueba"])
+        comprobar(g.get("id") and g["n_objetos"] == 1 + len(pu) and g["origen"] == "mapa" and not g["publicada"], "MCP: guardar_pieza (privada) (%s)" % (g.get("_error") or g.get("n_objetos")))
+        b = await m.llamar("buscar_piezas", texto="salida %s" % sufijo)
+        comprobar([x["id"] for x in b["piezas"]] == [g.get("id")] and "miniatura" not in b["piezas"][0], "MCP: buscar_piezas la encuentra (sin la miniatura)")
+        r = await m.llamar("insertar_pieza", proyecto=p2, pieza=g["id"], x=25, z=-20, giro=90)
+        o = {q["id"]: q for q in (await m.llamar("listar_objetos", proyecto=p2))["objetos"] if q["id"] in r.get("ids", [])}
+        pared = next((q for q in o.values() if q["tipo"] != "puerta"), {})
+        comprobar(r.get("insertados") == 1 + len(pu) and len(o) == r["insertados"] and abs((pared.get("x") or 0) - 25) < 4,
+                  "MCP: insertar_pieza crea sus objetos en el sitio pedido (%s)" % (r.get("_error") or pared.get("x")))
+        mal = await m.llamar("insertar_pieza", proyecto=p2, pieza="00000000-0000-0000-0000-000000000000", x=0, z=0)
+        comprobar("no existe" in mal.get("_error", ""), "MCP: insertar una pieza que no existe da un error claro")
         d = await m.llamar("buscar_espacio_libre", proyecto=p2, ancho=4, fondo=2, x=0, z=0)
         comprobar(len(d["sitios"]) == 3, "MCP: buscar_espacio_libre")
         d = await m.llamar("alinear_objetos", proyecto=p2, ids=[ca, cb], eje="z")

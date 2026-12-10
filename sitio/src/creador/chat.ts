@@ -13,6 +13,9 @@ export interface Puente {
   definir: (piezas: Pieza[], nombre?: string) => void;
   asset: () => string | null;
   seleccionar?: (indices: number[]) => void;
+  /** piezas reutilizables (docs/DISENO_PIEZAS.md) */
+  insertarPieza?: (id: string, donde?: [number, number, number]) => Promise<{ nombre: string; version: number; indices: number[] }>;
+  guardarPieza?: (indices: number[], datos: { nombre: string; categoria: string; etiquetas: string }) => Promise<{ id: string; nombre: string; version: number }>;
 }
 
 const RUTA = '/api/asistente/sesiones';
@@ -27,7 +30,10 @@ let ventana: HTMLElement, burbuja: HTMLElement, msjs: HTMLElement, ta: HTMLTextA
 function anadir(clase: string, html: string): HTMLElement {
   const d = document.createElement('div'); d.className = clase; d.innerHTML = html; msjs.appendChild(d); msjs.scrollTop = msjs.scrollHeight; return d;
 }
-const etiqueta = (b: any): string => b.name === 'definir_modelo' ? 'Cambiando el modelo (' + ((b.input?.piezas || []).length) + ' piezas)' : 'Mirando el modelo';
+const etiqueta = (b: any): string => b.name === 'definir_modelo' ? 'Cambiando el modelo (' + ((b.input?.piezas || []).length) + ' piezas)'
+  : b.name === 'buscar_piezas' ? 'Buscando piezas' + (b.input?.texto ? ' «' + b.input.texto + '»' : '')
+  : b.name === 'insertar_pieza' ? 'Insertando una pieza' : b.name === 'guardar_pieza' ? 'Guardando la pieza «' + (b.input?.nombre || '') + '»' : 'Mirando el modelo';
+const num = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) ? v : null;
 
 function pintar(): void {
   const abajo = msjs.scrollHeight - msjs.scrollTop - msjs.clientHeight < 40;
@@ -67,6 +73,26 @@ async function ejecutar(b: any): Promise<any> {
   const res = (content: string, is_error?: boolean): any => ({ type: 'tool_result', tool_use_id: b.id, content, ...(is_error ? { is_error } : {}) });
   try {
     if (b.name === 'ver_modelo') return res(JSON.stringify(puente.modelo()));
+    if (b.name === 'buscar_piezas') {
+      const q = new URLSearchParams({ q: String(b.input?.texto || ''), categoria: String(b.input?.categoria || '') });
+      const r = await api<{ piezas: any[] }>('/api/piezas?' + q);
+      return res(JSON.stringify({ total: r.piezas.length, piezas: r.piezas.slice(0, 30).map(p => ({ id: p.id, nombre: p.nombre, categoria: p.categoria, etiquetas: p.etiquetas,
+        tamano_m: p.tamano, origen: p.origen, version: p.version, mia: p.mia })) }));
+    }
+    if (b.name === 'insertar_pieza') {
+      if (!puente.insertarPieza) throw new Error('Las piezas no están disponibles aquí.');
+      const x = num(b.input?.x), y = num(b.input?.y), z = num(b.input?.z);
+      const r = await puente.insertarPieza(String(b.input?.pieza || ''), x !== null && z !== null ? [x, y ?? 0, z] : undefined);
+      return res(JSON.stringify({ hecho: true, pieza: r.nombre, version: r.version, indices: r.indices, enlazada: true }));
+    }
+    if (b.name === 'guardar_pieza') {
+      if (!puente.guardarPieza) throw new Error('Las piezas no están disponibles aquí.');
+      const m = puente.modelo(), dados = Array.isArray(b.input?.indices) ? b.input.indices.map(Number) : [];
+      const indices = dados.length ? dados : m.seleccionadas.length ? m.seleccionadas : m.piezas.map((_, i) => i);
+      const r = await puente.guardarPieza(indices, { nombre: String(b.input?.nombre || 'Pieza del asistente').slice(0, 80), categoria: String(b.input?.categoria || 'general').slice(0, 40),
+        etiquetas: (Array.isArray(b.input?.etiquetas) ? b.input.etiquetas : []).join(', ') });
+      return res(JSON.stringify({ hecho: true, id: r.id, nombre: r.nombre, version: r.version, partes: indices.length, privada: true }));
+    }
     if (b.name !== 'definir_modelo') throw new Error('Esa herramienta no existe.');
     const piezas = b.input?.piezas;
     if (!Array.isArray(piezas) || !piezas.length || piezas.length > 200) throw new Error('Hacen falta entre 1 y 200 piezas.');

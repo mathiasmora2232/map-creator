@@ -107,7 +107,8 @@ def _cruzado(P) -> bool:
 
 def _geometria(p: dict, forma: str) -> dict:
     """Los campos propios de cada forma, ya limpios."""
-    g = {"perfil": None, "camino": None, "secciones": None, "radio": 0.0, "recto": False, "irregular": 0.0, "semilla": 0, "bisel": 0.0, "arriba": 1.0}
+    g = {"perfil": None, "camino": None, "secciones": None, "radio": 0.0, "recto": False, "irregular": 0.0, "semilla": 0, "bisel": 0.0, "arriba": 1.0,
+         "vertices": None, "poligonos": None, "simetria": ""}
     if forma in ("caja", "cilindro", "cono", "extrusion"):
         g["bisel"] = _num(p.get("bisel"), 0, 0, 5, "bisel")
     if forma == "cilindro":
@@ -144,7 +145,37 @@ def _geometria(p: dict, forma: str) -> dict:
             raise ErrorModelo("dos secciones tienen la misma z.")
         g["secciones"] = S
         g["recto"] = bool(p.get("recto"))
+    elif forma == "malla":
+        g.update(_malla(p))
     return g
+
+
+MAX_VERTICES = 6000
+
+
+def _malla(p: dict) -> dict:
+    """Malla editable (modelado del creador): vertices [[x, y, z]] en el cubo unidad (−0,5…0,5), poligonos [[i, j, k, …]] y simetria."""
+    V, F = p.get("vertices"), p.get("poligonos")
+    if not isinstance(V, list) or not 3 <= len(V) <= MAX_VERTICES:
+        raise ErrorModelo("vertices necesita entre 3 y %d puntos [x, y, z] (de −0.5 a 0.5)." % MAX_VERTICES)
+    if not isinstance(F, list) or not 1 <= len(F) <= MAX_VERTICES:
+        raise ErrorModelo("poligonos necesita entre 1 y %d listas de índices." % MAX_VERTICES)
+    vs = []
+    for q in V:
+        if not (isinstance(q, (list, tuple)) and len(q) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in q)):
+            raise ErrorModelo("cada vértice es [x, y, z] con números.")
+        if any(abs(x) > 0.52 for x in q):
+            raise ErrorModelo("los vértices van de −0.5 a 0.5 (son proporciones del tamano, no metros).")
+        vs.append(tuple(round(max(-0.5, min(0.5, float(x))), 5) for x in q))
+    fs = []
+    for f in F:
+        if not (isinstance(f, (list, tuple)) and 3 <= len(f) <= 64 and all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(vs) for i in f)):
+            raise ErrorModelo("cada polígono es una lista de 3 a 64 índices de vertices.")
+        if len(set(f)) != len(f):
+            raise ErrorModelo("un polígono repite un vértice.")
+        fs.append([int(i) for i in f])
+    sim = "".join(e for e in "xyz" if e in str(p.get("simetria") or "").lower())
+    return {"vertices": vs, "poligonos": fs, "simetria": sim}
 
 
 def _ruido(*xs) -> float:
@@ -165,12 +196,18 @@ def _reflejar(p: dict, eje: str) -> dict:
             q["perfil"] = [[1 - a[0], a[1]] for a in reversed(p["perfil"])]
         if p.get("camino"):
             q["camino"] = [[1 - a[0], a[1], a[2]] for a in p["camino"]]
+        if p.get("forma") == "malla" and isinstance(p.get("vertices"), list) and isinstance(p.get("poligonos"), list):
+            q["vertices"] = [[-a[0], a[1], a[2]] if isinstance(a, (list, tuple)) and len(a) == 3 else a for a in p["vertices"]]
+            q["poligonos"] = [list(reversed(f)) if isinstance(f, (list, tuple)) else f for f in p["poligonos"]]
     else:
         c[2], g[0], g[1] = -c[2], -g[0], -g[1]
         if p.get("camino"):
             q["camino"] = [[a[0], a[1], 1 - a[2]] for a in p["camino"]]
         if p.get("secciones"):
             q["secciones"] = [[1 - a[0]] + list(a[1:]) for a in reversed(p["secciones"])]
+        if p.get("forma") == "malla" and isinstance(p.get("vertices"), list) and isinstance(p.get("poligonos"), list):
+            q["vertices"] = [[a[0], a[1], -a[2]] if isinstance(a, (list, tuple)) and len(a) == 3 else a for a in p["vertices"]]
+            q["poligonos"] = [list(reversed(f)) if isinstance(f, (list, tuple)) else f for f in p["poligonos"]]
     q["centro"], q["giro"] = c, g
     if isinstance(p.get("caras"), dict):
         par = {"derecha": "izquierda", "izquierda": "derecha"} if eje == "x" else {"frente": "atras", "atras": "frente"}
@@ -280,6 +317,16 @@ def aplicar_estilo(piezas, estilo: str = "realista", detalle: str | None = None)
     return out
 
 
+def _enlace(e):
+    """Enlace a una pieza reutilizable (piezas.py) que llevan las partes insertadas en el creador: {id, v, ins, o}."""
+    if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("ins"), str):
+        return None
+    out = {"id": e["id"][:40], "v": int(e["v"]) if isinstance(e.get("v"), int) and not isinstance(e.get("v"), bool) else 1, "ins": e["ins"][:20]}
+    if isinstance(e.get("o"), list) and len(e["o"]) <= 4 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in e["o"]):
+        out["o"] = [round(float(x), 4) for x in e["o"]]
+    return out
+
+
 def validar(piezas) -> list[dict]:
     if not isinstance(piezas, list) or not piezas:
         raise ErrorModelo("Hace falta al menos una pieza.")
@@ -318,6 +365,7 @@ def validar(piezas) -> list[dict]:
                 "detalle": det,
             }
             d.update(_geometria(p, forma))
+            d["pieza"] = _enlace(p.get("pieza"))
             d["textura"] = texturas.validar(p.get("textura"))
             caras = p.get("caras") or {}
             if not isinstance(caras, dict) or (caras and forma != "caja"):
@@ -348,9 +396,13 @@ def a_json(ps: list[dict], desp=(0, 0, 0)) -> list[dict]:
                 d[k] = round(p[k], 4)
         if p["forma"] == "tubo":
             d["radio"] = round(p["radio"], 4)
-        for k in ("perfil", "camino", "secciones"):
-            if p[k]:
+        for k in ("perfil", "camino", "secciones", "vertices", "poligonos"):
+            if p.get(k):
                 d[k] = [list(q) for q in p[k]]
+        if p.get("simetria"):
+            d["simetria"] = p["simetria"]
+        if p.get("pieza"):
+            d["pieza"] = p["pieza"]
         for k in ("brillo", "recto"):
             if p[k]:
                 d[k] = True
