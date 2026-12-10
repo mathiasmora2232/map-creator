@@ -38,7 +38,12 @@
       <label class="campo"><span>Color</span><input type="color" data-msv="m:color" value="${A.esc(valorComun(muros, 'color') || '#d8d4cc')}"></label></div>
       ${muros.length > 1 ? '<div class="fila"><button data-ms="igualar-alto">Igualar a la más alta</button></div>' : ''}`;
     if (vanos.length) html += `<h4 class="sub-sec">${vanos.length} ${vanos.length === 1 ? 'puerta, ventana o hueco' : 'puertas, ventanas o huecos'}</h4><div class="campos">${num('v:sx', 'Ancho (m)', valorComun(vanos, 'sx'))}${num('v:sy', 'Alto (m)', valorComun(vanos, 'sy'))}</div>`;
-    if (objs.length) html += `<h4 class="sub-sec">Todo lo seleccionado</h4><div class="campos"><label class="campo"><span>Color de todo</span><input type="color" data-msv="t:color" value="${A.esc(valorComun(objs, 'color') || '#cccccc')}"></label></div>`;
+    if (objs.length) {
+      const mc = valorComun(objs, 'material'), lista = Object.keys(A.MATERIALES || {}).sort((a: string, b: string) => nomMat(a).localeCompare(nomMat(b)));
+      html += `<h4 class="sub-sec">Todo lo seleccionado</h4><div class="campos"><label class="campo"><span>Material de todo</span><select data-msv="t:material"><option value="">${mc ? '' : 'Varios'}</option>${lista.map((k: string) => `<option value="${A.esc(k)}"${mc === k ? ' selected' : ''}>${A.esc(nomMat(k))}</option>`).join('')}</select></label>
+        <label class="campo"><span>Color de todo</span><input type="color" data-msv="t:color" value="${A.esc(valorComun(objs, 'color') || '#cccccc')}"></label></div>`;
+    }
+    html += `<div class="fila"><button data-ms="aislar" title="Mayús+I: solo se ve y se elige esto">Aislar</button><button data-ms="ocultar" title="Ocultar un momento">Ocultar</button><button data-ms="mostrar">Mostrar todo</button></div>`;
     html += `<div class="fila">${enGrupo ? '<button data-a="ctx-desagrupar">Desagrupar</button>' : '<button data-a="ctx-agrupar" title="Ctrl+G">Agrupar</button>'}<button data-a="encuadrar-sel">Encuadrar</button></div></details>`;
     const div = document.createElement('div'); div.innerHTML = html; c.insertBefore(div.firstElementChild, c.firstChild);
   });
@@ -47,12 +52,19 @@
     const [grupo, k] = el.dataset.msv.split(':'), objs = nuevosSel(); let v = el.type === 'number' ? parseFloat(el.value) : el.value;
     if (el.type === 'number' && (!isFinite(v) || v <= 0)) return; if (v === '') return;
     const destino = grupo === 'm' ? objs.filter((o?) => tb(o.tipo) === 'muro') : grupo === 'v' ? objs.filter((o?) => ['puerta', 'ventana', 'hueco'].includes(tb(o.tipo))) : objs;
-    const cambio = k === 'material' ? ((o?) => { const m = A.MATERIALES && A.MATERIALES[v]; return Object.assign({ material: v }, m && m.c ? { color: m.c } : {}); }) : { [k]: v };
+    const cambio = k === 'material' ? ((o?) => {
+      const m = A.MATERIALES && A.MATERIALES[v], c: any = Object.assign({ material: v }, m && m.c ? { color: m.c } : {});
+      if (tb(o.tipo) === 'fundacion' || 'matSup' in o.datos) { c.matSup = v; if (m && m.c) c.colorSup = m.c; }   // las plataformas guardan el de arriba en matSup
+      return c;
+    }) : k === 'color' ? ((o?) => (tb(o.tipo) === 'fundacion' || 'colorSup' in o.datos ? { color: v, colorSup: v } : { color: v })) : { [k]: v };
     const n = aplicar(destino, cambio, 'Cambiar ' + destino.length + ' a la vez'); if (n) A.pista('Cambiado en ' + n + (n === 1 ? ' objeto.' : ' objetos.'));
   });
   document.addEventListener('click', (e?) => {
     const b = e.target.closest && e.target.closest('[data-ms]'); if (!b) return; const objs = nuevosSel();
     if (b.dataset.ms === 'solo') { const t = b.dataset.tipo; A.seleccionar(objs.filter((o?) => baseDe(o) === t).map((o?) => 'n' + o.id)); }
+    else if (b.dataset.ms === 'aislar' && window.OOProductividad) OOProductividad.aislar();
+    else if (b.dataset.ms === 'ocultar' && window.OOProductividad) OOProductividad.ocultar();
+    else if (b.dataset.ms === 'mostrar' && window.OOProductividad) OOProductividad.mostrarTodo();
     else if (b.dataset.ms === 'igualar-alto') { const muros = objs.filter((o?) => tb(o.tipo) === 'muro'), max = Math.max(...muros.map((o?) => +o.datos.sy || 0)); aplicar(muros, { sy: max }, 'Igualar el alto de las paredes'); }
   });
   window.OOSeleccionMultiple = { aplicar };
