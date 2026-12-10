@@ -188,7 +188,7 @@
           if (y < s1 - 0.01) y = s1; if (Math.abs(y - (+o.datos.y || 0)) > 1e-3 || datos.y != null) datos.y = A.r3(y);
         }
         const f = num(c.escala); if (f && f > 0) for (const k of ['sx', 'sy', 'sz']) if (o.datos[k] != null) datos[k] = A.r3(+o.datos[k] * f);
-        const props: any = Object.assign({}, o.props || {}); if (c.nombre) props.nombre = String(c.nombre).slice(0, 80); if (typeof c.en_alto === 'boolean') props.libre = c.en_alto;
+        const props: any = Object.assign({}, o.props || {}); if (c.nombre) props.nombre = String(c.nombre).slice(0, 80); if (typeof c.en_alto === 'boolean') props.libre = c.en_alto; if (typeof c.animacion === 'string' && c.animacion) props.animacion = c.animacion.slice(0, 20);   /* personajes: qué animación hace (= plataforma.editar) */
         const doc = cambioDe(o, datos, props); if (doc) { lista.push(doc); ids.push('n' + o.id); }
       }
       if (lista.length) guardarPaso(lista, 'Asistente: cambiar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));

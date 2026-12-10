@@ -10,6 +10,7 @@
 //!   normales y rugosidad (tierra, pasto, roca, adoquín, madera, arena, grava, nieve y losas).
 //! - Exportar a FBX, OBJ y .unitypackage (`convertir`): el código está en `nucleo/`, compartido con el servidor.
 //! - Revisor de la construcción (`revisar`, `nucleo::revisor`): huecos, bordes con caída sin baranda, cosas flotando o atravesadas.
+//! - Personajes (`personaje`, `nucleo::personaje`): de sus parámetros (JSON) a un GLB con piel, esqueleto y animaciones.
 
 pub mod glb;
 pub mod procedural;
@@ -18,7 +19,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -308,6 +309,39 @@ pub unsafe extern "C" fn convertido_len() -> usize {
 #[no_mangle]
 pub unsafe extern "C" fn convertido_soltar() {
     *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = Vec::new();
+}
+
+/// Arma un personaje: `p..p+n` es su JSON de parámetros, `nombre..nombre+nn` el nombre del nodo raíz y `paso_um` el tamaño de la
+/// celda en micras (6000 = 6 mm, fino; 10000 para juegos). El GLB queda como el último convertido (`convertido_ptr`/`convertido_len`).
+/// Devuelve 0 si fue bien y 4 si el JSON no vale.
+///
+/// # Safety
+/// Los punteros tienen que ser memoria válida del módulo (reservada con `reservar`); solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn personaje(
+    p: *const u8,
+    n: usize,
+    nombre: *const u8,
+    nn: usize,
+    paso_um: u32,
+) -> u32 {
+    let json = if n == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(p, n)
+    };
+    let nombre = if nn == 0 {
+        ""
+    } else {
+        core::str::from_utf8(core::slice::from_raw_parts(nombre, nn)).unwrap_or("Personaje")
+    };
+    match nucleo::personaje::glb_de_json(json, paso_um as f64 / 1e6, nombre) {
+        Ok(v) => {
+            *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = v;
+            0
+        }
+        Err(_) => 4,
+    }
 }
 
 /// Avisos del último `revisar` (9 f64 por aviso, ver `nucleo::revisor::plano`).

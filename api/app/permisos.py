@@ -132,6 +132,9 @@ _R = [
     # juegos (un juego es una carpeta con niveles) y personajes (cuando existan sus rutas)
     (_E, r"/api/juegos(/.*)?", "juegos", "editar"),
     (_L, r"/api/juegos(/.*)?", "juegos", "ver"),
+    (_E, r"/api/personajes/[^/]+/(publicar|despublicar)", "personajes", "publicar"),
+    (_E, r"/api/personajes/[^/]+/a-proyecto", "mapas", "editar"),               # y personajes:ver (lo mira la ruta)
+    (_E, r"/api/personajes/limpiar", "personajes", "ver"),
     (_E, r"/api/personajes(/.*)?", "personajes", "editar"),
     (_L, r"/api/personajes(/.*)?", "personajes", "ver"),
 ]
@@ -183,6 +186,11 @@ _EV = [
     ("POST", r"/api/proyectos/[^/]+/invitaciones", "mapa_invitar"),
     ("POST", r"/api/invitaciones(/.*)?", "invitacion_crear"),
     ("DELETE", r"/api/cuenta", "cuenta_borrar"),
+    ("POST", r"/api/personajes", "personaje_crear"),
+    ("POST", r"/api/personajes/[^/]+/duplicar", "personaje_crear"),
+    ("POST", r"/api/personajes/[^/]+/publicar", "personaje_publicar"),
+    ("POST", r"/api/personajes/[^/]+/despublicar", "personaje_despublicar"),
+    ("DELETE", r"/api/personajes/[^/]+", "personaje_borrar"),
     ("POST", r"/api/juegos", "juego_crear"),
     ("DELETE", r"/api/juegos/[^/]+", "juego_borrar"),
     ("GET", r"/api/juegos/[^/]+/exportar", "juego_exportar"),
@@ -209,6 +217,8 @@ NOMBRES_EVENTOS = {
     "asset_crear": "Creó un asset", "asset_borrar": "Borró un asset", "pieza_crear": "Guardó una pieza", "pieza_borrar": "Borró una pieza",
     "pieza_publicar": "Publicó o retiró una pieza", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
     "token_crear": "Creó un token de acceso (MCP)", "token_revocar": "Revocó un token de acceso", "invitacion_crear": "Creó una invitación",
-    "cuenta_borrar": "Borró su cuenta", "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
+    "cuenta_borrar": "Borró su cuenta", "personaje_crear": "Creó un personaje", "personaje_publicar": "Publicó un personaje",
+    "personaje_despublicar": "Retiró un personaje publicado", "personaje_borrar": "Borró un personaje",
+    "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
     "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",
 }

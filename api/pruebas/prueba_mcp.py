@@ -90,6 +90,8 @@ async def main():
         herramientas = [t.name for t in (await m.s.list_tools()).tools]
         comprobar(len(herramientas) >= 25 and {"crear_proyecto", "colocar_objetos", "buscar_biblioteca", "exportar_proyecto"} <= set(herramientas),
                   "MCP: %d herramientas" % len(herramientas))
+        comprobar({"crear_personaje", "leer_personaje", "cambiar_personaje", "buscar_personajes"} <= set(herramientas),
+                  "MCP: herramientas de personajes (a fondo en prueba_personajes.py)")
         yo = await m.llamar("quien_soy")
         comprobar(yo.get("nombre") == "Ana", "MCP: quien_soy")
 

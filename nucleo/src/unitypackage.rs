@@ -175,10 +175,13 @@ fn meta(guid: &str, cuerpo: &str) -> String {
     format!("fileFormatVersion: 2\nguid: {guid}\n{cuerpo}  userData: \n  assetBundleName: \n  assetBundleVariant: \n")
 }
 
-fn meta_fbx(guid: &str) -> String {
+/// `humanoide`: el FBX trae piel y animaciones (un personaje): Unity lo importa como Humanoid (el avatar se crea solo, los huesos
+/// tienen los nombres que reconoce) y con sus animaciones como clips.
+fn meta_fbx(guid: &str, humanoide: bool) -> String {
+    let (anim, tipo, avatar) = if humanoide { (1, 3, 1) } else { (0, 0, 0) };
     meta(
         guid,
-        "ModelImporter:\n  serializedVersion: 19301\n  externalObjects: {}\n  materials:\n    materialImportMode: 1\n    materialName: 0\n    materialSearch: 1\n    materialLocation: 1\n  animations:\n    importAnimation: 0\n  meshes:\n    globalScale: 1\n    addColliders: 0\n    useFileUnits: 1\n    useFileScale: 1\n    preserveHierarchy: 1\n    importCameras: 0\n    importLights: 0\n    swapUVChannels: 0\n    generateSecondaryUV: 0\n  tangentSpace:\n    normalSmoothAngle: 60\n    normalImportMode: 0\n    tangentImportMode: 3\n  importAnimation: 0\n  animationType: 0\n",
+        &format!("ModelImporter:\n  serializedVersion: 19301\n  externalObjects: {{}}\n  materials:\n    materialImportMode: 1\n    materialName: 0\n    materialSearch: 1\n    materialLocation: 1\n  animations:\n    importAnimation: {anim}\n  meshes:\n    globalScale: 1\n    addColliders: 0\n    useFileUnits: 1\n    useFileScale: 1\n    preserveHierarchy: 1\n    importCameras: 0\n    importLights: 0\n    swapUVChannels: 0\n    generateSecondaryUV: 0\n  tangentSpace:\n    normalSmoothAngle: 60\n    normalImportMode: 0\n    tangentImportMode: 3\n  importAnimation: {anim}\n  animationType: {tipo}\n  avatarSetup: {avatar}\n"),
     )
 }
 
@@ -417,7 +420,7 @@ pub fn assets(e: &Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
         },
     );
     let g = guid(&ruta_fbx);
-    out.push((ruta_fbx, datos_fbx, meta_fbx(&g)));
+    out.push((ruta_fbx, datos_fbx, meta_fbx(&g, !e.pieles.is_empty())));
     out
 }
 
@@ -524,6 +527,7 @@ mod pruebas {
             local: mat::IDENTIDAD,
             malla: malla.then_some(0),
             extras: extras.into(),
+            piel: None,
         };
         let mut e = Escena::default();
         e.mallas.push(gltf::Malla::default());
