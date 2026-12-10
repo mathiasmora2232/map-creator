@@ -68,7 +68,7 @@ const editor = {
 };
 
 // Lo del editor que usa librerías de npm: se empaqueta aparte y se carga como un script más.
-const libEditor = { ...comun, entryPoints: { recorte: join(raiz, 'editor/lib/recorte.ts'), adjuntos: join(raiz, 'editor/lib/adjuntos.ts'), mejoras: join(raiz, 'editor/lib/mejoras.ts') }, outdir: join(raiz, 'editor/js/lib'), bundle: true, format: 'iife' };
+const libEditor = { ...comun, entryPoints: { recorte: join(raiz, 'editor/lib/recorte.ts'), adjuntos: join(raiz, 'editor/lib/adjuntos.ts'), mejoras: join(raiz, 'editor/lib/mejoras.ts'), componentes: join(raiz, 'editor/lib/componentes.ts') }, outdir: join(raiz, 'editor/js/lib'), bundle: true, format: 'iife' };
 
 if (!watch) {
   // Que no queden .js de archivos .ts borrados o renombrados.

@@ -24,6 +24,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
+from . import componentes as COMP
 from . import config, db, espacio, oauth, permisos, personajes as PJ, plataforma, texturas
 from . import operaciones as OPS
 from . import piezas as PZ
@@ -155,7 +156,7 @@ PERMISOS_HERRAMIENTAS: dict[str, list] = {
                                      "renderizar_mapa", "listar_operaciones")},
     **{h: [("mapas", _ED)] for h in ("crear_mapa", "editar_mapa", "duplicar_mapa", "borrar_mapa", "colocar_asset", "crear_objeto", "construir",
                                       "editar_objetos", "editar_vertices", "alinear_objetos", "duplicar_objetos", "borrar_objetos", "agrupar",
-                                      "desagrupar", "ordenar_mapa", "marcar_intencional", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
+                                      "desagrupar", "ordenar_mapa", "marcar_intencional", "crear_efectos", "marcar_utilizable", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
                                       "aplicar_operaciones", "deshacer")},
     # de mapa o de asset: basta una sección; la herramienta mira la que toca según los argumentos
     "ver_historial": [(("mapas", "assets"), _V)],
@@ -268,7 +269,8 @@ def _limpiar_numeros(v, hondo: int = 0):
 
 
 _ENSAYO_REAL = frozenset(("deshacer", "colocar_asset", "crear_objeto", "construir", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa",
-                          "revertir_instancia", "desvincular_instancia", "aplicar_override_a_prefab", "generar_terreno"))
+                          "revertir_instancia", "desvincular_instancia", "aplicar_override_a_prefab", "generar_terreno",
+                          "crear_efectos", "marcar_utilizable"))
 
 
 async def _ensayo_sin_simular(nombre: str, vals: dict) -> dict:
@@ -368,6 +370,21 @@ async def _nombres_asset(pid) -> dict:
     async with db.pool.acquire() as con:
         col = await plataforma.leer_col(con, pid, "assets")
     return {k: str(a.get("nombre")) for k, a in col.items() if isinstance(a, dict) and a.get("nombre")}
+
+
+async def _utilizables_asset(pid) -> dict:
+    """{doc del asset en el mapa: su utilizable} (lo copia a_proyecto desde la biblioteca, o lo pone el editor)."""
+    async with db.pool.acquire() as con:
+        col = await plataforma.leer_col(con, pid, "assets")
+    return {k: a["utilizable"] for k, a in col.items() if isinstance(a, dict) and isinstance(a.get("utilizable"), dict)}
+
+
+def _catalogo_utilizable(d: dict) -> dict | None:
+    """El utilizable de un objeto del catálogo «utilizable:<sub>»."""
+    t = str(d.get("tipo") or "")
+    if espacio.base_tipo(t) != "utilizable":
+        return None
+    return COMP.de_catalogo(t.split(":", 1)[1] if ":" in t else str((d.get("datos") or {}).get("subtipo") or ""))
 
 
 async def _ordenar_nuevos(u, pid, m: str, ids: list[str], agrupar: bool) -> dict | None:
@@ -679,6 +696,7 @@ async def ver_objeto(mapa: str, ids: list[str], submapa: str = "") -> dict:
     u, pid, p, rol, m = await _mapa(mapa, submapa)
     objs = await _objetos_mapa(pid, m)
     nombres_asset = await _nombres_asset(pid)
+    utiles_asset = await _utilizables_asset(pid)
     out, no = [], []
     for i in [str(x) for x in ids[:50]]:
         d = objs.get(i)
@@ -698,6 +716,13 @@ async def ver_objeto(mapa: str, ids: list[str], submapa: str = "") -> dict:
                     f["deformado"] = True
         if not f["nombre"] and str(d.get("tipo") or "").startswith("modelo:"):
             f["nombre"] = nombres_asset.get(str(d["tipo"])[7:])
+        # utilizable (props > asset > catálogo), efecto suelto y efectos pegados (docs/DISENO_UTILIZABLES_EFECTOS.md)
+        f["utilizable"] = COMP.utilizable_de(pr, utiles_asset.get(str(d.get("tipo") or "")[7:]) if str(d.get("tipo") or "").startswith("modelo:") else None,
+                                             _catalogo_utilizable(d))
+        if espacio.base_tipo(d.get("tipo")) == "efecto":
+            f["efecto"] = COMP.efecto_de_doc(d)
+        if pr.get("efectos"):
+            f["efectos"] = COMP.componentes(pr["efectos"])
         if isinstance(dd.get("puntos"), list) or espacio.base_tipo(d.get("tipo")) in ("habitacion", "techo", "fundacion"):
             f["vertices_mundo"] = (await _llamar(OPS.calcular, {"calc": "mundo", "tipo": d.get("tipo") or "", "datos": dd})).get("puntos")
         enlace = pr.get("pieza") if isinstance(pr.get("pieza"), dict) else None
@@ -770,6 +795,113 @@ async def marcar_intencional(mapa: str, avisos: list[dict[str, Any]], desmarcar:
     ops = [{"op": "editar", "ids": [i], "props": {"revision_ok": v or None}} for i, v in marcas.items()]
     r = await _ops(u, pid, m, ops, "marcar_intencional", dry_run)
     return dict(r, marcados=0 if desmarcar else len(avisos), desmarcados=len(avisos) if desmarcar else 0)
+
+
+_TAM_EFECTO = {"luz": [0.3, 0.3, 0.3], "foco": [0.3, 0.3, 0.3], "area": [1.2, 0.05, 0.6], "particulas": [1, 1, 1], "estela": [0.3, 0.3, 0.3],
+               "decal": [1.5, 0.2, 1.5], "niebla": [8, 3, 8], "postpro": [12, 5, 12]}
+
+
+@herramienta(description="Crea efectos (hasta 100): estela (trail de armas, vehículos y proyectiles), luz (puntual), foco, area (panel de techo "
+                      "que alumbra hacia abajo), particulas (fx.preset: fuego, humo, chispas, polvo, magia), decal (fx.imagen: mancha, grieta, "
+                      "quemadura, sangre, musgo, charco, simbolo, flecha), niebla (volumen local) y postpro (volumen de postprocesado: bloom, "
+                      "exposicion, contraste, saturacion, temperatura, tinte, vineta, enfoque/desenfoque, oclusion; fx.global=true vale para "
+                      "todo el mapa). Cada uno: {clase, fx (campos de la clase; lo que falte va por defecto)} y además: suelto con x, z, y "
+                      "opcional (sin ella, en el terreno) , giro y tamano [ancho, alto, fondo] (niebla, postpro, decal, area); o pegado a un "
+                      "objeto con en_objeto=<id> y p [x, y, z] en metros desde su base (+x al frente), giro [grados, cabeceo] y tamano: se mueve "
+                      "con él (faros de un coche, estela de una espada, humo de una chimenea). Se ven en el editor y salen al exportar a Unity "
+                      "(Light, TrailRenderer, ParticleSystem, DecalProjector, Volume) y a Godot. Se deshace con deshacer.", annotations=CREAR)
+async def crear_efectos(mapa: str, efectos: list[dict[str, Any]], dry_run: bool = False, submapa: str = "") -> dict:
+    u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    if not efectos or len(efectos) > 100:
+        raise ToolError("Entre 1 y 100 efectos por llamada.")
+    em = await espacio.cargar(pid, m)
+    objs = None
+    sueltos, pegados, errores = [], {}, []
+    for j, e in enumerate(efectos):
+        if not isinstance(e, dict):
+            raise ToolError("#%d: cada efecto es un objeto {clase, …}." % j)
+        clase = str(e.get("clase") or "")
+        if clase not in COMP.EFECTOS:
+            raise ToolError("#%d: la clase «%s» no existe; usa una de %s." % (j, clase, ", ".join(COMP.EFECTOS)))
+        if e.get("fx") is not None and not isinstance(e["fx"], dict):
+            raise ToolError("#%d: fx tiene que ser un objeto con los campos del efecto." % j)
+        if e.get("en_objeto"):
+            objs = objs if objs is not None else await _objetos_mapa(pid, m)
+            oid = str(e["en_objeto"])
+            if oid not in objs:
+                raise ToolError("#%d: el objeto %s no está en el mapa." % (j, oid))
+            c = COMP.componente({"clase": clase, "p": e.get("p"), "giro": e.get("giro"), "tam": e.get("tamano"), "fx": e.get("fx") or {}})
+            pegados.setdefault(oid, []).append(c)
+            continue
+        try:
+            x, z = float(e["x"]), float(e["z"])
+        except (KeyError, TypeError, ValueError):
+            raise ToolError("#%d: un efecto suelto necesita x y z (o en_objeto para pegarlo a un objeto)." % j)
+        tam = e.get("tamano") if isinstance(e.get("tamano"), list) and len(e["tamano"]) == 3 else _TAM_EFECTO[clase]
+        try:
+            tam = [min(500.0, max(0.02, float(t))) for t in tam]
+        except (TypeError, ValueError):
+            raise ToolError("#%d: tamano es [ancho, alto, fondo] en metros." % j)
+        y = float(e["y"]) if isinstance(e.get("y"), (int, float)) else em.altura(x, z) + (0.0 if clase in ("niebla", "postpro", "decal", "particulas") else 1.5)
+        fx = COMP.fx(clase, e.get("fx") or {})
+        sub = fx.get("preset") if clase == "particulas" else clase
+        datos = {"x": x, "y": y, "z": z, "giroY": float(e.get("giro") or 0) if not isinstance(e.get("giro"), list) else float(e["giro"][0]),
+                 "sx": tam[0], "sy": tam[1], "sz": tam[2], "efecto": clase, "fx": fx}
+        id_ = plataforma.nuevo_id(m) + "e" + str(j)
+        nombre = str(e.get("nombre") or COMP.TABLA["efectos"][clase]["nombre"] + ("" if clase != "particulas" else " (" + str(sub) + ")"))[:80]
+        sueltos.append((id_, plataforma.doc_nuevo(m, id_, "efecto:" + str(sub), datos, u["nombre"], {"ia": True, "nombre": nombre, "libre": True})))
+    for oid, nuevos in pegados.items():
+        ya = COMP.componentes(((objs or {}).get(oid, {}).get("props") or {}).get("efectos") or [])
+        if len(ya) + len(nuevos) > COMP.MAX_COMPONENTES:
+            raise ToolError("El objeto %s tendría más de %d efectos pegados." % (oid, COMP.MAX_COMPONENTES))
+    out: dict[str, Any] = {"ids": [i for i, _ in sueltos], "componentes": sum(len(v) for v in pegados.values()), "errores": errores}
+    if dry_run:
+        return dict(out, ensayo=True, no_se_guardo_nada=True)
+    if sueltos:
+        await plataforma.escribir(pid, {"cambios": sueltos}, u["id"])
+    if pegados:
+        ops = [{"op": "editar", "ids": [oid], "props": {"efectos": COMP.componentes(((objs or {}).get(oid, {}).get("props") or {}).get("efectos") or []) + v}}
+               for oid, v in pegados.items()]
+        r = await _ops(u, pid, m, ops, "crear_efectos")
+        out["lote"] = r.get("lote")
+    if sueltos:
+        orden = await _ordenar_nuevos(u, pid, m, out["ids"], False)
+        if orden:
+            out["ordenado"] = orden
+    return out
+
+
+@herramienta(description="Dice si unos objetos (por id, hasta 200) son utilizables con comportamiento o props (decoración estática). "
+                      "utilizable: {clase, …campos} con clase arma (tipo, dano, cadencia, municion, cargador, recarga, alcance, proyectil, agarre, "
+                      "disparo, estela), vehiculo (tipo, velocidad, aceleracion, asientos, entradas, ruedas [{p, radio, motriz, gira}], camara, "
+                      "camara_mira), herramienta (uso, durabilidad, agarre), llave (numero, abre), consumible (efecto, cantidad, duracion) o "
+                      "recogible (tipo, valor, apilable, max_pila); comunes peso y recoger. Los puntos van en metros desde la base del objeto "
+                      "(+x al frente). Lo que pases gana a lo del asset o del catálogo campo a campo. utilizable=null o \"prop\" lo deja como prop. "
+                      "Lo exporta el manifiesto de Unity y Godot. Se deshace con deshacer.", annotations=CAMBIAR)
+async def marcar_utilizable(mapa: str, ids: list[str], utilizable: dict[str, Any] | str | None, dry_run: bool = False, submapa: str = "") -> dict:
+    u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    if not ids or len(ids) > 200:
+        raise ToolError("Entre 1 y 200 objetos.")
+    if utilizable in (None, False, "", "prop"):
+        valor: Any = False
+    else:
+        bruto = {"clase": utilizable} if isinstance(utilizable, str) else utilizable
+        limpio = COMP.utilizable(bruto)
+        if limpio is None:
+            raise ToolError("utilizable: la clase tiene que ser una de %s (o null para dejarlo como prop)." % ", ".join(COMP.UTILIZABLES))
+        valor = {k: limpio[k] for k in bruto if k in limpio}      # solo lo que se pasó: lo demás sigue saliendo del asset o del catálogo
+    objs = await _objetos_mapa(pid, m)
+    faltan = [str(i) for i in ids if str(i) not in objs]
+    if faltan:
+        raise ToolError("No están en el mapa: %s." % ", ".join(faltan[:10]))
+    ops = []
+    for i in [str(x) for x in ids]:
+        d = objs[i]
+        # «prop»: false si el catálogo o el asset lo harían utilizable; si no, basta con quitar la marca
+        v = valor if valor is not False else (False if (_catalogo_utilizable(d) or str(d.get("tipo") or "").startswith("modelo:")) else None)
+        ops.append({"op": "editar", "ids": [i], "props": {"utilizable": v}})
+    r = await _ops(u, pid, m, ops, "marcar_utilizable", dry_run)
+    return dict(r, marcados=len(ops))
 
 
 @herramienta(description="Ordena un mapa en capas y grupos: cada objeto a la capa de su tipo (Murallas: muros, torres, suelos, techos, puertas, "
@@ -1364,7 +1496,8 @@ async def _clase(ident: str) -> str:
                       "(por otras personas con cuenta) o sistema. texto busca en nombre, descripción y etiquetas. Se colocan con colocar_asset "
                       "(asset=<id> o pieza=<id>). Paginado: pasa el «siguiente» como cursor.", annotations=LEER)
 async def listar_assets(texto: str = "", clase: Literal["todas", "modelo", "pieza"] = "todas", de: Literal["", "mios", "publicados", "sistema"] = "",
-                        categoria: str = "", estado: str = "", limite: int = 30, cursor: str = "") -> dict:
+                        categoria: str = "", estado: str = "", limite: int = 30, cursor: str = "",
+                        uso: Literal["", "utilizables", "props", "arma", "vehiculo", "herramienta", "llave", "consumible", "recogible"] = "") -> dict:
     u = await _usuario()
     n = max(1, min(200, int(limite or 30)))
     try:
@@ -1376,11 +1509,12 @@ async def listar_assets(texto: str = "", clase: Literal["todas", "modelo", "piez
     puede_bib = permisos.puede(u, "biblioteca", _V) or permisos.puede(u, "assets", _V)
     if clase in ("todas", "modelo") and puede_bib and cm >= 0:
         bib = {"": "", "mios": "mio", "publicados": "comunidad", "sistema": "base"}[de]
-        lista = await BIB.buscar(u, texto, categoria, False, n + 1, bib, estado, "", cm)
+        lista = await BIB.buscar(u, texto, categoria, False, n + 1, bib, estado, uso, cm)
         out["modelos"] = [{"id": a["id"], "nombre": a["nombre"], "categoria": a["categoria"], "tamano_m": a.get("tamano_m"), "de": a["biblioteca"],
-                           "con_piezas": a.get("con_piezas"), "estado": a.get("estado"), "publicado": a.get("publicado")} for a in lista[:n]]
+                           "con_piezas": a.get("con_piezas"), "estado": a.get("estado"), "publicado": a.get("publicado"),
+                           **({"utilizable": a["utilizable"]["clase"]} if a.get("utilizable") else {})} for a in lista[:n]]
         sig[0] = str(cm + n) if len(lista) > n else ""
-    if clase in ("todas", "pieza") and permisos.puede(u, "piezas", _V) and cp >= 0 and de != "sistema":
+    if clase in ("todas", "pieza") and permisos.puede(u, "piezas", _V) and cp >= 0 and de != "sistema" and not uso:
         lista = await _llamar(PZ.lista, u, texto, categoria, {"": "todas", "mios": "mias", "publicados": "publicadas"}.get(de, "todas"), 500)
         trozo = lista[cp:cp + n]
         out["piezas"] = [{"id": x["id"], "nombre": x["nombre"], "categoria": x["categoria"], "tamano_m": x.get("tamano"), "origen": x["origen"],
@@ -1414,7 +1548,7 @@ async def ver_asset(asset: str) -> dict:
     _comprobar(u, [(("biblioteca", "assets"), _V)])
     a = await _llamar(BIB.obtener, asset, u)
     out = {"clase": "modelo", **{k: a.get(k) for k in ("id", "nombre", "descripcion", "categoria", "subcategoria", "uso", "apoyo", "estilo",
-                                                       "materiales", "etiquetas", "tamano_m", "estado", "publicado", "biblioteca", "mio")}}
+                                                       "materiales", "etiquetas", "tamano_m", "estado", "publicado", "biblioteca", "mio", "utilizable")}}
     # auditoría 2: «version 0» y «version_historial 1» confundían. Son dos cosas: la última publicada (fija, 0 = nunca) y la de trabajo
     out["version_publicada"] = a.get("version") or 0
     if a.get("con_piezas"):
@@ -1501,17 +1635,19 @@ async def crear_asset(nombre: str, piezas: list[dict[str, Any]] | None = None, u
                       mapa: str | None = None, estilo: Literal["realista", "caricatura"] = "realista",
                       detalle: Literal["basico", "medio", "alto"] = "medio", subcategoria: str = "", uso: str = "",
                       apoyo: Literal["", "suelo", "pared", "techo", "mesa", "agua"] = "", estilo_ficha: str = "",
-                      materiales: list[str] | None = None) -> dict:
+                      materiales: list[str] | None = None, utilizable: dict[str, Any] | str | None = None) -> dict:
     import base64
     u = await _usuario()
     if publicar:
         raise ToolError(NO_PUBLICAR)
     if piezas:
         ficha = {"subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo_ficha, "materiales": materiales}
-        r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", mapa, estilo, detalle, ficha, "guardado", "asistente")
+        r = await _llamar(BIB.crear_modelo, u, nombre, piezas, descripcion, categoria, etiquetas, "privada", mapa, estilo, detalle, ficha, "guardado", "asistente",
+                          utilizable=utilizable)
         a = r["asset"]
         out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), **_enlaces_asset(a["id"]),
-                         "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")}},
+                         "ficha": {k: a.get(k) for k in ("categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales")},
+                         **({"utilizable": a["utilizable"]} if a.get("utilizable") else {})},
                "resumen": r["resumen"]}
         if r.get("proyecto"):
             out["tipo_para_colocar"] = r["proyecto"]["tipo_para_colocar"]
@@ -1532,7 +1668,7 @@ async def crear_asset(nombre: str, piezas: list[dict[str, Any]] | None = None, u
             raise ToolError("No se pudo descargar: %s" % e)
     else:
         raise ToolError("Pasa piezas (modelo con piezas) o un .glb (url o glb_base64).")
-    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "privada")
+    a = await _llamar(BIB.crear, u, bruto, nombre, descripcion, categoria, etiquetas, "privada", utilizable=utilizable)
     out = {"asset": {"id": a["id"], "nombre": a["nombre"], "visibilidad": a["visibilidad"], "tamano_m": a.get("tamano_m"), **_enlaces_asset(a["id"])}}
     if mapa:
         _comprobar(u, [("mapas", _ED)])
@@ -1589,7 +1725,8 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
                        categoria: str | None = None, etiquetas: list[str] | None = None, subcategoria: str | None = None, uso: str | None = None,
                        apoyo: str | None = None, estilo: str | None = None, materiales: list[str] | None = None,
                        piezas: list[dict[str, Any]] | None = None, nota: str = "", mapa: str | None = None,
-                       objetos: list[dict[str, Any]] | None = None, actualizar_copias: bool = False) -> dict:
+                       objetos: list[dict[str, Any]] | None = None, actualizar_copias: bool = False,
+                       utilizable: dict[str, Any] | str | None = None) -> dict:
     u = await _usuario()
     if publicar:
         raise ToolError(NO_PUBLICAR)
@@ -1621,9 +1758,11 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
     ficha = {"nombre": None if piezas else nombre, "descripcion": descripcion, "categoria": categoria, "etiquetas": etiquetas,
              "subcategoria": subcategoria, "uso": uso, "apoyo": apoyo, "estilo": estilo, "materiales": materiales,
              "visibilidad": None if publicar is None else "privada"}
-    if any(v is not None for v in ficha.values()):
+    if utilizable is not None:
+        ficha["utilizable"] = None if utilizable in ("prop", "", False) else utilizable
+    if any(v is not None for v in ficha.values()) or "utilizable" in ficha:
         a = await _llamar(BIB.cambiar, asset, u, ficha)
-        out["ficha"] = {k: a.get(k) for k in ("nombre", "descripcion", "categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales", "etiquetas", "visibilidad")}
+        out["ficha"] = {k: a.get(k) for k in ("nombre", "descripcion", "categoria", "subcategoria", "uso", "apoyo", "estilo", "materiales", "etiquetas", "visibilidad", "utilizable")}
         out.setdefault("asset", {"id": a["id"], "nombre": a["nombre"], **_enlaces_asset(a["id"])})
     if len(out) == 1:
         raise ToolError("No pediste ningún cambio.")
