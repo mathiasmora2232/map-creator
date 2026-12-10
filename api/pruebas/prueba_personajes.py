@@ -62,7 +62,14 @@ async def main():
     # ── tabla gemela
     rust = tabla_igual()
     st, t = ana.j("GET", "/api/personajes/opciones")
-    comprobar(st == 200 and t["animaciones"] == ["quieto", "caminar", "correr", "sentarse", "saludar"], "opciones: la tabla con las 5 animaciones")
+    comprobar(st == 200 and t["animaciones"] == ["quieto", "caminar", "correr", "sentarse", "saludar", "atacar", "lanzar_hechizo", "golpeado", "morir"],
+              "opciones: la tabla con las 9 animaciones (también atacar, lanzar_hechizo, golpeado y morir)")
+    comprobar(st == 200 and "enemigo" in t["juego"]["roles"], "opciones: roles de juego")
+    st, r = ana.j("POST", "/api/personajes/limpiar", {"parametros": {"juego": {"rol": "dios", "clase": "  Hechicero  ", "vida": 10 ** 9}}})
+    comprobar(st == 200 and r["parametros"].get("juego") == {"rol": "npc", "clase": "Hechicero", "vida": 100000},
+              "limpiar: los datos de juego se recortan (rol válido, clase sin espacios, vida en su rango)")
+    st, r = ana.j("POST", "/api/personajes/limpiar", {"parametros": {"juego": {"rol": "enemigo", "vida": 150}}})
+    comprobar(st == 200 and r["parametros"]["juego"] == {"rol": "enemigo", "clase": "", "vida": 150}, "limpiar: enemigo con 150 de vida")
     if rust is not None:
         comprobar(t == rust, "la tabla del servidor (api/personajes) es idéntica a la de Rust (nucleo/src/personaje)")
 

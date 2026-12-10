@@ -29,6 +29,11 @@
     <div class="pj-menu-exportar">
       <button class="btn fantasma" data-a="exportar" title="Descargar con esqueleto y animaciones">Exportar</button>
       <div class="pj-exportar" id="pjExportar" hidden>
+        <div class="pj-calidad">
+          <label>Calidad <select id="pjCalidad" aria-label="Triángulos del personaje"></select></label>
+          <label class="pj-lods"><input type="checkbox" id="pjLods"> Niveles de detalle (LOD0, LOD1, LOD2)</label>
+          <small>Para juegos: una malla con submallas, color en una textura y pies en el suelo.</small>
+        </div>
         <button data-formato="glb">GLB <small>Godot, Blender, web</small></button>
         <button data-formato="fbx">FBX <small>Unity, Unreal, Maya</small></button>
         <button data-formato="unitypackage">Unity <small>.unitypackage, humanoide</small></button>
@@ -46,10 +51,12 @@
       <button role="tab" data-pestana="cara" aria-selected="false">Cara</button>
       <button role="tab" data-pestana="pelo" aria-selected="false">Pelo</button>
       <button role="tab" data-pestana="ropa" aria-selected="false">Ropa</button>
+      <button role="tab" data-pestana="juego" aria-selected="false">Juego</button>
     </div>
     <section data-panel="cuerpo"><div id="pjCuerpo"></div></section>
     <section data-panel="cara" hidden><div id="pjCara"></div></section>
     <section data-panel="pelo" hidden><div id="pjPelo"></div></section>
+    <section data-panel="juego" hidden><p class="cr-ayuda">Para usarlo en un juego: van en el paquete de Unity (personaje.json y el componente MapCreatorPersonaje).</p><div id="pjJuego"></div></section>
     <section data-panel="ropa" hidden><p class="cr-ayuda">Una prenda por zona. Toca una para ponerla o quitarla y elige su color.</p><div id="pjRopa"></div></section>
   </aside>
 
@@ -75,7 +82,7 @@
     <p class="cr-ayuda" id="pjResumen"></p>
     <h3 class="cr-sub">Usar en un mapa</h3>
     <div class="pj-mapa"><select id="pjMapa" aria-label="Mapa"><option value="">Elige un mapa…</option></select><button class="btn peq" data-a="a-mapa">Añadir</button></div>
-    <p class="cr-ayuda pj-nota">Esqueleto humanoide con los nombres de Unity (Hips, Spine, LeftUpperArm…) y animaciones quieto, caminar, correr, sentarse y saludar.</p>
+    <p class="cr-ayuda pj-nota">Esqueleto humanoide con los nombres de Unity (Hips, Spine, LeftUpperArm…) y animaciones quieto, caminar, correr, sentarse, saludar, atacar, lanzar_hechizo, golpeado y morir.</p>
   </aside>
 </div>
 

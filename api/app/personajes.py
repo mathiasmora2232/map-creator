@@ -77,6 +77,15 @@ def limpiar(p) -> dict:
         ropa.append(x)
     out["ropa"] = ropa
     out["animacion"] = p.get("animacion") if p.get("animacion") in TABLA["animaciones"] else "quieto"
+    # datos de juego (van al exportar a Unity): mismas reglas que juego::datos_juego en nucleo/src/personaje/juego.rs
+    j = p.get("juego")
+    if isinstance(j, dict):
+        vmin, vmax, vdef = TABLA["juego"]["vida"]
+        vida = j.get("vida")
+        vida = vdef if not isinstance(vida, (int, float)) or isinstance(vida, bool) or vida != vida else vida
+        out["juego"] = {"rol": j.get("rol") if j.get("rol") in TABLA["juego"]["roles"] else "npc",
+                        "clase": (j.get("clase") if isinstance(j.get("clase"), str) else "").strip()[:40],
+                        "vida": int(round(min(vmax, max(vmin, float(vida)))))}
     return out
 
 

@@ -30,3 +30,6 @@ function pedir(msg: Record<string, unknown>, transferir: Transferable[] = []): P
 export const armar = (parametros: unknown, nombre: string, paso: number): Promise<Hecho> => pedir({ tipo: 'personaje', parametros, nombre, paso });
 export const convertir = (formato: 'fbx' | 'unitypackage', glb: Uint8Array, nombre: string): Promise<Hecho> =>
   pedir({ tipo: 'convertir', formato, glb: glb.slice(), nombre });
+/** Personaje para juegos (GLB, FBX o .unitypackage): `triangulos` del LOD0 (0 = sin reducir) y LOD1/LOD2 si `lods`. */
+export const exportarJuego = (formato: 'glb' | 'fbx' | 'unitypackage', parametros: unknown, nombre: string, triangulos: number, lods: boolean): Promise<Hecho> =>
+  pedir({ tipo: 'exportar', formato, parametros, nombre, triangulos, lods });

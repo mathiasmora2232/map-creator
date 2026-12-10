@@ -254,6 +254,13 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   `api/personajes/base/*.json`. Sección de permisos `personajes`. El GLB lo sube el navegador (al guardar, o solo al abrir uno sin modelo).
 - En el editor: `importar.ts` clona los assets con piel con `SkeletonUtils` y los anima (`props.animacion` de cada copia; Propiedades →
   Animación; `editar_objetos(animacion)` en `asistente.ts` y `plataforma.editar`: gemelas).
+- Exportar para juegos (`nucleo/src/personaje/juego.rs` y `unity.rs`, función `personaje_exportar` del motor): reduce con
+  `decimar.rs` (colapso de aristas con error cuadrático) a la calidad elegida, una malla por LOD con una submalla por material (ojos
+  juntos), color horneado en una textura (UV por par de triángulos), pies en y = 0, 9 animaciones (`bucle` en el manifiesto) y datos de
+  juego (`juego` de los parámetros: rol, clase, vida; gemelas `datos_juego` y `limpiar`). El paquete trae su propio importador
+  **versionado** `nucleo/src/unity/MapCreatorPersonajes_v1.cs` (Humanoid, bucles, materiales, controlador y prefab) y
+  `MapCreatorPersonaje.cs` (solo se le añaden campos); no lleva el importador de mapas. Un cambio incompatible va en `_v2` y
+  `"importador": 2`, sin tocar el v1.
 - Pruebas: `api/pruebas/prueba_personajes.py` (servidor, permisos, MCP), `node sitio/pruebas/prueba_personajes_nav.mjs <url> [carpeta]`
   (página con capturas) y `node editor/pruebas/prueba_personajes_editor.mjs <url> [carpeta]` (en un mapa); Rust con `cargo test`.
 

@@ -368,6 +368,8 @@ export interface ParametrosPersonaje {
   barba?: string;
   ropa?: Prenda[];
   animacion?: string;
+  /** datos de juego (van al exportar: personaje.json de Unity) */
+  juego?: { rol?: string; clase?: string; vida?: number };
 }
 export interface TablaPersonajes {
   formato: number;
@@ -380,6 +382,8 @@ export interface TablaPersonajes {
   barba: string[];
   /** [pieza, zona, color por defecto, descripción] */
   ropa: [string, string, string, string][];
+  /** roles válidos y vida [mínimo, máximo, por defecto] */
+  juego?: { roles: string[]; vida: [number, number, number] };
   animaciones: string[];
 }
 export interface Personaje {
