@@ -382,6 +382,28 @@ Parámetros: **mapa**, **estilo**, semilla, margen, altura, escala, rugosidad, e
 {"mapa": "<id del mapa>", "estilo": "montanas", "semilla": 7}
 ```
 
+## Utilizables y efectos
+
+### `crear_efectos` ✏️
+
+Crea efectos (hasta 100): estela (trail de armas, vehículos y proyectiles), luz (puntual), foco, area (panel de techo que alumbra hacia abajo), particulas (fx.preset: fuego, humo, chispas, polvo, magia), decal (fx.imagen: mancha, grieta, quemadura, sangre, musgo, charco, simbolo, flecha), niebla (volumen local) y postpro (volumen de postprocesado: bloom, exposicion, contraste, saturacion, temperat
+
+Parámetros: **mapa**, **efectos**, dry_run, submapa.
+
+```json
+{"mapa": "<id del mapa>", "efectos": [{"clase": "particulas", "x": 4, "z": 2, "fx": {"preset": "fuego"}}, {"clase": "postpro", "x": 0, "z": 0, "tamano": [12, 5, 12], "fx": {"bloom": 1, "vineta": 0.3}}, {"clase": "foco", "en_objeto": "n-mapa-coche1", "p": [2.2, 0.7, 0.6], "fx": {"alcance": 30}}]}
+```
+
+### `marcar_utilizable` ✏️
+
+Dice si unos objetos (por id, hasta 200) son utilizables con comportamiento o props (decoración estática).
+
+Parámetros: **mapa**, **ids**, **utilizable**, dry_run, submapa.
+
+```json
+{"mapa": "<id del mapa>", "ids": ["n-mapa-abc1"], "utilizable": {"clase": "arma", "tipo": "pistola", "dano": 30, "municion": 60, "disparo": [0.25, 0.1, 0]}}
+```
+
 ## Motor e historial
 
 ### `listar_operaciones` 👁️
@@ -472,7 +494,7 @@ Parámetros: **exportacion_json**, nombre, dry_run.
 
 Busca assets: modelos 3D de la biblioteca y piezas reutilizables (selecciones guardadas: una ventana con marco, una torre…).
 
-Parámetros: texto, clase, de, categoria, estado, limite, cursor.
+Parámetros: texto, clase, de, categoria, estado, limite, cursor, uso.
 
 ```json
 {"clase": "pieza", "de": "mios"}
@@ -502,7 +524,7 @@ Parámetros: **asset**, px.
 
 Crea un asset, siempre privado en tu catálogo (listo para los mapas).
 
-Parámetros: **nombre**, piezas, url, glb_base64, descripcion, categoria, etiquetas, publicar, mapa, estilo, detalle, subcategoria, uso, apoyo, estilo_ficha, materiales, dry_run.
+Parámetros: **nombre**, piezas, url, glb_base64, descripcion, categoria, etiquetas, publicar, mapa, estilo, detalle, subcategoria, uso, apoyo, estilo_ficha, materiales, utilizable, dry_run.
 
 ```json
 {"nombre": "Farol", "piezas": [{"forma": "cilindro", "centro": [0, 1.5, 0], "tamano": [0.12, 3, 0.12], "color": "#333333"}, {"forma": "esfera", "centro": [0, 3.15, 0], "tamano": [0.4, 0.4, 0.4], "material": "luz"}]}
@@ -522,7 +544,7 @@ Parámetros: **mapa**, **nombre**, ids, modelo, categoria, etiquetas, descripcio
 
 Cambia un asset tuyo.
 
-Parámetros: **asset**, publicar, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota, mapa, objetos, actualizar_copias, actualizar_publica, dry_run.
+Parámetros: **asset**, publicar, nombre, descripcion, categoria, etiquetas, subcategoria, uso, apoyo, estilo, materiales, piezas, nota, mapa, objetos, actualizar_copias, utilizable, actualizar_publica, dry_run.
 
 ```json
 {"asset": "<id de pieza>", "actualizar_copias": true}

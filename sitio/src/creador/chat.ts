@@ -13,6 +13,8 @@ export interface Puente {
   definir: (piezas: Pieza[], nombre?: string) => void;
   asset: () => string | null;
   seleccionar?: (indices: number[]) => void;
+  /** «Uso en el juego» (utilizable.ts): null = prop; devuelve el utilizable ya limpio */
+  marcarUtilizable?: (u: unknown) => Promise<Record<string, unknown> | null>;
   /** piezas reutilizables (docs/DISENO_PIEZAS.md) */
   insertarPieza?: (id: string, donde?: [number, number, number]) => Promise<{ nombre: string; version: number; indices: number[] }>;
   guardarPieza?: (indices: number[], datos: { nombre: string; categoria: string; etiquetas: string }) => Promise<{ id: string; nombre: string; version: number }>;
@@ -32,6 +34,7 @@ function anadir(clase: string, html: string): HTMLElement {
 }
 const etiqueta = (b: any): string => b.name === 'definir_modelo' ? 'Cambiando el modelo (' + ((b.input?.piezas || []).length) + ' piezas)'
   : b.name === 'buscar_piezas' ? 'Buscando piezas' + (b.input?.texto ? ' «' + b.input.texto + '»' : '')
+  : b.name === 'marcar_utilizable' ? 'Marcando el uso en el juego'
   : b.name === 'insertar_pieza' ? 'Insertando una pieza' : b.name === 'guardar_pieza' ? 'Guardando la pieza «' + (b.input?.nombre || '') + '»' : 'Mirando el modelo';
 const num = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) ? v : null;
 
@@ -84,6 +87,11 @@ async function ejecutar(b: any): Promise<any> {
       const x = num(b.input?.x), y = num(b.input?.y), z = num(b.input?.z);
       const r = await puente.insertarPieza(String(b.input?.pieza || ''), x !== null && z !== null ? [x, y ?? 0, z] : undefined);
       return res(JSON.stringify({ hecho: true, pieza: r.nombre, version: r.version, indices: r.indices, enlazada: true }));
+    }
+    if (b.name === 'marcar_utilizable') {
+      if (!puente.marcarUtilizable) throw new Error('El uso en el juego no está disponible aquí.');
+      const u = await puente.marcarUtilizable(b.input?.utilizable ?? null);
+      return res(JSON.stringify({ hecho: true, utilizable: u, guardado: !!puente.asset() }));
     }
     if (b.name === 'guardar_pieza') {
       if (!puente.guardarPieza) throw new Error('Las piezas no están disponibles aquí.');

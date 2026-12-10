@@ -72,7 +72,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
 - Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo. La IA solo publica con
   `publicar_assets` (o `editar_asset(publicar=true)`), lo propio, si el token tiene el permiso «Publicar» (`tokens_api.publicar`,
-  `oauth_conexiones.publicar`, migración 025, apagado; Cuenta → Conexiones) y si pasa las validaciones (`api/app/publicar.py`; ficha,
+  `oauth_conexiones.publicar`, migración 026, apagado; Cuenta → Conexiones) y si pasa las validaciones (`api/app/publicar.py`; ficha,
   miniatura, revisión, triángulos, personaje armado). El chat del panel no publica. Cada publicación va a `asset_publicaciones` (web y MCP)
   con `via`. Prueba: `prueba_mcp_publicar.py`; detalles en `docs/MCP.md`. Publicar guarda una versión fija (`asset_versiones`); el catálogo de cada persona (`catalogo_usuario`)
   apunta a una versión y nunca cambia solo. Prueba: `api/pruebas/prueba_catalogo.py` (incluye que todo pida sesión).
@@ -205,6 +205,34 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
   Datos: `espacio.analizar` (MCP `analizar_mapa`, op `analizar` del editor). Detalles en `docs/MCP.md`; pruebas `prueba_mejoras.py` y `.mjs`.
+
+## Utilizables y efectos
+
+Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
+
+- **Tabla compartida.** Los campos de cada clase están en `nucleo/src/componentes.json`. Su copia `api/componentes.json` tiene que ser
+  idéntica. Hay tres limpiadores gemelos: `nucleo/src/componentes.rs`, `api/app/componentes.py` y `sitio/src/componentes.ts` (en el editor,
+  `window.OOComponentes` por `editor/lib/componentes.ts`). Los tres pasan `nucleo/src/casos_componentes.json`, que reescribe
+  `python3 api/pruebas/prueba_componentes.py --grabar`. Si cambias uno, cambia los otros.
+- **Utilizables.** Van en `props.utilizable`: arma, vehículo, herramienta, llave, consumible o recogible.
+  - Se mezclan campo a campo, con este orden de prioridad: props, después el asset (columna `utilizable` de `biblioteca_assets`, migración
+    025, que `a_proyecto` copia al asset del mapa) y después el catálogo (`utilizable:<sub>`).
+  - `props.utilizable = false` es un prop a propósito. Es `false` y no `null` porque `guardarProps` quita los `null`.
+  - En el editor: pestaña Juego del inspector, con puntos de color en la vista (`juego/utilizables.ts`, `OOUtilizables`). En el creador:
+    «Uso en el juego» (`sitio/src/creador/utilizable.ts`).
+- **Efectos.** Pueden ir sueltos, como objeto `efecto:<clase o preset>` con `datos.efecto`, `datos.fx` y el tamaño en `sx`/`sy`/`sz`. O
+  pegados a un objeto, en `props.efectos` (como mucho 8).
+  - Vista previa en `escena/efectos.ts` (`OOEfectos`): luces reales (como mucho 8), partículas animadas y postprocesado aproximado con
+    filtros CSS cuando la cámara está dentro del volumen.
+  - Catálogo «Utilizables» y «Efectos» en `catalogo/catalogo_juego.ts`.
+- **Exportar.**
+  - Unity: manifiesto v2 (`con_utilizable`, `utilizable` y `efectos`, desde `componentes.rs`), con marcadores y componentes creados por
+    `MapCreatorImportador.cs` (URP y HDRP por reflexión).
+  - Godot: nodos «Utilizables» y «Efectos» en el `.tscn`, más `mapcreator.json` (`nodosJuegoGodot` en `exportar.ts`).
+- **IA.** MCP: `crear_efectos` y `marcar_utilizable`. Las dos están también en los chats (`asistente.py` y `asistente.ts`; en el creador,
+  `marcar_utilizable`).
+- **Pruebas.** `cargo test`, `api/pruebas/prueba_componentes.py` (con `puerta`), `node sitio/pruebas/prueba_componentes.mjs` y
+  `node editor/pruebas/prueba_efectos_nav.mjs <url> [capturas]` (editor y creador).
 
 ## Rendimiento del editor
 

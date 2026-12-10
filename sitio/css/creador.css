@@ -197,3 +197,11 @@ section[data-panel=piezas] > .btn{margin-top:10px}
 .cr-modos-malla button{flex:1}
 body.cr-editando .cr-vista{box-shadow:inset 0 0 0 2px var(--acc)}
 .cr-aviso-piezas span{flex:1}
+/* «Uso en el juego» (creador/utilizable.ts) */
+#crJuego{width:min(560px,calc(100vw - 24px))}
+#crJuego .cr-juego-campos{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;max-height:55vh;overflow:auto;padding-right:4px}
+#crJuego .cr-jxyz{grid-column:1/-1}
+#crJuego .cr-jxyz>div{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+#crJuego .cr-jxyz input[type=number]{width:72px}
+#crJuego .cr-punto{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+@media (max-width:560px){#crJuego .cr-juego-campos{grid-template-columns:1fr}}

@@ -1,0 +1,1228 @@
+{
+ "version": 1,
+ "comunes_utilizable": {
+  "peso": {
+   "t": "num",
+   "def": 1,
+   "min": 0,
+   "max": 100000
+  },
+  "recoger": {
+   "t": "bool",
+   "def": true
+  }
+ },
+ "utilizables": {
+  "arma": {
+   "nombre": "Arma",
+   "plural": "armas",
+   "campos": {
+    "tipo": {
+     "t": "opcion",
+     "opciones": [
+      "cuerpo",
+      "pistola",
+      "rifle",
+      "escopeta",
+      "arco",
+      "lanzador",
+      "magia",
+      "arrojadiza"
+     ],
+     "def": "cuerpo"
+    },
+    "dano": {
+     "t": "num",
+     "def": 10,
+     "min": 0,
+     "max": 100000
+    },
+    "cadencia": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 100
+    },
+    "municion": {
+     "t": "entero",
+     "def": -1,
+     "min": -1,
+     "max": 100000
+    },
+    "cargador": {
+     "t": "entero",
+     "def": 0,
+     "min": 0,
+     "max": 10000
+    },
+    "recarga": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 60
+    },
+    "alcance": {
+     "t": "num",
+     "def": 2,
+     "min": 0,
+     "max": 5000
+    },
+    "proyectil": {
+     "t": "opcion",
+     "opciones": [
+      "",
+      "bala",
+      "flecha",
+      "bola_fuego",
+      "cohete",
+      "rayo"
+     ],
+     "def": ""
+    },
+    "agarre": {
+     "t": "punto",
+     "def": [
+      0,
+      0,
+      0
+     ]
+    },
+    "disparo": {
+     "t": "punto",
+     "def": [
+      0.5,
+      0,
+      0
+     ]
+    },
+    "estela": {
+     "t": "bool",
+     "def": false
+    }
+   }
+  },
+  "vehiculo": {
+   "nombre": "Vehículo",
+   "plural": "vehiculos",
+   "recoger": false,
+   "campos": {
+    "tipo": {
+     "t": "opcion",
+     "opciones": [
+      "coche",
+      "moto",
+      "camion",
+      "bicicleta",
+      "barco",
+      "avion",
+      "helicoptero",
+      "carreta",
+      "tanque"
+     ],
+     "def": "coche"
+    },
+    "velocidad": {
+     "t": "num",
+     "def": 120,
+     "min": 0,
+     "max": 2000
+    },
+    "aceleracion": {
+     "t": "num",
+     "def": 6,
+     "min": 0,
+     "max": 100
+    },
+    "asientos": {
+     "t": "puntos",
+     "def": []
+    },
+    "entradas": {
+     "t": "puntos",
+     "def": []
+    },
+    "ruedas": {
+     "t": "ruedas",
+     "def": []
+    },
+    "camara": {
+     "t": "punto",
+     "def": [
+      -6,
+      2.5,
+      0
+     ]
+    },
+    "camara_mira": {
+     "t": "punto",
+     "def": [
+      2,
+      1,
+      0
+     ]
+    }
+   }
+  },
+  "herramienta": {
+   "nombre": "Herramienta",
+   "plural": "herramientas",
+   "campos": {
+    "uso": {
+     "t": "opcion",
+     "opciones": [
+      "abrir",
+      "cortar",
+      "cavar",
+      "reparar",
+      "iluminar",
+      "pescar",
+      "escalar",
+      "construir"
+     ],
+     "def": "abrir"
+    },
+    "durabilidad": {
+     "t": "entero",
+     "def": -1,
+     "min": -1,
+     "max": 100000
+    },
+    "agarre": {
+     "t": "punto",
+     "def": [
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "llave": {
+   "nombre": "Llave",
+   "plural": "llaves",
+   "campos": {
+    "numero": {
+     "t": "entero",
+     "def": 1,
+     "min": 0,
+     "max": 9999
+    },
+    "abre": {
+     "t": "texto",
+     "def": ""
+    }
+   }
+  },
+  "consumible": {
+   "nombre": "Consumible",
+   "plural": "consumibles",
+   "campos": {
+    "efecto": {
+     "t": "opcion",
+     "opciones": [
+      "vida",
+      "energia",
+      "municion",
+      "velocidad",
+      "fuerza",
+      "invisibilidad",
+      "veneno"
+     ],
+     "def": "vida"
+    },
+    "cantidad": {
+     "t": "num",
+     "def": 25,
+     "min": -100000,
+     "max": 100000
+    },
+    "duracion": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 3600
+    }
+   }
+  },
+  "recogible": {
+   "nombre": "Recogible",
+   "plural": "recogibles",
+   "campos": {
+    "tipo": {
+     "t": "opcion",
+     "opciones": [
+      "moneda",
+      "gema",
+      "documento",
+      "pieza",
+      "coleccionable",
+      "recurso"
+     ],
+     "def": "moneda"
+    },
+    "valor": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 1000000
+    },
+    "apilable": {
+     "t": "bool",
+     "def": true
+    },
+    "max_pila": {
+     "t": "entero",
+     "def": 99,
+     "min": 1,
+     "max": 100000
+    }
+   }
+  }
+ },
+ "efectos": {
+  "estela": {
+   "nombre": "Estela",
+   "campos": {
+    "color": {
+     "t": "color",
+     "def": "#ffffff"
+    },
+    "color_fin": {
+     "t": "color",
+     "def": "#ffffff"
+    },
+    "ancho_inicio": {
+     "t": "num",
+     "def": 0.3,
+     "min": 0,
+     "max": 20
+    },
+    "ancho_fin": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 20
+    },
+    "duracion": {
+     "t": "num",
+     "def": 0.4,
+     "min": 0.02,
+     "max": 10
+    },
+    "brillo": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 10
+    }
+   }
+  },
+  "luz": {
+   "nombre": "Luz puntual",
+   "campos": {
+    "color": {
+     "t": "color",
+     "def": "#fff0cf"
+    },
+    "intensidad": {
+     "t": "num",
+     "def": 1.5,
+     "min": 0,
+     "max": 50
+    },
+    "alcance": {
+     "t": "num",
+     "def": 8,
+     "min": 0.1,
+     "max": 200
+    },
+    "sombras": {
+     "t": "bool",
+     "def": false
+    }
+   }
+  },
+  "foco": {
+   "nombre": "Foco",
+   "campos": {
+    "color": {
+     "t": "color",
+     "def": "#fff6e0"
+    },
+    "intensidad": {
+     "t": "num",
+     "def": 2,
+     "min": 0,
+     "max": 50
+    },
+    "alcance": {
+     "t": "num",
+     "def": 12,
+     "min": 0.1,
+     "max": 300
+    },
+    "angulo": {
+     "t": "num",
+     "def": 40,
+     "min": 1,
+     "max": 170
+    },
+    "inclinacion": {
+     "t": "num",
+     "def": 60,
+     "min": -90,
+     "max": 90
+    },
+    "sombras": {
+     "t": "bool",
+     "def": false
+    }
+   }
+  },
+  "area": {
+   "nombre": "Luz de área",
+   "campos": {
+    "color": {
+     "t": "color",
+     "def": "#ffffff"
+    },
+    "intensidad": {
+     "t": "num",
+     "def": 3,
+     "min": 0,
+     "max": 50
+    },
+    "doble": {
+     "t": "bool",
+     "def": false
+    }
+   }
+  },
+  "particulas": {
+   "nombre": "Partículas",
+   "campos": {
+    "preset": {
+     "t": "opcion",
+     "opciones": [
+      "fuego",
+      "humo",
+      "chispas",
+      "polvo",
+      "magia"
+     ],
+     "def": "fuego"
+    },
+    "color": {
+     "t": "color",
+     "def": "#ff8a2a"
+    },
+    "color_fin": {
+     "t": "color",
+     "def": "#5a1a00"
+    },
+    "tasa": {
+     "t": "num",
+     "def": 30,
+     "min": 0,
+     "max": 2000
+    },
+    "vida": {
+     "t": "num",
+     "def": 1.5,
+     "min": 0.05,
+     "max": 30
+    },
+    "velocidad": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 100
+    },
+    "tamano": {
+     "t": "num",
+     "def": 0.3,
+     "min": 0.01,
+     "max": 20
+    },
+    "gravedad": {
+     "t": "num",
+     "def": -0.2,
+     "min": -20,
+     "max": 20
+    },
+    "bucle": {
+     "t": "bool",
+     "def": true
+    }
+   }
+  },
+  "decal": {
+   "nombre": "Decal",
+   "campos": {
+    "imagen": {
+     "t": "opcion",
+     "opciones": [
+      "mancha",
+      "grieta",
+      "quemadura",
+      "sangre",
+      "charco",
+      "musgo",
+      "simbolo",
+      "flecha"
+     ],
+     "def": "mancha"
+    },
+    "color": {
+     "t": "color",
+     "def": "#3b2b20"
+    },
+    "opacidad": {
+     "t": "num",
+     "def": 0.9,
+     "min": 0,
+     "max": 1
+    }
+   }
+  },
+  "niebla": {
+   "nombre": "Niebla local",
+   "campos": {
+    "color": {
+     "t": "color",
+     "def": "#c8d0d8"
+    },
+    "densidad": {
+     "t": "num",
+     "def": 0.4,
+     "min": 0,
+     "max": 1
+    },
+    "suave": {
+     "t": "num",
+     "def": 0.5,
+     "min": 0,
+     "max": 10
+    }
+   }
+  },
+  "postpro": {
+   "nombre": "Postprocesado",
+   "campos": {
+    "global": {
+     "t": "bool",
+     "def": false
+    },
+    "prioridad": {
+     "t": "num",
+     "def": 0,
+     "min": -100,
+     "max": 100
+    },
+    "suave": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 50
+    },
+    "bloom": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 10
+    },
+    "bloom_umbral": {
+     "t": "num",
+     "def": 1,
+     "min": 0,
+     "max": 10
+    },
+    "exposicion": {
+     "t": "num",
+     "def": 0,
+     "min": -5,
+     "max": 5
+    },
+    "contraste": {
+     "t": "num",
+     "def": 0,
+     "min": -100,
+     "max": 100
+    },
+    "saturacion": {
+     "t": "num",
+     "def": 0,
+     "min": -100,
+     "max": 100
+    },
+    "temperatura": {
+     "t": "num",
+     "def": 0,
+     "min": -100,
+     "max": 100
+    },
+    "tinte": {
+     "t": "color",
+     "def": "#ffffff"
+    },
+    "vineta": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 1
+    },
+    "enfoque": {
+     "t": "num",
+     "def": 10,
+     "min": 0.1,
+     "max": 1000
+    },
+    "desenfoque": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 1
+    },
+    "oclusion": {
+     "t": "num",
+     "def": 0,
+     "min": 0,
+     "max": 4
+    }
+   }
+  }
+ },
+ "presets_particulas": {
+  "fuego": {
+   "color": "#ff8a2a",
+   "color_fin": "#5a1a00",
+   "tasa": 40,
+   "vida": 1.0,
+   "velocidad": 1.2,
+   "tamano": 0.35,
+   "gravedad": -0.6
+  },
+  "humo": {
+   "color": "#8a8a8a",
+   "color_fin": "#3a3a3a",
+   "tasa": 12,
+   "vida": 4.0,
+   "velocidad": 0.6,
+   "tamano": 0.9,
+   "gravedad": -0.15
+  },
+  "chispas": {
+   "color": "#ffe27a",
+   "color_fin": "#ff5a00",
+   "tasa": 60,
+   "vida": 0.7,
+   "velocidad": 4,
+   "tamano": 0.06,
+   "gravedad": 6
+  },
+  "polvo": {
+   "color": "#b49a78",
+   "color_fin": "#8a7458",
+   "tasa": 20,
+   "vida": 3.0,
+   "velocidad": 0.3,
+   "tamano": 0.5,
+   "gravedad": 0.05
+  },
+  "magia": {
+   "color": "#b47bff",
+   "color_fin": "#3a7bff",
+   "tasa": 35,
+   "vida": 1.8,
+   "velocidad": 0.8,
+   "tamano": 0.15,
+   "gravedad": -0.3
+  }
+ },
+ "catalogo_utilizables": {
+  "espada": {
+   "n": "Espada",
+   "tam": [
+    1.0,
+    0.08,
+    0.2
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "cuerpo",
+    "dano": 25,
+    "cadencia": 1.5,
+    "alcance": 1.4,
+    "agarre": [
+     -0.38,
+     0,
+     0
+    ],
+    "disparo": [
+     0.45,
+     0,
+     0
+    ],
+    "estela": true,
+    "peso": 1.2
+   }
+  },
+  "hacha": {
+   "n": "Hacha",
+   "tam": [
+    0.8,
+    0.1,
+    0.35
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "cuerpo",
+    "dano": 35,
+    "cadencia": 0.8,
+    "alcance": 1.2,
+    "agarre": [
+     -0.3,
+     0,
+     0
+    ],
+    "disparo": [
+     0.35,
+     0,
+     0
+    ],
+    "estela": true,
+    "peso": 2
+   }
+  },
+  "pistola": {
+   "n": "Pistola",
+   "tam": [
+    0.22,
+    0.15,
+    0.04
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "pistola",
+    "dano": 15,
+    "cadencia": 3,
+    "municion": 60,
+    "cargador": 12,
+    "recarga": 1.4,
+    "alcance": 50,
+    "proyectil": "bala",
+    "agarre": [
+     -0.05,
+     -0.04,
+     0
+    ],
+    "disparo": [
+     0.11,
+     0.03,
+     0
+    ],
+    "peso": 0.9
+   }
+  },
+  "rifle": {
+   "n": "Rifle",
+   "tam": [
+    1.0,
+    0.22,
+    0.06
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "rifle",
+    "dano": 30,
+    "cadencia": 8,
+    "municion": 180,
+    "cargador": 30,
+    "recarga": 2.2,
+    "alcance": 200,
+    "proyectil": "bala",
+    "agarre": [
+     -0.1,
+     -0.06,
+     0
+    ],
+    "disparo": [
+     0.5,
+     0.04,
+     0
+    ],
+    "peso": 3.5
+   }
+  },
+  "escopeta": {
+   "n": "Escopeta",
+   "tam": [
+    0.95,
+    0.18,
+    0.06
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "escopeta",
+    "dano": 60,
+    "cadencia": 1,
+    "municion": 40,
+    "cargador": 6,
+    "recarga": 3,
+    "alcance": 25,
+    "proyectil": "bala",
+    "agarre": [
+     -0.1,
+     -0.05,
+     0
+    ],
+    "disparo": [
+     0.47,
+     0.03,
+     0
+    ],
+    "peso": 3.2
+   }
+  },
+  "arco": {
+   "n": "Arco",
+   "tam": [
+    0.1,
+    1.2,
+    0.06
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "arco",
+    "dano": 28,
+    "cadencia": 0.8,
+    "municion": 30,
+    "cargador": 1,
+    "recarga": 0.8,
+    "alcance": 80,
+    "proyectil": "flecha",
+    "agarre": [
+     0,
+     0.6,
+     0
+    ],
+    "disparo": [
+     0.05,
+     0.6,
+     0
+    ],
+    "estela": true,
+    "peso": 0.8
+   }
+  },
+  "baston_magico": {
+   "n": "Bastón mágico",
+   "tam": [
+    0.08,
+    1.6,
+    0.08
+   ],
+   "u": {
+    "clase": "arma",
+    "tipo": "magia",
+    "dano": 40,
+    "cadencia": 1,
+    "alcance": 40,
+    "proyectil": "bola_fuego",
+    "agarre": [
+     0,
+     0.7,
+     0
+    ],
+    "disparo": [
+     0,
+     1.55,
+     0
+    ],
+    "estela": true,
+    "peso": 1.5
+   }
+  },
+  "martillo": {
+   "n": "Martillo",
+   "tam": [
+    0.35,
+    0.06,
+    0.12
+   ],
+   "u": {
+    "clase": "herramienta",
+    "uso": "construir",
+    "durabilidad": 200,
+    "agarre": [
+     -0.12,
+     0,
+     0
+    ],
+    "peso": 0.6
+   }
+  },
+  "pico": {
+   "n": "Pico",
+   "tam": [
+    0.9,
+    0.06,
+    0.45
+   ],
+   "u": {
+    "clase": "herramienta",
+    "uso": "cavar",
+    "durabilidad": 150,
+    "agarre": [
+     -0.3,
+     0,
+     0
+    ],
+    "peso": 2.5
+   }
+  },
+  "linterna": {
+   "n": "Linterna",
+   "tam": [
+    0.25,
+    0.05,
+    0.05
+   ],
+   "u": {
+    "clase": "herramienta",
+    "uso": "iluminar",
+    "durabilidad": -1,
+    "agarre": [
+     -0.05,
+     0,
+     0
+    ],
+    "peso": 0.3
+   }
+  },
+  "llave": {
+   "n": "Llave",
+   "tam": [
+    0.12,
+    0.01,
+    0.04
+   ],
+   "u": {
+    "clase": "llave",
+    "numero": 1,
+    "peso": 0.05
+   }
+  },
+  "botiquin": {
+   "n": "Botiquín",
+   "tam": [
+    0.3,
+    0.12,
+    0.22
+   ],
+   "u": {
+    "clase": "consumible",
+    "efecto": "vida",
+    "cantidad": 50,
+    "peso": 0.5
+   }
+  },
+  "pocion": {
+   "n": "Poción",
+   "tam": [
+    0.08,
+    0.16,
+    0.08
+   ],
+   "u": {
+    "clase": "consumible",
+    "efecto": "vida",
+    "cantidad": 25,
+    "peso": 0.2
+   }
+  },
+  "comida": {
+   "n": "Comida",
+   "tam": [
+    0.15,
+    0.08,
+    0.15
+   ],
+   "u": {
+    "clase": "consumible",
+    "efecto": "energia",
+    "cantidad": 20,
+    "peso": 0.3
+   }
+  },
+  "municion": {
+   "n": "Caja de munición",
+   "tam": [
+    0.25,
+    0.12,
+    0.15
+   ],
+   "u": {
+    "clase": "consumible",
+    "efecto": "municion",
+    "cantidad": 30,
+    "peso": 1
+   }
+  },
+  "moneda": {
+   "n": "Moneda",
+   "tam": [
+    0.06,
+    0.01,
+    0.06
+   ],
+   "u": {
+    "clase": "recogible",
+    "tipo": "moneda",
+    "valor": 1,
+    "peso": 0.01
+   }
+  },
+  "gema": {
+   "n": "Gema",
+   "tam": [
+    0.12,
+    0.16,
+    0.12
+   ],
+   "u": {
+    "clase": "recogible",
+    "tipo": "gema",
+    "valor": 50,
+    "peso": 0.05
+   }
+  },
+  "documento": {
+   "n": "Documento",
+   "tam": [
+    0.21,
+    0.005,
+    0.3
+   ],
+   "u": {
+    "clase": "recogible",
+    "tipo": "documento",
+    "valor": 0,
+    "apilable": false,
+    "max_pila": 1,
+    "peso": 0.01
+   }
+  },
+  "coche": {
+   "n": "Coche conducible",
+   "tam": [
+    4.5,
+    1.45,
+    1.8
+   ],
+   "u": {
+    "clase": "vehiculo",
+    "tipo": "coche",
+    "velocidad": 160,
+    "aceleracion": 7,
+    "asientos": [
+     [
+      0.1,
+      0.5,
+      0.4
+     ],
+     [
+      0.1,
+      0.5,
+      -0.4
+     ],
+     [
+      -0.9,
+      0.5,
+      0.4
+     ],
+     [
+      -0.9,
+      0.5,
+      -0.4
+     ]
+    ],
+    "entradas": [
+     [
+      0.1,
+      0,
+      1.2
+     ],
+     [
+      0.1,
+      0,
+      -1.2
+     ]
+    ],
+    "ruedas": [
+     {
+      "p": [
+       1.4,
+       0.35,
+       0.78
+      ],
+      "radio": 0.35,
+      "motriz": false,
+      "gira": true
+     },
+     {
+      "p": [
+       1.4,
+       0.35,
+       -0.78
+      ],
+      "radio": 0.35,
+      "motriz": false,
+      "gira": true
+     },
+     {
+      "p": [
+       -1.4,
+       0.35,
+       0.78
+      ],
+      "radio": 0.35,
+      "motriz": true,
+      "gira": false
+     },
+     {
+      "p": [
+       -1.4,
+       0.35,
+       -0.78
+      ],
+      "radio": 0.35,
+      "motriz": true,
+      "gira": false
+     }
+    ],
+    "camara": [
+     -6,
+     2.5,
+     0
+    ],
+    "camara_mira": [
+     2,
+     1,
+     0
+    ],
+    "peso": 1300
+   }
+  },
+  "moto": {
+   "n": "Moto",
+   "tam": [
+    2.1,
+    1.1,
+    0.7
+   ],
+   "u": {
+    "clase": "vehiculo",
+    "tipo": "moto",
+    "velocidad": 180,
+    "aceleracion": 9,
+    "asientos": [
+     [
+      -0.2,
+      0.8,
+      0
+     ]
+    ],
+    "entradas": [
+     [
+      -0.2,
+      0,
+      0.7
+     ]
+    ],
+    "ruedas": [
+     {
+      "p": [
+       0.75,
+       0.32,
+       0
+      ],
+      "radio": 0.32,
+      "motriz": false,
+      "gira": true
+     },
+     {
+      "p": [
+       -0.75,
+       0.32,
+       0
+      ],
+      "radio": 0.32,
+      "motriz": true,
+      "gira": false
+     }
+    ],
+    "camara": [
+     -4,
+     1.8,
+     0
+    ],
+    "camara_mira": [
+     2,
+     0.9,
+     0
+    ],
+    "peso": 200
+   }
+  },
+  "barca": {
+   "n": "Barca",
+   "tam": [
+    3.5,
+    0.8,
+    1.4
+   ],
+   "u": {
+    "clase": "vehiculo",
+    "tipo": "barco",
+    "velocidad": 40,
+    "aceleracion": 2,
+    "asientos": [
+     [
+      -1.1,
+      0.4,
+      0
+     ],
+     [
+      0.3,
+      0.4,
+      0
+     ]
+    ],
+    "entradas": [
+     [
+      0,
+      0.4,
+      0.9
+     ],
+     [
+      0,
+      0.4,
+      -0.9
+     ]
+    ],
+    "camara": [
+     -6,
+     3,
+     0
+    ],
+    "camara_mira": [
+     2,
+     0.5,
+     0
+    ],
+    "peso": 250
+   }
+  }
+ }
+}

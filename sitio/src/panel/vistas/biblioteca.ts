@@ -13,10 +13,11 @@ import { abrirNuevo } from '../dialogos/nuevo';
 import { principal, proyectos, recargarPlantillas, yo } from '../estado';
 import { cabecera, tarjetaPlantilla } from '../piezas';
 import { fichaCorta } from './assets';
+import { TABLA } from '../../componentes';
 
 type Tipo = 'assets' | 'mapas';
 type Pestana = 'base' | 'comunidad' | 'mio';
-let tipo: Tipo = 'assets', pestana: Pestana = 'comunidad', filtro = '', lista: AssetBiblioteca[] = [], mapas: Plantilla[] = [], enlazado = false;
+let tipo: Tipo = 'assets', pestana: Pestana = 'comunidad', filtro = '', usoJuego = '', lista: AssetBiblioteca[] = [], mapas: Plantilla[] = [], enlazado = false;
 
 const tam = (t: number[] | null): string => t && t.length === 3 ? t.map(v => (Math.round(v * 10) / 10).toString().replace('.', ',')).join(' × ') + ' m' : '';
 
@@ -53,7 +54,7 @@ function tarjetaMapa(t: Plantilla): string {
 async function cargar(): Promise<void> {
   const c = $('#bibLista'); if (!c) return;
   if (tipo === 'assets') {
-    lista = await api<AssetBiblioteca[]>('/api/biblioteca/assets?' + new URLSearchParams({ biblioteca: pestana, q: filtro, limite: '120' }));
+    lista = await api<AssetBiblioteca[]>('/api/biblioteca/assets?' + new URLSearchParams({ biblioteca: pestana, q: filtro, uso: usoJuego, limite: '120' }));
     c.innerHTML = lista.length ? `<div class="tarjetas">${lista.map(tarjetaAsset).join('')}</div>`
       : `<div class="vacio"><h3>${filtro ? 'Nada coincide con «' + esc(filtro) + '»' : pestana === 'comunidad' ? 'Nadie ha publicado assets todavía' : pestana === 'mio' ? 'Todavía no tienes assets' : 'No hay assets base'}</h3>
          ${pestana !== 'base' ? '<p>Crea uno con el <a href="' + CREAR + '">creador de assets</a> o pídeselo al asistente, y publícalo desde <a href="#assets">Mis assets</a>.</p>' : ''}</div>`;
@@ -71,11 +72,13 @@ export async function vistaBiblioteca(): Promise<void> {
   if (q.get('tipo') === 'mapas' || q.get('tipo') === 'assets') tipo = q.get('tipo') as Tipo;
   principal.innerHTML = cabecera('Biblioteca', 'Assets y mapas para tus proyectos. Lo de la Comunidad solo lo ven las personas con cuenta en Map Creator.',
     `<input type="search" id="bibBuscar" placeholder="Buscar ${tipo === 'assets' ? 'assets' : 'mapas'}…" aria-label="Buscar" value="${esc(filtro)}">
+     ${tipo === 'assets' ? `<select id="bibJuego" aria-label="Utilizables o props">${[['', 'Todo'], ['utilizables', 'Utilizables'], ['props', 'Props'], ...Object.entries(TABLA.utilizables).map(([k, c]) => [k, '· ' + c.nombre])].map(([k, n]) => `<option value="${k}"${k === usoJuego ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
      ${tipo === 'assets' ? '<a class="btn prim" href="' + CREAR + '">Crear asset</a><label class="btn"><input type="file" accept=".glb,model/gltf-binary" id="bibSubir" hidden>Subir modelo (.glb)</label>' : ''}`)
     + `<div class="pestanas" role="tablist">${([['assets', 'Assets'], ['mapas', 'Mapas']] as [Tipo, string][]).map(([k, n]) => `<button role="tab" class="pestana grande${k === tipo ? ' on' : ''}" data-a="bib-tipo" data-id="${k}">${n}</button>`).join('')}</div>`
     + `<div class="pestanas" role="tablist">${([['base', 'Base'], ['comunidad', 'Comunidad'], ['mio', 'Lo mío']] as [Pestana, string][]).map(([k, n]) => `<button role="tab" class="pestana${k === pestana ? ' on' : ''}" aria-selected="${k === pestana}" data-a="bib-pestana" data-id="${k}">${n}</button>`).join('')}</div>`
     + '<div id="bibLista"><div class="cargando">Cargando…</div></div>';
   const b = $('#bibBuscar') as HTMLInputElement; let t = 0;
+  (document.querySelector('#bibJuego') as HTMLSelectElement | null)?.addEventListener('change', e => { usoJuego = (e.target as HTMLSelectElement).value; cargar(); });
   b.addEventListener('input', () => { clearTimeout(t); t = window.setTimeout(() => { filtro = b.value.trim(); cargar(); }, 250); });
   const sub = $('#bibSubir') as HTMLInputElement | null;
   if (sub) sub.addEventListener('change', async e => {

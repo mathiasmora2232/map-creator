@@ -20,6 +20,7 @@ COPY tsconfig.json ./
 COPY scripts/build.mjs scripts/catalogo.mjs ./scripts/
 COPY motor/src/lib.rs ./motor/src/lib.rs
 COPY sitio/src ./sitio/src
+COPY nucleo/src/componentes.json ./nucleo/src/componentes.json
 COPY editor/tsconfig.json ./editor/tsconfig.json
 COPY editor/src ./editor/src
 COPY editor/lib ./editor/lib
@@ -43,6 +44,7 @@ COPY api/plantillas ./plantillas
 COPY api/biblioteca ./biblioteca
 COPY api/texturas ./texturas
 COPY api/personajes ./personajes
+COPY api/componentes.json ./componentes.json
 COPY sitio /srv/sitio
 COPY --from=web /web/sitio/js /srv/sitio/js
 # Solo lo que sirve el navegador: el modo local (editor/local: servidor.py, datos_usuario…) no entra en la imagen.

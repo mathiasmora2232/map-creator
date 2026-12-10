@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import config, db, modelos, plataforma, publicaciones, texturas
+from .. import componentes, config, db, modelos, plataforma, publicaciones, texturas
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api/biblioteca", tags=["biblioteca"])
@@ -29,7 +29,7 @@ CARPETA = "_biblioteca"
 MAX_GLB = 50 * 1024 * 1024
 CAMPOS = ("a.id, a.nombre, a.descripcion, a.categoria, a.etiquetas, a.visibilidad, a.tamano_m, a.escala, a.mini, a.bytes, a.usos, a.creado, "
           "a.actualizado, a.autor_id, u.nombre AS autor, (a.piezas IS NOT NULL) AS con_piezas, a.estado, a.subcategoria, a.uso, a.apoyo, a.estilo, "
-          "a.materiales, a.licencia, a.version, a.origen_id, a.origen_autor, a.retirado, a.publicado_en")
+          "a.materiales, a.licencia, a.version, a.origen_id, a.origen_autor, a.retirado, a.utilizable, a.publicado_en")
 ESTADOS = ("borrador", "guardado", "archivado", "papelera")
 LICENCIAS = {"cc-by": "Se puede usar y duplicar citando al autor", "cc-by-sa": "Se puede duplicar citando al autor y compartiendo igual",
              "cc0": "Libre, sin condiciones", "sin-copias": "Se puede usar, pero no duplicar"}
@@ -46,6 +46,8 @@ def _fila(r, uid=None) -> dict:
             d[k] = str(v)
     if isinstance(d.get("tamano_m"), str):
         d["tamano_m"] = json.loads(d["tamano_m"])
+    if isinstance(d.get("utilizable"), str):
+        d["utilizable"] = json.loads(d["utilizable"])
     d["autor"] = d.get("autor") or "Map Creator"
     d["mio"] = uid is not None and d.get("autor_id") == str(uid)
     d["url"] = "/api/biblioteca/assets/%s/archivo" % d["id"]
@@ -113,6 +115,25 @@ def proponer_ficha(nombre: str, piezas=None, categoria: str = "") -> dict:
     if not out["apoyo"] and piezas:
         out["apoyo"] = "suelo"
     return out
+
+
+def utilizable_limpio(v):
+    """None/False/'' = prop; si no, el utilizable limpio (componentes.utilizable) o 400 con el motivo."""
+    if v in (None, False, "", "prop"):
+        return None
+    if isinstance(v, str):
+        v = {"clase": v}
+    u = componentes.utilizable(v) if isinstance(v, dict) else None
+    if u is None:
+        raise HTTPException(400, {"error": "Utilizable no válido: la clase tiene que ser una de %s." % ", ".join(componentes.UTILIZABLES), "code": "invalid_argument"})
+    return u
+
+
+def campos_utilizable(u) -> dict:
+    """Columnas que acompañan al utilizable: categoría «utilizables» y subcategoría en plural (armas, vehiculos…)."""
+    if not u:
+        return {"utilizable": None}
+    return {"utilizable": json.dumps(u, ensure_ascii=False), "categoria": "utilizables", "subcategoria": componentes.PLURAL.get(u["clase"], u["clase"])}
 
 
 def ficha_limpia(d: dict) -> dict:
@@ -194,7 +215,14 @@ async def buscar(usuario, texto: str = "", categoria: str = "", solo_mios: bool 
     if categoria:
         args.append(categoria)
         cond.append("a.categoria = $%d" % len(args))
-    if uso:
+    if uso == "utilizables":
+        cond.append("a.utilizable IS NOT NULL")
+    elif uso == "props":
+        cond.append("a.utilizable IS NULL")
+    elif uso in componentes.UTILIZABLES:
+        args.append(uso)
+        cond.append("a.utilizable->>'clase' = $%d" % len(args))
+    elif uso:
         args.append(uso)
         cond.append("a.uso = $%d" % len(args))
     for w in str(texto).split()[:6]:
@@ -230,7 +258,7 @@ async def obtener(aid, usuario, para_editar: bool = False) -> dict:
 
 async def crear(usuario, bruto: bytes, nombre: str, descripcion: str = "", categoria: str = "general", etiquetas=None,
                 visibilidad: str = "privada", escala: float = 1, mini: str | None = None, piezas: list | None = None, ficha: dict | None = None,
-                estado: str = "guardado") -> dict:
+                estado: str = "guardado", utilizable=None) -> dict:
     """Siempre privado: publicar es un paso aparte (publicar()). `visibilidad` queda por compatibilidad y se ignora."""
     if len(bruto) > MAX_GLB:
         raise HTTPException(413, {"error": "El modelo pasa de %d MB." % (MAX_GLB // 1048576), "code": "resource_exhausted"})
@@ -247,6 +275,9 @@ async def crear(usuario, bruto: bytes, nombre: str, descripcion: str = "", categ
     fi = ficha_limpia(dict(proponer_ficha(nombre, piezas, categoria), **{k: v for k, v in (ficha or {}).items() if v not in (None, "")}))
     if categoria and categoria != "general":
         fi["categoria"] = categoria
+    ut = campos_utilizable(utilizable_limpio(utilizable))
+    if ut["utilizable"]:
+        fi["categoria"], fi["subcategoria"] = ut["categoria"], ut["subcategoria"]
     async with db.pool.acquire() as con:
         await con.execute(
             "INSERT INTO biblioteca_assets (id, autor_id, nombre, descripcion, categoria, etiquetas, visibilidad, tamano_m, escala, mini, archivo, bytes, piezas, "
@@ -256,6 +287,8 @@ async def crear(usuario, bruto: bytes, nombre: str, descripcion: str = "", categ
             json.dumps(tam) if tam else None, float(escala or 1), mini, rel, len(bruto), json.dumps(piezas) if piezas else None,
             fi.get("subcategoria", ""), fi.get("uso", ""), fi.get("apoyo", ""), fi.get("estilo", ""), fi.get("materiales", []), fi.get("licencia", "cc-by"),
             estado if estado in ESTADOS else "guardado", parsear_uuid(fi["origen_id"]) if fi.get("origen_id") else None, fi.get("origen_autor", ""))
+        if ut["utilizable"]:
+            await con.execute("UPDATE biblioteca_assets SET utilizable = $2 WHERE id = $1", aid, ut["utilizable"])
     return await obtener(aid, usuario)
 
 
@@ -277,6 +310,15 @@ async def cambiar(aid, usuario, cambios: dict) -> dict:
     for k, v in fi.items():
         args.append(v)
         sets.append("%s = $%d" % (k, len(args)))
+    if "utilizable" in cambios:
+        ut = campos_utilizable(utilizable_limpio(cambios["utilizable"]))
+        if not ut["utilizable"] and a.get("categoria") == "utilizables":
+            ut.update(categoria="general", subcategoria="")
+        for k, v in ut.items():
+            if k in ("categoria", "subcategoria") and cambios.get(k) is not None:
+                continue
+            args.append(v)
+            sets.append("%s = $%d" % (k, len(args)))
     est = cambios.get("estado")
     if est in ESTADOS:
         args.append(est)
@@ -361,7 +403,7 @@ async def duplicar(aid, usuario, nombre: str | None = None) -> dict:
     ficha = {k: a.get(k) for k in ("subcategoria", "uso", "apoyo", "estilo", "materiales", "licencia")}
     ficha.update(credito)
     return await crear(usuario, bruto, (nombre or ("Copia de " + a["nombre"]))[:80], a["descripcion"], a["categoria"], a["etiquetas"], "privada",
-                       a["escala"], a.get("mini"), json.loads(piezas) if isinstance(piezas, str) else piezas, ficha)
+                       a["escala"], a.get("mini"), json.loads(piezas) if isinstance(piezas, str) else piezas, ficha, utilizable=a.get("utilizable"))
 
 
 async def historial(aid, usuario) -> list[dict]:
@@ -415,6 +457,8 @@ async def a_proyecto(aid, pid: str, usuario) -> dict:
            "mini": a.get("mini") or "", "mallas": 0, "categoria": "biblioteca", "categoriaNombre": "Biblioteca", "escala": a.get("escala") or 1,
            "etiquetas": " ".join(a.get("etiquetas") or []), "archivoOriginal": nombre_arch, "bytes": a["bytes"], "creado": plataforma.ahora_iso(),
            "biblioteca": a["id"]}
+    if a.get("utilizable"):
+        doc["utilizable"] = a["utilizable"]
     await plataforma.escribir(p, {"assets": [(doc_id, doc)]}, usuario["id"])
     return {"asset_proyecto": doc_id, "tipo_para_colocar": "modelo:" + doc_id, "nombre": a["nombre"]}
 
@@ -512,14 +556,14 @@ async def volver_a(aid, version: int, usuario, origen: str = "volver") -> dict:
 
 async def crear_modelo(usuario, nombre: str, piezas, descripcion: str = "", categoria: str = "general", etiquetas=None,
                        visibilidad: str = "privada", proyecto: str | None = None, estilo: str | None = None, detalle: str | None = None,
-                       ficha: dict | None = None, estado: str = "guardado", origen: str = "creador", nota: str = "") -> dict:
+                       ficha: dict | None = None, estado: str = "guardado", origen: str = "creador", nota: str = "", utilizable=None) -> dict:
     """Modelo hecho con piezas simples (ver modelos.py) → asset de la biblioteca; con proyecto, además lo añade a ese proyecto."""
     if proyecto:
         await exigir_rol(proyecto, usuario, escritura=True)
     bruto, mini, resumen = await _generar(piezas, nombre, estilo, detalle, usuario)
     etq = _etiquetas(etiquetas) + ["piezas"]
     pj = resumen.pop("piezas_json")
-    a = _publico(await crear(usuario, bruto, nombre, descripcion, categoria, etq, "privada", 1, mini, pj, ficha, estado))
+    a = _publico(await crear(usuario, bruto, nombre, descripcion, categoria, etq, "privada", 1, mini, pj, ficha, estado, utilizable=utilizable))
     await _apuntar(a["id"], a["nombre"], pj, mini, a.get("tamano_m"), origen, nota or "Creado")
     r = {"asset": a, "resumen": resumen, "piezas": pj, "version": 1}
     if proyecto:
@@ -587,6 +631,7 @@ class CambioAsset(BaseModel):
     materiales: list[str] | str | None = None
     licencia: str | None = Field(default=None, pattern="^(cc-by|cc-by-sa|cc0|sin-copias)$")
     estado: str | None = Field(default=None, pattern="^(borrador|guardado|archivado|papelera)$")
+    utilizable: dict | str | bool | None = None   # null/false = prop; {clase, ...} (api/app/componentes.py)
 
 
 class Ficha(BaseModel):
@@ -638,6 +683,7 @@ class NuevoModelo(BaseModel):
     detalle: str | None = Field(default=None, pattern="^(basico|medio|alto)$")
     ficha: Ficha | None = None
     borrador: bool = False
+    utilizable: dict | str | None = None
 
 
 class CambioModelo(BaseModel):
@@ -764,7 +810,8 @@ async def borrar_textura(tid: str, usuario=Depends(usuario_actual)):
 @router.get("/opciones")
 async def opciones(usuario=Depends(usuario_actual)):
     """Listas para la ficha: usos, apoyos y licencias."""
-    return {"usos": [u for u in USOS if u], "apoyos": [a for a in APOYOS if a], "licencias": LICENCIAS, "estados": list(ESTADOS)}
+    return {"usos": [u for u in USOS if u], "apoyos": [a for a in APOYOS if a], "licencias": LICENCIAS, "estados": list(ESTADOS),
+            "utilizables": {k: v["nombre"] for k, v in componentes.TABLA["utilizables"].items()}}
 
 
 @router.post("/ficha-propuesta")
@@ -872,7 +919,8 @@ async def nuevo_modelo(datos: NuevoModelo, usuario=Depends(usuario_actual)):
     if datos.visibilidad == "publica":
         raise HTTPException(400, {"error": "Guárdalo primero y luego usa Publicar (muestra antes cómo lo verán los demás).", "code": "invalid_argument"})
     return await crear_modelo(usuario, datos.nombre, datos.piezas, datos.descripcion, datos.categoria, datos.etiquetas, "privada", datos.proyecto,
-                              datos.estilo, datos.detalle, datos.ficha.model_dump() if datos.ficha else None, "borrador" if datos.borrador else "guardado")
+                              datos.estilo, datos.detalle, datos.ficha.model_dump() if datos.ficha else None, "borrador" if datos.borrador else "guardado",
+                              utilizable=datos.utilizable)
 
 
 @router.post("/modelos/validar")
@@ -932,7 +980,7 @@ async def archivo(aid: str, usuario=Depends(usuario_actual)):
 
 @router.patch("/assets/{aid}")
 async def editar(aid: str, datos: CambioAsset, usuario=Depends(usuario_actual)):
-    return _publico(await cambiar(aid, usuario, datos.model_dump()))
+    return _publico(await cambiar(aid, usuario, datos.model_dump(exclude_unset=True)))
 
 
 @router.delete("/assets/{aid}")

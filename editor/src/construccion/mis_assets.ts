@@ -31,7 +31,7 @@
   }
   function items() {
     return lista.filter((a?) => a.estado !== 'borrador').map((a?) => ({ fn: () => usar(a), grupo: 'mios', ic: a.uso === 'puerta' ? 'puerta' : a.uso === 'ventana' ? 'ventana' : 'objeto', mini: a.mini || '',
-      n: a.nombre, nota: (NOMBRE_USO[a.uso] ? NOMBRE_USO[a.uso] + ' · ' : '') + (a.biblioteca === 'mio' ? 'tuyo' : a.biblioteca === 'base' ? 'de la base' : 'de ' + a.autor) + (a.hay_version_nueva ? ' · hay versión nueva en la biblioteca' : ''), asset: a.id }));
+      n: a.nombre, nota: (a.utilizable && window.OOComponentes ? OOComponentes.nombreUtilizable(a.utilizable.clase) + ' · ' : '') + (NOMBRE_USO[a.uso] ? NOMBRE_USO[a.uso] + ' · ' : '') + (a.biblioteca === 'mio' ? 'tuyo' : a.biblioteca === 'base' ? 'de la base' : 'de ' + a.autor) + (a.hay_version_nueva ? ' · hay versión nueva en la biblioteca' : ''), asset: a.id }));
   }
   /* se piden al abrir el editor y cada vez que se abre Construir (como mucho cada 20 s) */
   async function cargar() {

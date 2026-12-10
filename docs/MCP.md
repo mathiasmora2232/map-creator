@@ -120,6 +120,7 @@ nunca hace falta). Las escrituras de objetos van por el motor de operaciones en 
 | Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `revisar_mapa` (por defecto solo informa; `dry_run=false` apoya lo del asistente), `analizar_mapa` |
 | Versiones | `guardar_version`, `ver_historial` (lotes y versiones del mapa, o historial de un asset), `restaurar_version` (mapa o asset) |
 | Assets y piezas | `listar_assets` (modelos y piezas; paginado), `ver_asset`, `renderizar_asset` (PNG), `crear_asset` (con piezas o un GLB por URL/base64), `crear_asset_desde_seleccion` (objetos → pieza, o modelo importado → asset), `editar_asset` (ficha, piezas como versión nueva, objetos de una pieza y `actualizar_copias`), `aplicar_override_a_prefab`, `revertir_instancia`, `desvincular_instancia`. Ninguna publica |
+| Utilizables y efectos | `crear_efectos` (estela, luz, foco, área, partículas, decal, niebla y postprocesado, sueltos o pegados a un objeto con `en_objeto`), `marcar_utilizable` (arma, vehículo, herramienta, llave, consumible o recogible, o prop). `ver_objeto` da el utilizable resuelto y los efectos; `crear_asset`/`editar_asset` aceptan `utilizable` y `listar_assets` filtra con `uso` (utilizables, props o una clase). Diseño: `docs/DISENO_UTILIZABLES_EFECTOS.md` |
 | Personajes | `crear_personaje`, `leer_personaje`, `cambiar_personaje` (versión nueva, con historial), `buscar_personajes`, `historial_personaje`, `volver_personaje`, `personaje_a_proyecto(personaje, mapa)` (pide el modelo armado). Solo parámetros; nunca publican. Permisos de la sección «personajes» |
 | Intercambio | `exportar_mapa` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_mapa` |
 | Juegos | `ver_juego` (lista o detalle: niveles en orden con su objetivo, recursos y personajes), `crear_juego` (agrupa mapas como niveles), `editar_juego` (textos, añadir y reordenar niveles, textos de cada nivel, `anadir_recursos`). Ninguna publica |
@@ -223,7 +224,7 @@ modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con e
 - **Publicar** = compartir dentro del sitio: lo ven solo las personas con cuenta (todas las rutas de la biblioteca, miniaturas y archivos piden sesión; `/robots.txt` y `X-Robots-Tag` cierran el paso a los buscadores). Vale para assets y mapas.
 - **Publicar desde el MCP** (`publicar_assets`, encargo en `docs/mcp/ENCARGO_PUBLICAR.md`, lógica en `api/app/publicar.py`):
   - Modelos, piezas y personajes **propios** (aunque seas admin), con el nivel «publicar» de su sección y el **permiso «Publicar» del token**:
-    `tokens_api.publicar` y `oauth_conexiones.publicar` (migración 025), apagado por defecto; la persona lo enciende en Cuenta → Conexiones
+    `tokens_api.publicar` y `oauth_conexiones.publicar` (migración 026), apagado por defecto; la persona lo enciende en Cuenta → Conexiones
     («Puede publicar», `PATCH /api/cuenta/tokens/{id}` o `/api/cuenta/conexiones/{id}`). El MCP lo lee en cada llamada (claim `publicar`
     del `AccessToken`). Sin él: error que dice cuál falta y dónde se activa. El chat del panel no publica. Despublicar y `dry_run` no lo piden.
   - Antes de publicar: nombre, descripción, categoría (no «general»), subcategoría (modelos) y ≥ 2 etiquetas (personajes: nombre y

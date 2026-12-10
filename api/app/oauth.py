@@ -11,7 +11,7 @@
 - `POST /oauth/revoke` (RFC 7009) y Cuenta → Conexiones (`/api/cuenta/conexiones`).
 
 Un solo scope, `mapas`: lo que puede hacer el token son los permisos del usuario en el panel en ese momento (los aplica el MCP en cada
-herramienta). Publicar es aparte: cada conexión lleva `publicar` (apagado; la persona lo activa en Cuenta → Conexiones, migración 025). De los tokens y códigos solo se guarda el sha256.
+herramienta). Publicar es aparte: cada conexión lleva `publicar` (apagado; la persona lo activa en Cuenta → Conexiones, migración 026). De los tokens y códigos solo se guarda el sha256.
 """
 import base64
 import hashlib

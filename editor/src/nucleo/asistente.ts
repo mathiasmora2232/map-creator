@@ -186,6 +186,60 @@
       creados.push(...ids);
       return { colocados: ids.length, ids, errores, revision: await revisarIds(ids) };
     },
+    /* efectos y utilizables (docs/DISENO_UTILIZABLES_EFECTOS.md): mismas reglas que crear_efectos / marcar_utilizable del MCP (mcp_servidor.py) */
+    async crear_efectos(e) {
+      const C = window.OOComponentes; if (!C) throw new Error('Los efectos no están disponibles.');
+      const efs = Array.isArray(e.efectos) ? e.efectos : []; if (!efs.length || efs.length > 100) throw new Error('Entre 1 y 100 efectos por llamada.');
+      const TAM = { luz: [0.3, 0.3, 0.3], foco: [0.3, 0.3, 0.3], area: [1.2, 0.05, 0.6], particulas: [1, 1, 1], estela: [0.3, 0.3, 0.3], decal: [1.5, 0.2, 1.5], niebla: [8, 3, 8], postpro: [12, 5, 12] };
+      const lista: any[] = [], ids: string[] = [], pegados = new Map<string, any[]>();
+      efs.forEach((f: any, j: number) => {
+        const clase = String(f && f.clase || ''); if (!C.TABLA.efectos[clase]) throw new Error(`#${j}: la clase «${clase}» no existe; usa una de ${Object.keys(C.TABLA.efectos).join(', ')}.`);
+        if (f.en_objeto) {
+          const o = E.nuevos().get(String(f.en_objeto).replace(/^n/, '')); if (!o) throw new Error(`#${j}: el objeto ${f.en_objeto} no está en el mapa.`);
+          const k = String(o.id); if (!pegados.has(k)) pegados.set(k, []);
+          pegados.get(k).push(C.componente({ clase, p: f.p, giro: f.giro, tam: f.tamano, fx: f.fx || {} })); return;
+        }
+        const x = num(f.x), z = num(f.z); if (x == null || z == null) throw new Error(`#${j}: un efecto suelto necesita x y z (o en_objeto).`);
+        const tam = (Array.isArray(f.tamano) && f.tamano.length === 3 ? f.tamano : TAM[clase]).map((t: any) => Math.min(500, Math.max(0.02, +t || 0.02)));
+        const suelo = window.OOTerreno ? OOTerreno.alturaEn(x, z) : 0;
+        const y = num(f.y) ?? suelo + (['niebla', 'postpro', 'decal', 'particulas'].includes(clase) ? 0 : 1.5);
+        const fx = C.fx(clase, f.fx || {}), sub = clase === 'particulas' ? fx.preset : clase;
+        const d = { x: A.r3(x), y: A.r3(y), z: A.r3(z), giroY: A.r3(Array.isArray(f.giro) ? +f.giro[0] || 0 : num(f.giro) ?? 0), sx: A.r3(tam[0]), sy: A.r3(tam[1]), sz: A.r3(tam[2]), efecto: clase, fx };
+        const id = A.nuevoId() + 'e' + j; ids.push('n' + id);
+        const nombre = String(f.nombre || C.nombreEfecto(clase) + (clase === 'particulas' ? ' (' + sub + ')' : '')).slice(0, 80);
+        lista.push({ id, data: A.docNuevo(id, 'efecto:' + sub, d, { props: { ia: true, nombre, libre: true } }) });
+      });
+      let n = 0;
+      for (const [k, nuevos] of pegados) {
+        const o = E.nuevos().get(k), ya = C.componentes((o.props && o.props.efectos) || []);
+        if (ya.length + nuevos.length > 8) throw new Error(`El objeto n${k} tendría más de 8 efectos pegados.`);
+        const doc = cambioDe(o, {}, Object.assign({}, o.props || {}, { efectos: ya.concat(nuevos) })); if (doc) { lista.push(doc); n += nuevos.length; }
+      }
+      if (ids.length && window.OOOrdenar) OOOrdenar.ponerCapas(lista.filter((x) => ids.includes('n' + x.id)));
+      if (lista.length) guardarPaso(lista, 'Asistente: ' + (ids.length + n) + ' efecto' + (ids.length + n === 1 ? '' : 's'));
+      creados.push(...ids);
+      return { ids, componentes: n, errores: [] };
+    },
+    marcar_utilizable(e) {
+      const C = window.OOComponentes, U = window.OOUtilizables; if (!C || !U) throw new Error('Los utilizables no están disponibles.');
+      const ids = Array.isArray(e.ids) ? e.ids : []; if (!ids.length || ids.length > 200) throw new Error('Entre 1 y 200 objetos.');
+      let valor: any = false;
+      if (!(e.utilizable == null || e.utilizable === false || e.utilizable === '' || e.utilizable === 'prop')) {
+        const bruto = typeof e.utilizable === 'string' ? { clase: e.utilizable } : e.utilizable, limpio = C.utilizable(bruto);
+        if (!limpio) throw new Error('utilizable: la clase tiene que ser una de ' + Object.keys(C.TABLA.utilizables).join(', ') + ' (o null para dejarlo como prop).');
+        valor = {}; for (const k of Object.keys(bruto)) if (k in limpio) valor[k] = limpio[k];   /* solo lo que se pasó: lo demás sale del asset o del catálogo */
+      }
+      const lista: any[] = [], no: string[] = [];
+      for (const k of ids) {
+        const o = E.nuevos().get(String(k).replace(/^n/, '')); if (!o) { no.push(String(k)); continue; }
+        const p = Object.assign({}, o.props || {});
+        if (valor) p.utilizable = valor; else if (U.catalogoDe(o) || U.assetDe(o)) p.utilizable = false; else delete p.utilizable;
+        const doc = cambioDe(o, {}, p); if (doc) lista.push(doc);
+      }
+      if (no.length) throw new Error('No están en el mapa: ' + no.slice(0, 10).join(', ') + '.');
+      if (lista.length) guardarPaso(lista, 'Asistente: ' + (valor ? 'utilizable' : 'prop') + ' (' + lista.length + ')');
+      return { marcados: lista.length, utilizables: ids.map((k: any) => { const o = E.nuevos().get(String(k).replace(/^n/, '')); return { id: String(k), utilizable: o ? U.utilizableDe(o) : null }; }) };
+    },
     async editar_objetos(e) {
       const lista: any[] = [], no: string[] = [], ids: string[] = [];
       for (const c of Array.isArray(e.cambios) ? e.cambios : []) {
@@ -405,7 +459,7 @@
   const ETIQUETAS: Record<string, (e: any) => string> = {
     estado_mapa: () => 'Mirando el mapa', analizar_mapa: () => 'Analizando el mapa', buscar_catalogo: (e) => 'Buscando «' + (e.texto || '') + '» en el catálogo',
     generar_terreno: (e) => 'Generando terreno (' + ((window.OOProcedural && OOProcedural.ESTILOS[e.estilo]) || { n: e.estilo }).n + ')',
-    colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', pintar_vegetacion: () => 'Pintando vegetación',
+    colocar_objetos: (e) => 'Colocando ' + ((e.objetos || []).length) + ' objetos', crear_efectos: (e) => 'Creando ' + ((e.efectos || []).length) + ' efectos', marcar_utilizable: (e) => 'Marcando ' + ((e.ids || []).length) + ' objetos como ' + (e.utilizable && e.utilizable.clase || e.utilizable || 'prop'), pintar_vegetacion: () => 'Pintando vegetación',
     borrar_objetos: (e) => 'Borrando ' + ((e.ids || []).length) + ' objetos', guardar_version: (e) => 'Guardando la versión «' + (e.nombre || '') + '»',
     construir: () => 'Construyendo', buscar_piezas: (e) => 'Buscando piezas' + (e.texto ? ' «' + e.texto + '»' : ''),
     insertar_pieza: () => 'Insertando una pieza', guardar_pieza: (e) => 'Guardando la pieza «' + (e.nombre || '') + '»', editar_objetos: (e) => 'Cambiando ' + ((e.cambios || []).length) + ' objetos', medir: () => 'Midiendo', buscar_espacio_libre: () => 'Buscando un sitio libre',

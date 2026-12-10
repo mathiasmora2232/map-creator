@@ -1,4 +1,4 @@
-"""Historial de publicaciones de modelos, piezas y personajes (tabla asset_publicaciones, migración 025): quién, cuándo, desde dónde
+"""Historial de publicaciones de modelos, piezas y personajes (tabla asset_publicaciones, migración 026): quién, cuándo, desde dónde
 (web o MCP) y qué versión quedó pública. Lo apuntan las funciones de publicar/despublicar de biblioteca, piezas y personajes."""
 from . import db
 
