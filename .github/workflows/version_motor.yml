@@ -1,0 +1,22 @@
+name: Versión del motor
+
+# La versión de la interfaz de motor.wasm sale solo de motor/src/lib.rs: nada que cargue el motor puede fijar otra a mano.
+on:
+  pull_request:
+    paths: ["motor/src/lib.rs", "editor/src/**", "editor/lib/**", "sitio/src/**", "scripts/**", "api/Dockerfile", ".github/workflows/version_motor.yml"]
+  push:
+    branches: [main]
+    paths: ["motor/src/lib.rs", "editor/src/**", "editor/lib/**", "sitio/src/**", "scripts/**", "api/Dockerfile", ".github/workflows/version_motor.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/prueba_version_motor.mjs

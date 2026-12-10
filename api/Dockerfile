@@ -18,11 +18,13 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json ./
 COPY scripts/build.mjs scripts/catalogo.mjs ./scripts/
+COPY motor/src/lib.rs ./motor/src/lib.rs
 COPY sitio/src ./sitio/src
 COPY editor/tsconfig.json ./editor/tsconfig.json
 COPY editor/src ./editor/src
 COPY editor/lib ./editor/lib
-RUN npm run tipos && npm run build -- --min --sin-motor
+COPY scripts/prueba_version_motor.mjs ./scripts/
+RUN npm run tipos && npm run build -- --min --sin-motor && node scripts/prueba_version_motor.mjs
 
 # Etapa 2: la API con los estáticos ya compilados.
 FROM python:3.13-slim

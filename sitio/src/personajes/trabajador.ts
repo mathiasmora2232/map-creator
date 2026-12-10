@@ -1,9 +1,15 @@
 /* Worker de Personajes: carga motor.wasm (Rust, nucleo/src/personaje) y arma los personajes fuera del hilo de la página, que así no se
    congela mientras se calcula la malla. Mensajes: {id, tipo: 'personaje', parametros, nombre, paso} → {id, datos} | {id, error};
-   {id, tipo: 'convertir', formato, glb, nombre} → igual. Misma interfaz que editor/src/nucleo/motor.ts (VERSION 8). */
-const VERSION_INTERFAZ = 8;
+   {id, tipo: 'convertir', formato, glb, nombre} → igual. La versión de la interfaz es __VERSION_MOTOR__ (sale de motor/src/lib.rs al compilar, igual que en el editor). */
+const VERSION_INTERFAZ = __VERSION_MOTOR__;
 const FORMATOS: Record<string, number> = { fbx: 1, obj: 2, unitypackage: 3 };
 const ERRORES: Record<number, string> = { 1: 'formato desconocido', 2: 'no es un GLB', 3: 'el GLB está cortado', 4: 'el GLB tiene el JSON roto', 5: 'el GLB tiene un índice fuera de rango', 6: 'el modelo es demasiado grande' };
+/* Si el motor es más nuevo que esta página, la página está vieja en la caché: recargar lo arregla. Si es más viejo (o no tiene versión),
+   el servidor sirve un motor de otra entrega y recargar no sirve: se dice así. */
+function mensajeVersion(motor: number, pagina: number): string {
+  if (motor > pagina) return 'Esta página es de una versión anterior del motor (' + pagina + ' y el servidor tiene ' + motor + '): recarga la página (Ctrl+Mayús+R).';
+  return 'El motor del servidor (versión ' + (motor || '?') + ') no corresponde a esta página (versión ' + pagina + '). Recargar no lo arregla: avisa a quien administra Map Creator.';
+}
 const yo = self as unknown as Worker;
 const v = /[?&]v=(\w+)/.exec(location.search);
 let ex: any = null;
@@ -14,7 +20,8 @@ const listo: Promise<string | null> = (async () => {
     if (!r.ok) return 'No se pudo descargar el motor (' + r.status + ').';
     const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), {});
     const e: any = instance.exports;
-    if (typeof e.version !== 'function' || e.version() !== VERSION_INTERFAZ || !e.personaje) return 'El motor es de otra versión: recarga la página.';
+    const vm = typeof e.version === 'function' ? e.version() : 0;
+    if (vm !== VERSION_INTERFAZ || !e.personaje) return mensajeVersion(vm, VERSION_INTERFAZ);
     ex = e; return null;
   } catch (err: any) { return 'Este navegador no pudo cargar el motor: ' + (err && err.message); }
 })();

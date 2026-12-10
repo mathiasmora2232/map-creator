@@ -293,4 +293,5 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el
   motor (p. ej. el terreno procedural) puede no tenerla, pero tiene que avisar sin romper si el motor no carga. Siempre con pruebas en Rust (`cargo test`). Si cambias la interfaz, sube
-  `VERSION` en `motor/src/lib.rs` y `VERSION_INTERFAZ` en `editor/src/nucleo/motor.ts`.
+  `VERSION` en `motor/src/lib.rs` (solo ahí: `scripts/build.mjs` la inyecta como `__VERSION_MOTOR__` en el editor y en el worker de
+  Personajes; nadie fija la versión a mano). `node scripts/prueba_version_motor.mjs` lo comprueba (también en la imagen y en CI).
