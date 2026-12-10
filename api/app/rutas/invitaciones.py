@@ -4,8 +4,10 @@
   registro esté cerrado (cuenta.py, registro con `invitacion`).
 - Del administrador, sin proyecto: solo permiten crear una cuenta.
 
-Cada enlace puede caducar (días) y tener un máximo de usos; se puede revocar. Del token solo se guarda el SHA-256, así que el
-enlace completo se devuelve una sola vez, al crearlo.
+Cada enlace puede caducar (días) y tener un máximo de usos; se puede revocar. Se busca por el SHA-256 del token; además va
+cifrado con la clave del servidor (`cifrado.py`) para poder mostrar y copiar el enlace siempre, solo a quien lo puede gestionar (el
+admin los de registro; el dueño los de su mapa). Los creados antes de la migración 024 no lo tienen: se ofrece «crear uno igual».
+Un enlace de registro dice con qué rol y permisos por sección entra la cuenta (`cuenta_rol`, `cuenta_permisos`).
 """
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,17 +15,39 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import config, correo, db
+from .. import cifrado, config, correo, db, permisos
 from ..seguridad import _hash_token, exigir_rol, parsear_uuid, usuario_actual, usuario_admin
 from .proyectos import _fila as _fila_base
 import json as _json
+
+
+PARA = "invitacion"
 
 
 def _fila(r):
     d = _fila_base(r)
     if isinstance(d.get("usado_por"), str):
         d["usado_por"] = _json.loads(d["usado_por"])
+    if isinstance(d.get("cuenta_permisos"), str):
+        d["cuenta_permisos"] = _json.loads(d["cuenta_permisos"])
+    d.pop("token_cifrado", None)
+    token = cifrado.descifrar(r["token_cifrado"], PARA) if "token_cifrado" in r.keys() else None
+    d["recuperable"] = token is not None
+    if token:
+        d["token"], d["ruta"] = token, "/invitacion/" + token
     return d
+
+
+def _permisos_validos(p: dict | None) -> dict:
+    """Permisos propios de una cuenta: solo secciones y niveles que existen; vacío o None = «como el rol»."""
+    limpio = {}
+    for sec, niv in (p or {}).items():
+        if niv in (None, ""):
+            continue
+        if sec not in permisos.SECCIONES or niv not in permisos.SECCIONES[sec][1]:
+            raise HTTPException(400, {"error": f"Permiso no válido: {sec} = {niv}.", "code": "invalid_argument"})
+        limpio[sec] = niv
+    return limpio
 
 router = APIRouter(prefix="/api", tags=["invitaciones"])
 
@@ -36,6 +60,7 @@ RANGO = {"editor": 2, "lector": 1}
 
 SQL_FICHA = """
 SELECT i.id, i.proyecto_id, i.rol, i.nota, i.creado, i.expira, i.usos_max, i.usos, i.revocada, i.acceso_dias, u.nombre AS creado_por_nombre,
+       i.token_cifrado, i.cuenta_rol, i.cuenta_permisos,
        coalesce((SELECT json_agg(json_build_object('id', x.id, 'nombre', x.nombre, 'email', x.email, 'fecha', iu.creado) ORDER BY iu.creado)
                  FROM invitaciones_usos iu JOIN usuarios x ON x.id = iu.usuario_id WHERE iu.invitacion_id = i.id), '[]') AS usado_por,
        CASE WHEN i.revocada IS NOT NULL THEN 'revocada'
@@ -63,6 +88,9 @@ class CambioInvitacion(BaseModel):
     acceso_dias: int | None = Field(default=None, ge=1, le=3650)
     acceso_sin_plazo: bool = False
     reactivar: bool = False                                      # deshace la revocación
+    nota: str | None = Field(default=None, max_length=120)
+    cuenta_rol: str | None = Field(default=None, pattern="^(editor|lector)$")   # solo enlaces de registro
+    cuenta_permisos: dict[str, str | None] | None = None                       # solo enlaces de registro (sustituye los anteriores)
 
 
 class NuevaInvitacionRegistro(BaseModel):
@@ -70,16 +98,24 @@ class NuevaInvitacionRegistro(BaseModel):
     usos_max: int | None = Field(default=1, ge=1, le=1000)
     nota: str = Field(default="", max_length=120)
     email: str | None = Field(default=None, max_length=254)
+    cuenta_rol: str = Field(default="editor", pattern="^(editor|lector)$")
+    cuenta_permisos: dict[str, str | None] = Field(default_factory=dict)
 
 
-async def _crear(usuario, proyecto_id, rol, dias, usos_max, nota, acceso_dias=None):
+class RehacerInvitacion(BaseModel):
+    revocar_vieja: bool = False
+
+
+async def _crear(usuario, proyecto_id, rol, dias, usos_max, nota, acceso_dias=None, cuenta_rol=None, cuenta_permisos=None, expira=None):
     token = secrets.token_urlsafe(18)
-    expira = datetime.now(timezone.utc) + timedelta(days=dias) if dias else None
+    if expira is None and dias:
+        expira = datetime.now(timezone.utc) + timedelta(days=dias)
     async with db.pool.acquire() as con:
         iid = await con.fetchval(
-            "INSERT INTO invitaciones (token_hash, proyecto_id, rol, creado_por, nota, expira, usos_max, acceso_dias) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-            _hash_token(token), proyecto_id, rol, usuario["id"], nota.strip(), expira, usos_max, acceso_dias)
+            "INSERT INTO invitaciones (token_hash, token_cifrado, proyecto_id, rol, creado_por, nota, expira, usos_max, acceso_dias, "
+            "cuenta_rol, cuenta_permisos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) RETURNING id",
+            _hash_token(token), cifrado.cifrar(token, PARA), proyecto_id, rol, usuario["id"], nota.strip(), expira, usos_max, acceso_dias,
+            cuenta_rol, _json.dumps(cuenta_permisos or {}))
         fila = await con.fetchrow(SQL_FICHA + "WHERE i.id = $1", iid)
     return _fila(fila) | {"token": token, "ruta": "/invitacion/" + token}
 
@@ -141,7 +177,8 @@ async def crear_de_registro(datos: NuevaInvitacionRegistro, request: Request, us
     email = _email_valido(datos.email) if datos.email else None
     if email and not config.CORREO_ACTIVO:
         raise HTTPException(400, {"error": "Este servidor no tiene el correo configurado: copia el enlace y envíalo tú.", "code": "failed_precondition"})
-    ficha = await _crear(usuario, None, None, datos.dias, 1 if email else datos.usos_max, datos.nota or (email or ""))
+    ficha = await _crear(usuario, None, None, datos.dias, 1 if email else datos.usos_max, datos.nota or (email or ""),
+                         cuenta_rol=datos.cuenta_rol, cuenta_permisos=_permisos_validos(datos.cuenta_permisos))
     if email:
         ficha["enviado"] = await enviar_invitacion(request, usuario, ficha, email)
     return ficha
@@ -172,7 +209,7 @@ async def cambiar(iid: str, datos: CambioInvitacion, usuario=Depends(usuario_act
     """Extender o cambiar un enlace: caducidad, usos, plazo del acceso que da o reactivarlo. Quien lo creó, el dueño o el admin."""
     i = parsear_uuid(iid)
     async with db.pool.acquire() as con:
-        fila = await con.fetchrow("SELECT i.creado_por, p.dueno_id FROM invitaciones i LEFT JOIN proyectos p ON p.id = i.proyecto_id WHERE i.id = $1", i) if i else None
+        fila = await con.fetchrow("SELECT i.creado_por, i.proyecto_id, p.dueno_id FROM invitaciones i LEFT JOIN proyectos p ON p.id = i.proyecto_id WHERE i.id = $1", i) if i else None
         if fila is None or usuario["id"] not in (fila["creado_por"], fila["dueno_id"]) and not usuario["es_admin"]:
             raise HTTPException(404, {"error": "Esa invitación no existe.", "code": "not_found"})
         if datos.sin_caducidad:
@@ -189,15 +226,45 @@ async def cambiar(iid: str, datos: CambioInvitacion, usuario=Depends(usuario_act
             await con.execute("UPDATE invitaciones SET acceso_dias = $2 WHERE id = $1", i, datos.acceso_dias)
         if datos.reactivar:
             await con.execute("UPDATE invitaciones SET revocada = NULL WHERE id = $1", i)
+        if datos.nota is not None:
+            await con.execute("UPDATE invitaciones SET nota = $2 WHERE id = $1", i, datos.nota.strip())
+        if datos.cuenta_rol is not None or datos.cuenta_permisos is not None:
+            if fila["proyecto_id"] is not None or not usuario["es_admin"]:
+                raise HTTPException(400, {"error": "El rol y los permisos de la cuenta solo se eligen en los enlaces de registro.", "code": "invalid_argument"})
+            if datos.cuenta_rol is not None:
+                await con.execute("UPDATE invitaciones SET cuenta_rol = $2 WHERE id = $1", i, datos.cuenta_rol)
+            if datos.cuenta_permisos is not None:
+                await con.execute("UPDATE invitaciones SET cuenta_permisos = $2::jsonb WHERE id = $1", i, _json.dumps(_permisos_validos(datos.cuenta_permisos)))
         f = await con.fetchrow(SQL_FICHA + "WHERE i.id = $1", i)
     return _fila(f)
+
+
+@router.post("/invitaciones/{iid}/rehacer", status_code=201)
+async def rehacer(iid: str, datos: RehacerInvitacion, usuario=Depends(usuario_actual)):
+    """Enlace nuevo con lo mismo que otro (nota, rol, permisos, caducidad y los usos que le quedaban). Sirve para los enlaces viejos, que
+    no se pueden volver a mostrar. Si se pide, revoca el anterior."""
+    i = parsear_uuid(iid)
+    async with db.pool.acquire() as con:
+        v = await con.fetchrow("SELECT i.*, p.dueno_id FROM invitaciones i LEFT JOIN proyectos p ON p.id = i.proyecto_id WHERE i.id = $1", i) if i else None
+    if v is None or not (usuario["es_admin"] if v["proyecto_id"] is None else usuario["id"] in (v["creado_por"], v["dueno_id"])):
+        raise HTTPException(404, {"error": "Esa invitación no existe.", "code": "not_found"})
+    quedan = None if v["usos_max"] is None else max(1, v["usos_max"] - v["usos"])
+    expira = v["expira"] if v["expira"] and v["expira"] > datetime.now(timezone.utc) else None
+    dias = None if v["expira"] is None or expira else 7    # caducado: le da 7 días
+    permisos_v = v["cuenta_permisos"]
+    ficha = await _crear(usuario, v["proyecto_id"], v["rol"], dias, quedan, v["nota"], v["acceso_dias"], v["cuenta_rol"],
+                         _json.loads(permisos_v) if isinstance(permisos_v, str) else permisos_v, expira)
+    if datos.revocar_vieja:
+        async with db.pool.acquire() as con:
+            await con.execute("UPDATE invitaciones SET revocada = coalesce(revocada, now()) WHERE id = $1", i)
+    return ficha
 
 
 # ───────────────────────── Abrir y aceptar un enlace ─────────────────────────
 async def buscar(con, token: str):
     """Invitación válida con los datos que ve quien abre el enlace, o None."""
     return await con.fetchrow(
-        "SELECT i.id, i.proyecto_id, i.rol, i.acceso_dias, u.nombre AS invita, p.nombre AS proyecto, p.descripcion, p.plantilla "
+        "SELECT i.id, i.proyecto_id, i.rol, i.acceso_dias, i.cuenta_rol, i.cuenta_permisos, u.nombre AS invita, p.nombre AS proyecto, p.descripcion, p.plantilla "
         "FROM invitaciones i JOIN usuarios u ON u.id = i.creado_por LEFT JOIN proyectos p ON p.id = i.proyecto_id "
         "WHERE i.token_hash = $1 AND " + VALIDA, _hash_token(token))
 
@@ -206,7 +273,7 @@ async def consumir(con, token: str, usuario_id):
     """Gasta un uso y da acceso al proyecto (dentro de la transacción de quien llama). Devuelve la invitación o None si ya no vale.
     Nunca baja el rol de quien ya es miembro (un enlace de «solo ver» no quita la edición a un editor)."""
     inv = await con.fetchrow("UPDATE invitaciones i SET usos = usos + 1 WHERE i.token_hash = $1 AND " + VALIDA +
-                             " RETURNING i.id, i.proyecto_id, i.rol, i.acceso_dias", _hash_token(token))
+                             " RETURNING i.id, i.proyecto_id, i.rol, i.acceso_dias, i.cuenta_rol, i.cuenta_permisos", _hash_token(token))
     if inv:
         await con.execute("INSERT INTO invitaciones_usos (invitacion_id, usuario_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", inv["id"], usuario_id)
     if inv and inv["proyecto_id"]:
@@ -232,7 +299,16 @@ async def ver_enlace(token: str):
         raise HTTPException(404, NO_VALIDA)
     return {"tipo": "proyecto" if inv["proyecto_id"] else "registro", "invita": inv["invita"], "proyecto": inv["proyecto"],
             "descripcion": inv["descripcion"] or "", "plantilla": inv["plantilla"], "rol": inv["rol"], "acceso_dias": inv["acceso_dias"],
-            "registro_abierto": config.REGISTRO_ABIERTO}
+            "registro_abierto": config.REGISTRO_ABIERTO,
+            "cuenta": None if inv["proyecto_id"] else resumen_cuenta(inv["cuenta_rol"], inv["cuenta_permisos"])}
+
+
+def resumen_cuenta(rol, propios) -> dict:
+    """Lo que podrá hacer quien se registre con un enlace de registro: rol y nivel efectivo por sección."""
+    if isinstance(propios, str):
+        propios = _json.loads(propios)
+    falso = {"rol": rol or "editor", "permisos": propios or {}, "es_admin": False}
+    return {"rol": falso["rol"], "permisos": permisos.todos(falso)}
 
 
 @router.post("/invitacion/{token}/aceptar")
