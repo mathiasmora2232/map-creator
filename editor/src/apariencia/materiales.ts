@@ -178,6 +178,16 @@
     const pr = A.propsDe(k); if (!pr || !String(pr.material || '').startsWith('u:')) return null;
     return material(pr.material.slice(2), color);
   }
+  /* suelo con material del catálogo para exportar: el material entero ya hecho (textura + mapeo en metros), sin esperar a la cola de la
+     vista ni mirar la calidad. Solo si la pieza lleva el color del suelo (las rayas de una calle siguen siendo pintura). */
+  const matsSuelo = new Map<any, any>();
+  function materialSuelo(o?, color?) {
+    if (!o || !SUELOS.has(A.tipoBase(o.tipo)) || !o.datos || !AUTO[o.datos.material] || !window.OOMatPro) return null;
+    if (color && String(color).toLowerCase() !== String(o.datos.color || '').toLowerCase()) return null;
+    const mat = o.datos.material, k = mat + '|' + o.datos.color; let mt = matsSuelo.get(k); if (mt) return mt;
+    const a = AUTO[mat]; mt = OOMatPro.construirMaterial({ patron: a.patron, color: o.datos.color || A.MATERIALES[mat].c, escala: a.escala, rugosidad: a.rugosidad == null ? 1 : a.rugosidad, mapeo: 'mundo', relieve: 1.2 });
+    mt.name = 'oo_suelo_' + mat; matsSuelo.set(k, mt); return mt;
+  }
   function listaExport() { return propios().map(([id, m]) => ({ id: 'u:' + id, nombre: m.nombre, color: m.color, textura: m.textura ? ((A.efectivos('assets').get(m.textura) || {}).archivo || null) : null, rugosidad: m.rugosidad, metal: m.metal, emision: m.emision, emision_intensidad: m.emisionInt, opacidad: m.opacidad, escala_uv: m.escalaUV, preset: m.preset || null, patron: m.patron || null, mapeo: m.mapeo || 'cara', escala_m: m.escala || null, rotacion_uv: m.rotacionUV || 0, relieve: m.relieve == null ? null : m.relieve, normal: m.normal ? ((A.efectivos('assets').get(m.normal) || {}).archivo || null) : null, suciedad: m.suciedad || 0, desgaste: m.desgaste || 0 })); } /* (2.1 pro f4) campos nuevos, añadidos al final */
-  window.OOMateriales = { material, materialExport, listaExport, editor, asignar, especiales: () => especiales, pintarTab };
+  window.OOMateriales = { material, materialExport, materialSuelo, listaExport, editor, asignar, especiales: () => especiales, pintarTab };
 })();

@@ -27,3 +27,22 @@ En la columna «Hoy en main», «Sigue» quiere decir que el problema estaba en 
 | 11 | Lógica del juego solo en el nombre; nombres cortados | **Sigue** | `limpio()` corta el nombre del nodo a 60 caracteres. No hay campos de juego. | El nombre completo va en `oo_nombre` y el corte sube a 120. Rust (`nucleo/src/juego.rs`) saca del nombre y de los comportamientos un bloque `juego` con campos (rol, clase, vida, comportamiento, llave, requiere_llave, activa_con_llave, apertura, abierta). En Unity queda en `MapCreatorDatos` como campos. |
 | 12 | Faltan luces, ambiente y portal | **Sigue** | Rust no leía `KHR_lights_punctual`, así que las luces del GLB se perdían en FBX y unitypackage. No se exportaba el ambiente. | Rust lee las luces y las pasa al manifiesto (`luces`). Los materiales emisivos de los objetos con nombre de brasero, antorcha o fuego dan además una luz puntual. Va un bloque `ambiente` (hora, sol o luna con dirección e intensidad, color ambiente, niebla y cielo). El rol `objetivo_final`/`portal` sale de los nombres («corona», «portal», «salida»). El importador crea las luces y ajusta el ambiente. |
 | 13 | Importador pesado | **Sigue** | Un prefab por objeto (hasta 500), `MeshCollider` en todo, shader por defecto y escena aparte. | Prefabs por objeto opcionales (apagados por defecto). Colisión solo en suelos, muros, escaleras y objetos grandes, nunca en vegetación ni en adornos chicos. Material con colores de vértice para el terreno. La escena se crea solo si se pide. |
+
+## Resultado en la rama `exportar-unity`
+
+Todo lo de la columna «Arreglo» está hecho. `node editor/pruebas/prueba_exportar_unity.mjs <url>` lo comprueba en una exportación
+real: 32 comprobaciones sobre el `.glb` y el `.unitypackage`, todas bien. Las pruebas de Rust (`cargo test` en `nucleo/`) cubren:
+- `png`: escribir y volver a leer;
+- `terreno`: horneado, material compartido y pendiente;
+- `juego`: los nombres del informe, que no invente roles y la prioridad de `props.juego`;
+- `gltf`: luces y colores rotos;
+- `unitypackage`: el manifiesto entero con terreno en ladera, llave, brasero, escalera con rampa, luz y ambiente; además, una llave en llano no avisa;
+- `lib`: el FBX quita la pieza de colisión y el paquete de Unity la deja.
+
+Lo que queda a medias, a propósito:
+- **2:** con el mapa del castillo no se pudo reproducir la causa exacta (aquí los modelos sí cargan). El arreglo cubre los dos casos posibles, modelo que tarda y modelo que falla, y nunca deja una caja. Si vuelve a pasar, la pista y el manifiesto dicen cuáles faltaron.
+- **7:** solo los modelos nuevos o vueltos a guardar llevan `BarraVida` aparte. Los que ya existen tienen la barra fundida en la malla hasta que se abran y se guarden en el creador.
+- **8:** solo se avisa, en la consola de Unity y en `avisos` del manifiesto; no se mueve nada. Falta en el editor: avisar al colocar y comprobar que se puede llegar desde el inicio.
+- **9:** el hueco entre escalera y piso ya lo avisa el revisor de la obra. La rampa cubre las escaleras v2; las viejas (sin `v`) no la llevan.
+- **12:** el portal o final sale del nombre («corona», «portal», «salida»). Para marcarlo a mano se usa `props.juego.rol`.
+- **13:** el importador en C# no se pudo compilar aquí (no hay Unity). Se revisó a mano y solo usa API de Unity 2021 o más nuevo.
