@@ -115,3 +115,6 @@ declare var OOMejoras: any;
 declare var OOColor: { realista: boolean } | undefined;
 declare var OOMini: any;
 declare var OOSinGraficos: any;
+
+/* versión de la interfaz de motor.wasm: la pone scripts/build.mjs desde motor/src/lib.rs */
+declare const __VERSION_MOTOR__: number;
