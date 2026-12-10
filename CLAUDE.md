@@ -63,7 +63,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
 - Cuenta → Conexiones (`sitio/src/panel/vistas/conexiones.ts`): «Conectar con Claude» abre
   `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Map%20Creator&connectorUrl=<OO_URL_PUBLICA>/mcp` (el diálogo
-  sale rellenado; mismo enlace que Saldo Vivo) y el comando de Claude Code va sin token (OAuth con `/mcp`). Prueba: `node sitio/pruebas/prueba_conexiones_nav.mjs <url>`.
+  sale rellenado; mismo enlace que Saldo Vivo) y el comando de Claude Code va sin token (OAuth con `/mcp`); además ChatGPT, Codex y Gemini
+  con su configuración exacta y botón Copiar. Prueba: `node sitio/pruebas/prueba_conexiones_nav.mjs <url>`.
+- ChatGPT, Codex y Gemini CLI (docs/MCP.md → «Otros clientes»): `iss` anunciado, vueltas loopback con cualquier puerto, `resource`
+  opcional, cupo de registros aparte para chatgpt.com/claude.ai/Google y esquemas sin `anyOf`/`null` (`esquema_compatible` en
+  `mcp_servidor.py`: una herramienta nueva sale así sola). Prueba: `api/pruebas/prueba_mcp_clientes.py` (como `prueba_oauth.py`).
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
 - Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las
