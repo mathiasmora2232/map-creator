@@ -3,7 +3,7 @@
 import { api, aviso, esc } from '../comun';
 import { $, $$ } from '../dom';
 import type { Plantilla, Sesion } from '../tipos';
-import { abrirCompartir, abrirRegistro, operarEnlace, plazoMiembro, revocarEnlace } from './dialogos/compartir';
+import { abrirCompartir, operarEnlace, plazoMiembro, revocarEnlace } from './dialogos/compartir';
 import { abrirMenuProyecto, accion, alternarFavorito, cerrarMenu, menuAbierto } from './dialogos/menu';
 import { abrirNuevo } from './dialogos/nuevo';
 import { abrirPublicar } from './dialogos/publicar';
@@ -88,6 +88,7 @@ document.addEventListener('click', e => {
     case 'pl-borrar': if (confirm('¿Borrar esta plantilla? Los mapas ya creados con ella no cambian.')) api('/api/plantillas/' + id, { method: 'DELETE' }).then(recargarYMostrar('Plantilla borrada.')).catch(fallo); break;
     case 'plazo-miembro': plazoMiembro(b, id); break;
     case 'inv-op': operarEnlace(b, id); break;
+    case 'inv-copiar': copiar(location.origin + (b.dataset.ruta || '')); break;
     case 'revocar': revocarEnlace(b, id); break;
     case 'pestana-cuenta': ponerPestanaCuenta(b.dataset.t || 'perfil'); vistaCuenta(); break;
     case 'tema': aplicarTema(b.dataset.t); guardarPref({ tema: b.dataset.t === 'sistema' ? null : b.dataset.t as 'claro' | 'oscuro' }).then(vistaCuenta); break;
@@ -102,8 +103,6 @@ document.addEventListener('click', e => {
     case 'dos-pasos': $('#formDosPasos').hidden = false; $('#formDosPasos').clave_actual.focus(); break;
     case 'cancelar-dos-pasos': $('#formDosPasos').hidden = true; break;
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
-    case 'copiar-registro': copiar(($('#registroUrl') as HTMLInputElement).value); break;
-    case 'nuevo-registro': abrirRegistro(); break;
     default: if (!clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b) && !clicPiezas(a, id)) clicBiblioteca(a, id, b);
   }
 });

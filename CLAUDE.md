@@ -239,7 +239,17 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `prueba_admin.py`). En el MCP el middleware solo ve la sección «mcp»: cada herramienta se registra con `@herramienta` (no `@mcp.tool`)
   y declara sus secciones en `PERMISOS_HERRAMIENTAS` (`mcp_servidor.py`; sin entrada no arranca). Vale también para el chat del panel, que
   no pasa por el middleware, y lo que escribe queda en el registro (`mcp_herramienta`). Prueba: `prueba_mcp_permisos.py`. La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
-- Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
+- Exportar e importar se hacen en el navegador: el servidor no los puede frenar. En el editor (modo nube) el permiso lo da
+  `OOPuedeExportar()` (`local.ts`, desde `/api/cuenta/yo`; vale «no» hasta saberlo) y lo preguntan todas las descargas e importaciones
+  (`descargar` de `exportar.ts` y de `terreno.ts`, prefabs, cambios del juego, `archivosNivel`); el botón solo se ve con
+  `html.puede-exportar`. Una descarga nueva del mapa tiene que preguntarlo también.
+- Panel: `sitio/src/panel/vistas/admin.ts` (usuarios, roles, ficha), `admin_enlaces.ts` (enlaces de registro con QR) y `admin_comun.ts`
+  (chips y permisos efectivos, misma cuenta que `permisos.nivel`); guía de uso en `docs/ADMIN.md`.
+- Enlaces de invitación: el token va también cifrado (`api/app/cifrado.py`, AES-GCM, clave `OO_CLAVE_SERVIDOR` o
+  `<OO_DIR_ARCHIVOS>/.clave_servidor`) para volver a mostrarlo; se sigue buscando por `token_hash`. Los de registro llevan `cuenta_rol` y
+  `cuenta_permisos` (migración 024), que aplica `registro` en `cuenta.py`; nunca «admin». Pruebas: `prueba_enlaces_registro.py` y
+  `node sitio/pruebas/prueba_admin_enlaces_nav.mjs <url> [capturas]`.
+- Pruebas de sesiones y administración: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
 ## Portada, miniaturas y pantallas

@@ -70,6 +70,7 @@ declare var OONiveles: any;
 declare var OONotas: any;
 declare var OONotasEditor: any;
 declare var OONube: any;
+declare var OOPuedeExportar: (() => boolean) | undefined;
 declare var OOParedes: any;
 declare var OOParedesCalc: any;
 declare var OOParedesPuntos: any;

@@ -600,3 +600,5 @@ details.zona input[type=color]{width:30px;height:26px}
 .nube-juego-t b{color:var(--fg3,var(--fg2));font-weight:400}.nube-juego-t small{opacity:.7}
 .nube-nivel-ir{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--fg);text-decoration:none;font-size:15px;line-height:1}
 .nube-nivel-ir:hover{background:var(--hover)}.nube-nivel-ir.off{opacity:.25}
+/* Modo nube: «Exportar» solo con el permiso de la cuenta (html.puede-exportar, local.ts); mientras no se sabe, oculto */
+html.modo-nube:not(.puede-exportar) #bExportar{display:none!important}
