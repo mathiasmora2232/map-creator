@@ -165,6 +165,12 @@
     if (pt.f === 'l') { const d = o.datos || {}; m.decompose(_p, _q, _s); return { f: 'l', p: [r4(_p.x), r4(_p.y), r4(-_p.z)], c: hex(pt.c || '#ffe8b0'), alcance: +d.alcance || 10, energia: +d.intensidad || 1 }; }
     if (pt.f === 't') { const x = trs(m); return { f: 't', texto: String(pt.texto || ''), p: x.p, q: x.q, w: r3(+pt.w || 1), h: r3(+pt.h || 0.3), fg: hex(pt.fg || '#ffffff'), bg: hex(pt.bg || '#1f5a3a') }; }
     if (pt.f === 'poly') { if (!pt.pts || pt.pts.length < 3) return null; const p2 = Object.assign({}, pt, { m }); return { f: 'm', v: triangulosPoly(p2), k: mats.k(descMat(o, pt, mp)) }; }
+    if (pt.f === 'def' && pt.geo) {   /* «deformar caja» (construccion/deformar.ts): sus triángulos tal cual */
+      let geo = pt.geo.clone(); if (geo.index) geo = geo.toNonIndexed();
+      geo.applyMatrix4(aUnity(corr ? new T.Matrix4().multiplyMatrices(corr, pt.mg) : pt.mg));
+      const a = geo.attributes.position.array, v = new Array(a.length); for (let j = 0; j < a.length; j++) v[j] = r4(a[j]);
+      geo.dispose(); return { f: 'm', v, k: mats.k(descMat(o, pt, mp)) };
+    }
     if (pt.oculta && pt.modelo) {
       const M = window.OOModelos && OOModelos.modelos[pt.modelo];
       if (M && !out.modelos[pt.modelo]) { const pz = piezasModelo(pt.modelo); if (pz) out.modelos[pt.modelo] = pz; }

@@ -490,8 +490,12 @@ function partesMundo(o?) {
     if (pt.f === 't') lsz.set(pt.w, pt.h, 0.02); else lsz.set(Math.max(1e-4, Math.abs(pt.s[0])), Math.max(1e-4, Math.abs(pt.s[1])), Math.max(1e-4, Math.abs(pt.s[2])));
     pt.m = new M4().multiplyMatrices(Mo, new M4().compose(lp, lq, lsz));
   }
+  /* «deformar caja» (datos.deformar): las partes pasan a mallas propias (f: 'def', construccion/deformar.ts); después de construir */
+  if (o.datos && o.datos.deformar && window.OODeformar) { try { parts = OODeformar.partes(o, parts, Mo); } catch (err) { console.warn('deformar', err); } }
   return parts;
 }
+/* partes que no van en las mallas instanciadas: textos, polígonos y deformadas (se dibujan aparte en crearExtras) */
+const sinInst = (pt?) => pt.f === 't' || pt.f === 'poly' || pt.f === 'def';
 function visibleNuevo(o?) {
   if (o.tipo === 'nota' && !verNotas) return false;
   if (ocultos.has('n' + o.id)) return false;
@@ -515,6 +519,12 @@ function crearExtras(o?) {
       _c.set(pt.c || '#cccccc'); if (selSet.has('n' + o.id)) _c.lerp(RESALTE, 0.45);
       const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: _c.clone(), clippingPlanes: [clip], polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, transparent: !!pt.t, opacity: pt.t ? 0.42 : 1, depthWrite: !pt.t, side: pt.lm ? THREE.DoubleSide : THREE.FrontSide })); /* (2.1 pro f3) cubiertas transparentes */
       mesh.matrixAutoUpdate = false; mesh.matrix.copy(pt.m); mesh.receiveShadow = !pt.t; mesh.castShadow = !pt.t && (pt.lm || (pt.grosor || 0.03) > 0.02); /* también los pisos: la planta de arriba da sombra a la de abajo */ if (pt.t) mesh.renderOrder = 2;
+      mesh.userData.key = 'n' + o.id; grupoFormas.add(mesh); o.formas.push(mesh);
+    }
+    else if (pt.f === 'def' && pt.geo) {   /* «deformar caja»: malla propia con sus vértices (construccion/deformar.ts) */
+      _c.set(pt.c || '#cccccc'); if (selSet.has('n' + o.id)) _c.lerp(RESALTE, 0.45);
+      const mesh = new THREE.Mesh(pt.geo, new THREE.MeshLambertMaterial({ color: _c.clone(), clippingPlanes: [clip], transparent: !!pt.t, opacity: pt.t ? 0.42 : 1, depthWrite: !pt.t }));
+      mesh.matrixAutoUpdate = false; mesh.matrix.copy(pt.mg); mesh.receiveShadow = !pt.t; mesh.castShadow = !pt.t; if (pt.t) mesh.renderOrder = 2;
       mesh.userData.key = 'n' + o.id; grupoFormas.add(mesh); o.formas.push(mesh);
     }
   }
@@ -556,14 +566,14 @@ function renderTodo() {
   const need = { boxH: 0, boxO: 0, boxT: 0, sph: 0, cylO: 0, cylT: 0, luz: 0 };
   for (let i = 0; i < N; i++) P[i].cortes = null;
   for (const [i, info] of huecosOrig) { if (P[i].del) continue; P[i].cortes = partesCorteOriginal(i, info); need[P[i].mesh] += P[i].cortes.length; }
-  for (const o of nuevos.values()) { o.partes = visibleNuevo(o) ? partesMundo(o) : []; for (const pt of o.partes) if (pt.f !== 't' && pt.f !== 'poly') need[mallaDe(pt)]++; }
+  for (const o of nuevos.values()) { o.partes = visibleNuevo(o) ? partesMundo(o) : []; for (const pt of o.partes) if (!sinInst(pt)) need[mallaDe(pt)]++; }
   const marcasN = verNotas ? notasMarcas : []; need.sph += marcasN.length;
   for (const k in M) { const m = M[k]; const total = m.base + need[k]; if (total > m.cap) recrearMalla(k, total + 4000); m.used = m.base; }
   for (let i = 0; i < N; i++) if (P[i].cortes) for (const ct of P[i].cortes) ct.s = M[ct.k].used++;
   for (let i = 0; i < N; i++) escribirPieza(i);
   for (const o of nuevos.values()) {
     o.slots = [];
-    for (const pt of o.partes) { if (pt.f === 't' || pt.f === 'poly') continue; const k = mallaDe(pt); const s = M[k].used++; o.slots.push([k, s]); escribirInst(k, s, pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true); }
+    for (const pt of o.partes) { if (sinInst(pt)) continue; const k = mallaDe(pt); const s = M[k].used++; o.slots.push([k, s]); escribirInst(k, s, pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true); }
     crearExtras(o);
   }
   for (const mk of marcasN) {
@@ -588,12 +598,12 @@ function renderNuevo(o?) {
   const b = tipoBase(o.tipo);
   if (b === 'muro' || b === 'puerta' || b === 'ventana' || b === 'hueco' || !o.slots || sinT.length !== o.slots.length || sinT.some((p?, j?) => mallaDe(p) !== o.slots[j][0])) { renderTodo(); return; }
   o.partes = partes; let j = 0;
-  for (const pt of partes) { if (pt.f === 't' || pt.f === 'poly') continue; const [k, s] = o.slots[j++]; escribirInst(k, s, pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true); }
+  for (const pt of partes) { if (sinInst(pt)) continue; const [k, s] = o.slots[j++]; escribirInst(k, s, pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true); }
   crearExtras(o); marcarActualizado();
 }
 function pintarEntidad(key?) {
   if (key[0] === 'p') { const i = +key.slice(1); if (P[i]) escribirPieza(i); }
-  else if (key[0] === 'n') { const o = nuevos.get(key.slice(1)); if (o && o.slots) { let j = 0; for (const pt of o.partes) { if (pt.f === 't' || pt.f === 'poly') continue; const sl = o.slots[j++]; if (sl) escribirInst(sl[0], sl[1], pt.m, new THREE.Color(pt.c || '#cccccc'), key, true); } if (o.formas && o.formas.length) crearExtras(o); } }
+  else if (key[0] === 'n') { const o = nuevos.get(key.slice(1)); if (o && o.slots) { let j = 0; for (const pt of o.partes) { if (sinInst(pt)) continue; const sl = o.slots[j++]; if (sl) escribirInst(sl[0], sl[1], pt.m, new THREE.Color(pt.c || '#cccccc'), key, true); } if (o.formas && o.formas.length) crearExtras(o); } }
 }
 
 /* contorno de selección y cotas */
@@ -772,7 +782,7 @@ function recomputeParcial(lista?) {
   }
   if (window.OOEscaleras && OOEscaleras.abrirHuecos) for (const o of OOEscaleras.abrirHuecos(nuevos)) rehechos.add(o);
   for (const o of rehechos) {
-    o.partes = visibleNuevo(o) ? partesMundo(o) : []; const inst = o.partes.filter((pt?) => pt.f !== 't' && pt.f !== 'poly');
+    o.partes = visibleNuevo(o) ? partesMundo(o) : []; const inst = o.partes.filter((pt?) => !sinInst(pt));
     const igual = o.slots.length === inst.length && inst.every((pt?, j?) => mallaDe(pt) === o.slots[j][0]);
     if (!igual) {
       for (const [k, s] of o.slots) { ponerMat(M[k], s, CERO); M[k].owner[s] = undefined; }

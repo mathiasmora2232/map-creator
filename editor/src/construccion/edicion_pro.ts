@@ -82,10 +82,11 @@
   document.head.appendChild(css);
   function pintarAviso() {
     if (pm) aviso.innerHTML = `<span>✎ <b>Editar puntos</b> · ${A.esc(A.nombreEntidades(['n' + pm.id]) || 'forma')} · doble clic en un lado añade · <kbd>Supr</kbd> quita</span><button data-ed="salir-puntos">Listo (Esc)</button>`;
+    else if (dm) aviso.innerHTML = `<span>◇ <b>Deformar caja</b> · ${A.esc(A.nombreEntidades(['n' + dm.id]) || 'objeto')} · arrastra una esquina · <kbd>Mayús</kbd> en altura</span><button data-ed="salir-deformar">Listo (Esc)</button>`;
     else if (gAb) aviso.innerHTML = `<span>⧉ <b>Dentro del grupo</b> «${A.esc(gAb.nombre)}» · un clic elige una pieza · lo de fuera no se toca</span><button data-ed="salir-grupo">Salir del grupo (Esc)</button>`;
-    aviso.hidden = !pm && !gAb;
+    aviso.hidden = !pm && !gAb && !dm;
   }
-  aviso.addEventListener('click', (e: any) => { const b = e.target.closest('[data-ed]'); if (!b) return; if (b.dataset.ed === 'salir-puntos') salirPuntos(); else if (b.dataset.ed === 'salir-grupo') salirGrupo(); });
+  aviso.addEventListener('click', (e: any) => { const b = e.target.closest('[data-ed]'); if (!b) return; if (b.dataset.ed === 'salir-puntos') salirPuntos(); else if (b.dataset.ed === 'salir-deformar') salirDeformar(); else if (b.dataset.ed === 'salir-grupo') salirGrupo(); });
 
   /* ═════════════ 1. caja de escalado ═════════════ */
   let caja: any = null;     // {O, q, qi, mn, mx, keys}
@@ -318,6 +319,74 @@
     A.seleccionar(['n' + id]); entrarPuntos('n' + id); return 'n' + id;
   }
 
+  /* ═════════════ 2b. deformar caja (Tab en un objeto que no es suelo ni techo) ═════════════
+     Las 8 esquinas de su caja: arrastrar mueve una en planta, con Mayús en altura. La cuenta es del motor (op `deformar`, la misma del
+     MCP: editar_vertices); el dibujo, construccion/deformar.ts. «Recto» la quita. */
+  let dm: any = null;       // {id, sel}
+  const NO_DEFORMA = ['puerta', 'ventana', 'hueco', 'trampilla', 'luz', 'nota', 'cota', 'vegetacion'];
+  const puedeDeformar = (o: any) => !!o && !POLI.includes(tb(o.tipo)) && !NO_DEFORMA.includes(tb(o.tipo)) && !(o.datos && Array.isArray(o.datos.plantas));
+  const objDm = () => (dm ? nv().get(dm.id) : null);
+  function operarUno(o: any, op: any): any {
+    const r = window.OOMotor ? OOMotor.operar({ mapa: '', objetos: [{ id: o.id, tipo: o.tipo, datos: o.datos, props: o.props || {}, capa: o.capa || 'General' }], operaciones: [Object.assign({ ids: [o.id] }, op)] }) : null;
+    if (!r) { A.pista('Deformar necesita el motor (motor.wasm) y no cargó: recarga la página.'); return null; }
+    if (!r.ok) { A.pista(r.error || 'No se pudo deformar.'); return null; }
+    const c = (r.objetos || []).find((x: any) => x.id === o.id); return c && c.despues ? c.despues.datos : null;
+  }
+  function entrarDeformar(k?: string): boolean {
+    k = k || (A.sel.length === 1 ? A.sel[0] : ''); if (!k || k[0] !== 'n') return false;
+    const o = nv().get(k.slice(1)); if (!puedeDeformar(o) || !window.OODeformar) { A.pista('Deformar caja: elige un objeto añadido (muro, torre, caja, modelo…).'); return false; }
+    salirPuntos(); if (paredesPts()) OOParedesPuntos.salir(); dm = { id: o.id, sel: -1 }; A.tc.detach(); pintarAviso(); pintarDm(); pintarPanelDm();
+    if (window.OOAsas) OOAsas.actualizar();   // fuera las asas de los extremos del muro (asas.ts): se quedaban con el arrastre
+    A.marcar(); return true;
+  }
+  function salirDeformar() { if (!dm) return; dm = null; limpiarAsas(); lineas.visible = false; panel.hidden = true; A.etqVivas = []; pintarAviso(); A.colocarPivote(); programar(); if (window.OOAsas) OOAsas.actualizar(); }
+  const ARISTAS = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  function pintarDm(es?: any[]) {
+    limpiarAsas(); const o = objDm(); if (!o) { salirDeformar(); return; }
+    const e = es || OODeformar.esquinas(o);
+    e.forEach((p: any, i: number) => ponerAsa({ tipo: 'vdef', i, pos: p.clone(), color: i === dm.sel ? 0xffe14d : 0x35c6ff, px: i === dm.sel ? 12 : 10, bola: true }));
+    pintarLineas(ARISTAS.flatMap(([i, j]) => [[e[i].x, e[i].y, e[i].z], [e[j].x, e[j].y, e[j].z]]));
+  }
+  function pintarPanelDm() {
+    const o = objDm(); if (!o) { panel.hidden = true; return; }
+    const e = OODeformar.esquinas(o), i = dm.sel, p = e[i], hay = !!OODeformar.deformacion(o.datos);
+    panel.innerHTML = `<h4>Deformar caja</h4>
+      ${p ? `<div class="fila"><b>Esquina ${i}</b><label>X <input type="number" step="0.05" data-dfe="x" value="${r3(p.x)}"></label><label>Y <input type="number" step="0.05" data-dfe="y" value="${r3(p.y)}"></label><label>Z <input type="number" step="0.05" data-dfe="z" value="${r3(p.z)}"></label></div>`
+        : '<p class="ayuda">Clic en una esquina para elegirla y escribir su posición.</p>'}
+      <div class="fila"><button data-dfb="recto" ${hay ? '' : 'disabled'}>Recto (quitar la deformación)</button></div>
+      <p class="ayuda">Arrastra una esquina para moverla en planta; con <kbd>Mayús</kbd>, en altura. Tab o Esc para salir.</p>`;
+    panel.hidden = false;
+  }
+  function deformarA(i: number, p: any, guardar: string | null, d0?: any): boolean {
+    const o = objDm(); if (!o) return false;
+    const base = d0 ? Object.assign({}, o, { datos: d0 }) : o;
+    const datos = operarUno(base, { op: 'deformar', esquina: i, x: r3(p.x), y: r3(p.y), z: r3(p.z) }); if (!datos) return false;
+    ponerDatos(o, datos, guardar); return true;
+  }
+  panel.addEventListener('change', (e: any) => {
+    const k = e.target.dataset.dfe; if (!k || !dm) return; const o = objDm(); const p = OODeformar.esquinas(o)[dm.sel]; if (!p) return;
+    const v = parseFloat(e.target.value); if (!isFinite(v)) return; const q = p.clone(); (q as any)[k] = v;
+    if (deformarA(dm.sel, q, 'Mover una esquina')) { pintarDm(); pintarPanelDm(); }
+  });
+  panel.addEventListener('click', (e: any) => {
+    const b = e.target.closest('[data-dfb]'); if (!b || !dm) return; const o = objDm(); if (!o) return;
+    const datos = operarUno(o, { op: 'deformar', quitar: true }); if (!datos) return;
+    ponerDatos(o, datos, 'Quitar la deformación'); dm.sel = -1; pintarDm(); pintarPanelDm();
+  });
+  function moverDm(e: any) {
+    const o = objDm(); if (!o) return; const a = arr;
+    if (Math.hypot(e.clientX - a.x, e.clientY - a.y) < 3 && !a.movido) return; a.movido = true;
+    const p0 = a.asa.pos; let q: any;
+    if (e.shiftKey) { const t = puntoRecta(e, p0, new V3(0, 1, 0)); if (t == null) return; q = p0.clone(); q.y += A.AJ.ajuste ? Math.round(t / 0.05) * 0.05 : t; }
+    else {
+      const raw = A.puntoPlano(e, p0.y); if (!raw) return; q = new V3(raw.x, p0.y, raw.z);
+      if (A.AJ.ajuste) { const s = A.AJ.paso || 0.25; q.x = p0.x + Math.round((q.x - p0.x) / s) * s; q.z = p0.z + Math.round((q.z - p0.z) / s) * s; }
+    }
+    if (!deformarA(a.asa.i, q, null, a.d0)) return;
+    a.q = q; repintarLuego(false); pintarDm();
+    etq(q.clone().add(new V3(0, 0.5, 0)), `esquina ${a.asa.i} · movida ${fmt(q.distanceTo(p0))} m${e.shiftKey ? ' en altura' : ''}`);
+  }
+
   /* ═════════════ 3. dentro de un grupo ═════════════ */
   let gAb: any = null;    // {gid, nombre, miembros}
   E.bloqueos.push((k: string) => !!gAb && !gAb.miembros.has(k));
@@ -334,12 +403,14 @@
     if (e.button !== 0 || e.target !== A.dom || !asas.length || A.herramienta !== 'sel') return;
     const a = asaBajo(e); if (!a) return;
     e.stopImmediatePropagation(); e.preventDefault(); A.dom.style.cursor = 'grabbing';
+    if (dm) { const o = objDm(); if (!o) return; arr = { asa: a, dm: true, d0: clon(o.datos), x: e.clientX, y: e.clientY }; dm.sel = a.i; pintarDm(); pintarPanelDm(); return; }
     if (pm) { const o = objPm(); arr = { asa: a, pm: true, w0: ptsMundo(o), d0: clon(o.datos), x: e.clientX, y: e.clientY }; if (a.tipo === 'vertice') { pm.sel = a.i; pintarPanel(); } return; }
     const c = cajaSel(); if (!c) return; tecleo = '';
     arr = { asa: a, c, f: foto(c.keys), movido: false }; ultima = null;
   }, true);
   window.addEventListener('pointermove', (e: any) => {
     if (!arr) { if (asas.length && e.target === A.dom && A.herramienta === 'sel') { const a = asaBajo(e); A.dom.style.cursor = a ? (a.tipo === 'cara' || a.tipo === 'esquina' ? 'nwse-resize' : 'grab') : ''; } return; }
+    if (arr.dm) { moverDm(e); return; }
     if (!arr.pm) { moverCaja(e); return; }
     const o = objPm(); if (!o) return; const w = arr.w0.map((p: number[]) => p.slice()), n = w.length;
     if (Math.hypot(e.clientX - arr.x, e.clientY - arr.y) < 3 && !arr.movido) return; arr.movido = true;
@@ -356,6 +427,10 @@
   }, true);
   window.addEventListener('pointerup', (e: any) => {
     if (!arr) return; const a = arr; arr = null; A.dom.style.cursor = ''; A.ocultarInferencia(); e.stopImmediatePropagation();
+    if (a.dm) {   // se guarda una vez, al soltar (un paso de Deshacer)
+      if (a.movido && a.q) { const o = objDm(); if (o) { o.datos = a.d0; deformarA(a.asa.i, a.q, 'Mover una esquina'); } }
+      A.etqVivas = []; pintarDm(); pintarPanelDm(); return;
+    }
     if (a.pm) {
       const o = objPm(); if (!o) return;
       if (a.movido) {
@@ -371,6 +446,7 @@
   }, true);
   A.vistaEl.addEventListener('dblclick', (e: any) => {
     if (e.target !== A.dom || A.herramienta !== 'sel' || A.vista === 'caminar') return;
+    if (paredesPts() || dm) return;   // en «Puntos de pared» el doble clic parte la pared (paredes_puntos.ts), aunque esté en un grupo
     if (pm) {   // doble clic en un lado: punto nuevo ahí
       const o = objPm(); const y = yPm(o), p = A.puntoPlano(e, y); if (!p) return; const w = ptsMundo(o); let best = -1, bd = 12 * A.metrosPorPixel(p), bt = 0.5;
       w.forEach((a, i) => { const b = w[(i + 1) % w.length], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / L2)); const d = Math.hypot(a[0] + dx * t - p.x, a[1] + dz * t - p.z); if (d < bd) { bd = d; best = i; bt = t; } });
@@ -387,15 +463,20 @@
       if (arr) { const a = arr; arr = null; A.dom.style.cursor = ''; if (a.pm) { const o = objPm(); if (o) { o.datos = a.d0; A.renderNuevo(o); pintarPuntos(); } } else restaurar(a.f); A.etqVivas = []; tecleo = ''; e.stopImmediatePropagation(); programar(); return; }
       if (tecleo) { tecleo = ''; A.etqVivas = []; A.marcar(); e.stopImmediatePropagation(); return; }
       if (pm) { salirPuntos(); e.stopImmediatePropagation(); return; }
+      if (dm) { salirDeformar(); e.stopImmediatePropagation(); return; }
       if (gAb) { salirGrupo(); e.stopImmediatePropagation(); return; }
       return;
     }
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && A.herramienta === 'sel' && A.vista !== 'caminar') {
       if (pm) { salirPuntos(); e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (A.sel.length === 1 && A.sel[0][0] === 'n' && puedePuntos(nv().get(A.sel[0].slice(1)))) { e.preventDefault(); e.stopImmediatePropagation(); entrarPuntos(); return; }
+      if (dm) { salirDeformar(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+      /* en un muro, Tab es «Puntos de pared» (paredes_puntos.ts): deformarlo va por el botón del inspector */
+      if (A.sel.length === 1 && A.sel[0][0] === 'n' && puedeDeformar(nv().get(A.sel[0].slice(1))) && tb(nv().get(A.sel[0].slice(1)).tipo) !== 'muro') { e.preventDefault(); e.stopImmediatePropagation(); entrarDeformar(); return; }
     }
     if (pm && (e.key === 'Delete' || e.key === 'Backspace') && pm.sel >= 0) { e.preventDefault(); e.stopImmediatePropagation(); quitarPunto(pm.sel); return; }
     if (pm && e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); salirPuntos(); return; }
+    if (dm && e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); salirDeformar(); return; }
     // medida exacta tras tirar de un asa de la caja: «40», «+20», «-1,5»; con una esquina «12x8»
     if (ultima && activaCaja()) {
       if (/^[0-9.,+\-x×]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { tecleo += e.key; e.preventDefault(); e.stopImmediatePropagation(); mostrarTecleo(); return; }
@@ -422,6 +503,7 @@
     let html = `<details class="sec" open data-sec="tamano-lado"><summary>Tamaño por lado</summary><p class="ayuda">${A.sel.length > 1 ? A.sel.length + ' cosas a la vez. ' : ''}Escribe la medida o «+20»: el lado marcado como fijo no se mueve. En la vista, modo Escalar (K): asas en caras y esquinas (Alt: desde el centro, Mayús: proporcional).</p>
       <div class="campos">${campo('x')}${campo('y')}${campo('z')}</div><div class="fila">`;
     if (puedePuntos(o1)) html += `<button data-edb="puntos" title="Tab">Editar puntos (Tab)</button>`;
+    else if (puedeDeformar(o1)) html += `<button data-edb="deformar" title="Mover las esquinas de su caja, también en altura">Deformar caja${tb(o1.tipo) === 'muro' ? '' : ' (Tab)'}</button>`;
     else if (A.sel.length === 1 && convertible(A.sel[0])) html += `<button data-edb="convertir" title="Pasa a una plataforma con puntos: mover esquinas, añadir puntos, estrella…">Convertir en polígono</button>`;
     if (g && !gAb) html += `<button data-edb="entrar" title="Doble clic">Entrar al grupo</button><button data-a="ctx-desagrupar">Desagrupar</button>`;
     if (gAb) html += `<button data-edb="salir-grupo">Salir del grupo</button>`;
@@ -436,6 +518,7 @@
   });
   document.addEventListener('click', (e: any) => {
     const b = e.target.closest && e.target.closest('[data-edb]'); if (!b) return;
+    if (b.dataset.edb === 'deformar') { entrarDeformar(); return; }
     if (b.dataset.edb === 'puntos') entrarPuntos(); else if (b.dataset.edb === 'convertir') convertir(); else if (b.dataset.edb === 'entrar') entrarGrupo(); else if (b.dataset.edb === 'salir-grupo') salirGrupo();
   });
 
@@ -445,6 +528,7 @@
   function refrescar() {
     if (arr) return;
     if (pm) { const o = objPm(); if (!o || A.sel.length !== 1 || A.sel[0] !== 'n' + pm.id || A.herramienta !== 'sel') { salirPuntos(); return; } pintarPuntos(); return; }
+    if (dm) { const o = objDm(); if (!o || A.sel.length !== 1 || A.sel[0] !== 'n' + dm.id || A.herramienta !== 'sel') { salirDeformar(); return; } pintarDm(); return; }
     pintarCaja();
   }
   ['seleccion', 'recompute', 'herramienta', 'vista', 'gizmo'].forEach(ev => E.on(ev, programar));
@@ -453,10 +537,13 @@
     escalar, exacto, /** caja de la selección: mn y mx en sus ejes (los del objeto si es uno) y, para comparar entre cambios, mundo = mn/mx + origen si no está girado */
     cajaSel: () => { const c = cajaSel(); if (!c) return null; const g = Math.abs(c.q.w) > 0.99999; return { mn: c.mn.toArray().map(r3), mx: c.mx.toArray().map(r3), o: c.O.toArray().map(r3), mundo: g ? { mn: c.mn.clone().add(c.O).toArray().map(r3), mx: c.mx.clone().add(c.O).toArray().map(r3) } : null }; }, refrescar: programar,
     /** el gizmo de escalar lo lleva la caja (editor.ts no engancha el suyo) */
-    tomaGizmo: () => activaCaja() || !!pm || paredesPts(), tapaAsas: () => !!pm || activaCaja() || paredesPts(),
+    tomaGizmo: () => activaCaja() || !!pm || !!dm || paredesPts(), tapaAsas: () => !!pm || !!dm || activaCaja() || paredesPts(),
+    entrarDeformar, salirDeformar, puedeDeformar: (k: string) => !!k && k[0] === 'n' && puedeDeformar(nv().get(k.slice(1))),
+    esquinas: () => { const o = objDm(); return o ? OODeformar.esquinas(o).map((p: any) => p.toArray().map(r3)) : null; },
+    moverEsquina: (i: number, p: number[]) => (dm ? deformarA(i, new V3(p[0], p[1], p[2]), 'Mover una esquina') && (pintarDm(), true) : false),
     convertir, convertible, entrarPuntos, salirPuntos, puntos: () => { const o = objPm(); return o ? ptsMundo(o).map(p => p.map(r3)) : null; }, moverPunto, insertarPunto, quitarPunto, forma,
     elegirPunto: (i: number) => { if (pm) { pm.sel = i; pintarPuntos(); pintarPanel(); } },
     entrarGrupo, salirGrupo, get grupoAbierto() { return gAb ? gAb.gid : null; }, dentroDeGrupo: (k: string) => !!gAb && gAb.miembros.has(k),
-    modo: () => (pm ? 'puntos' : gAb ? 'grupo' : caja ? 'escalar' : ''), asas: () => asas.map(a => ({ tipo: a.tipo, eje: a.eje, sg: a.sg, sx: a.sx, sz: a.sz, i: a.i, pos: a.pos.toArray().map(r3) })),
+    modo: () => (pm ? 'puntos' : dm ? 'deformar' : gAb ? 'grupo' : caja ? 'escalar' : ''), asas: () => asas.map(a => ({ tipo: a.tipo, eje: a.eje, sg: a.sg, sx: a.sx, sz: a.sz, i: a.i, pos: a.pos.toArray().map(r3) })),
   };
 })();

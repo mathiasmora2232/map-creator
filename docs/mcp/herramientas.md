@@ -223,7 +223,7 @@ Parámetros: **mapa**, **avisos**, desmarcar, dry_run, submapa.
 
 Imagen PNG del mapa visto desde arriba (norte arriba, este a la derecha): terreno, suelo base, huella de cada objeto coloreada por su altura y etiquetas de lo grande.
 
-Parámetros: **mapa**, x, z, radio, px, etiquetas, submapa.
+Parámetros: **mapa**, x, z, radio, px, etiquetas, capas_ocultas, submapa.
 
 ```json
 {"mapa": "<id del mapa>", "x": 0, "z": 0, "radio": 25, "px": 900}

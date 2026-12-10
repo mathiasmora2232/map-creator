@@ -31,7 +31,7 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
   async function foto(f) { const r = await cmd('browsingContext.captureScreenshot', { context: ctx }); const ruta = path.isAbsolute(f) ? f : path.join(S, f); fs.writeFileSync(ruta + '.png', Buffer.from(r.data, 'base64')); return ruta + '.png'; }
   let mal = 0; function ok(c, t, det) { console.log((c ? "BIEN  " : "FALLA ") + t + (!c && det !== undefined ? "  → " + JSON.stringify(det).slice(0, 700) : "")); if (!c) mal++; return !!c; }
   const J = `const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t);return t?JSON.parse(t):null};`;
-  async function fin() { if (errs.length) console.log('errores de la página:\n  ' + errs.slice(0, 10).join('\n  ')); console.log('fallos=' + mal); try { await cmd('session.end'); } catch { } ff.kill(); fs.rmSync(perfil, { recursive: true, force: true }); process.exit(mal ? 1 : 0); }
+  async function fin() { if (errs.length) console.log('errores de la página:\n  ' + errs.slice(0, 10).join('\n  ')); console.log('fallos=' + mal); try { await cmd('session.end'); } catch { } ff.kill(); fs.rmSync(perfil, { recursive: true, force: true }); /* las capturas sin carpeta de destino eran de usar y tirar: no dejan nada en /tmp */ fs.rmSync(S, { recursive: true, force: true }); process.exit(mal ? 1 : 0); }
   async function cuentaYMapa(nombre = 'Prueba', plantilla = 'vacio') {
     await ir('/entrar');
     return await js(J + `await pe('/api/cuenta/registro','POST',{nombre:${JSON.stringify(nombre)},email:'p'+Date.now()+Math.random().toString(36).slice(2,6)+'@prueba.test',clave:'clave-segura-1'});

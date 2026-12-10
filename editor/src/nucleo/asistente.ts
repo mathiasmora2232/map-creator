@@ -181,6 +181,7 @@
         const id = A.nuevoId() + 'a' + j; ids.push('n' + id);
         lista.push({ id, data: A.docNuevo(id, it.tipo, d, { props: { ia: true, ...(o.nombre ? { nombre: String(o.nombre).slice(0, 80) } : {}), ...(o.en_alto === true ? { libre: true } : {}) } }) });
       });
+      if (lista.length && window.OOOrdenar) OOOrdenar.ponerCapas(lista);   /* capas por tipo (construccion/ordenar.ts) */
       if (lista.length) guardarPaso(lista, 'Asistente: colocar ' + lista.length + ' objeto' + (lista.length === 1 ? '' : 's'));
       creados.push(...ids);
       return { colocados: ids.length, ids, errores, revision: await revisarIds(ids) };
@@ -292,6 +293,7 @@
         const tipo = t.tipo === 'sotano' ? 'sotano' : t.tipo === 'lisa' ? 'lisa' : '';
         nuevo('trampilla', { x: n(t.x), y: n(t.y, 0), z: n(t.z), giroY: n(t.giro, 0), sx: Math.max(0.3, n(t.ancho, tipo === 'sotano' ? 1.4 : 0.9)), sz: Math.max(0.3, n(t.largo, tipo === 'sotano' ? 1.6 : 0.9)), apertura: 0, fondo: Math.max(0.5, n(t.fondo, 2.6)), modeloTrampilla: tipo, color: col(t, '#55595e'), hoja: String(t.hoja || '#7a5a3c').slice(0, 9) }, t.nombre || (tipo === 'sotano' ? 'Puerta de sótano' : 'Trampilla'));
       });
+      if (lista.length && window.OOOrdenar) OOOrdenar.ponerCapas(lista);   /* capas por tipo (construccion/ordenar.ts) */
       if (lista.length) guardarPaso(lista, 'Asistente: construir ' + lista.length + ' pieza' + (lista.length === 1 ? '' : 's'));
       /* balcones, terrazas, pasarelas y almenas (balcones.ts): van después, porque se pegan a las paredes y pisos ya guardados (también los
          de esta llamada); se pegan solos, toman la altura del piso, abren la puerta y ponen baranda solo en los lados abiertos */
@@ -307,6 +309,7 @@
           if (r.libre != null && r.libre < 2.1) avisos.push(`${nom}: el techo o alero de encima queda a ${A.r3(r.libre)} m`);
           if (/sin salida/.test(r.que || '')) avisos.push(`${nom}: ${r.que}`);
         });
+        if (lb.length && window.OOOrdenar) OOOrdenar.ponerCapas(lb);   /* capas por tipo (construccion/ordenar.ts) */
         if (lb.length) guardarPaso(lb, 'Asistente: ' + lb.length + ' balcón(es) y salidas');
       }
       /* como al dibujar paredes a mano: si cierran un recinto, sale su habitación (con su área), en el mismo paso de deshacer */
@@ -334,10 +337,13 @@
             color: col(t, ['arco', 'medieval'].includes(modelo) ? '#4a3220' : '#f2efe8'), hoja: String(t.hoja || '#3f6b4a').slice(0, 9), muro: id, muro_alto: altoM, modeloVentana: modelo };
           const vid = A.nuevoId() + 'v' + (kv - 1); idsV.push('n' + vid); lv.push({ id: vid, data: A.docNuevo(vid, 'ventana', d, { props: { ia: true, nombre: t.nombre || 'Ventana' } }) });
         });
+        if (lv.length && window.OOOrdenar) OOOrdenar.ponerCapas(lv);   /* capas por tipo (construccion/ordenar.ts) */
         if (lv.length) { guardarPaso(lv, 'Asistente: ' + lv.length + ' ventana' + (lv.length === 1 ? '' : 's')); ids.push(...idsV); }
       }
+      let grupo: string | null = null;
+      if (ids.length && window.OOOrdenar) { try { grupo = OOOrdenar.agrupar(ids); } catch (err) { console.warn('ordenar', err); } }   /* lo construido, en un grupo */
       creados.push(...ids);
-      return { creados: ids.length, ids, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
+      return { creados: ids.length, ids, grupo: grupo || undefined, habitaciones_detectadas: habs.length || undefined, errores, avisos: avisos.length ? avisos : undefined, revision: conObra(await revisarIds(ids), ids) };
     },
     pintar_vegetacion(e) {
       if (!window.OOTerrenoPro) throw new Error('La vegetación no está disponible.');
