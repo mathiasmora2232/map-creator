@@ -51,7 +51,25 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     await cmd('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [
       { type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: boton }, { type: 'pointerUp', button: boton }] }] });
   }
-  return { S, js, hasta, foto, fotoCompleta, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, errs, get mal() { return mal; } };
+  /* arrastre de verdad (puntero) de (x0, y0) a (x1, y1) en px de la ventana, en `pasos` movimientos; teclas que se mantienen: 'Alt', 'Shift', 'Control' */
+  const TECLA = { Alt: '\uE00A', Shift: '\uE008', Control: '\uE009', Enter: '\uE007', Escape: '\uE00C', Tab: '\uE004', Backspace: '\uE003', Delete: '\uE017' };
+  async function arrastrar(x0, y0, x1, y1, { pasos = 8, mantener = [], soltar = true } = {}) {
+    const mov = []; for (let i = 1; i <= pasos; i++) mov.push({ type: 'pointerMove', x: Math.round(x0 + (x1 - x0) * i / pasos), y: Math.round(y0 + (y1 - y0) * i / pasos), duration: 30 });
+    const ptr = { type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x0), y: Math.round(y0) }, { type: 'pause', duration: 60 }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, ...mov, { type: 'pause', duration: 60 }, ...(soltar ? [{ type: 'pointerUp', button: 0 }] : [])] };
+    const acciones = [ptr];
+    if (mantener.length) { const n = ptr.actions.length; acciones.push({ type: 'key', id: 'teclas', actions: [...mantener.map(k => ({ type: 'keyDown', value: TECLA[k] || k })), ...Array.from({ length: n - mantener.length * 2 }, () => ({ type: 'pause' })), ...mantener.map(k => ({ type: 'keyUp', value: TECLA[k] || k }))] }); }
+    await cmd('input.performActions', { context: ctx, actions: acciones }); if (soltar) await cmd('input.releaseActions', { context: ctx });
+  }
+  /* suelta el botón tras un arrastre con soltar: false */
+  async function soltarRaton() { await cmd('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerUp', button: 0 }] }] }); await cmd('input.releaseActions', { context: ctx }); }
+  /* mover el ratón (sin botón) hasta x, y */
+  async function moverRaton(x, y) { await cmd('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), duration: 80 }] }] }); }
+  /* teclas de verdad: texto («+20») o nombres de TECLA («Enter») */
+  async function teclear(...partes) {
+    const acts = []; for (const t of partes) { const v = TECLA[t]; if (v) acts.push({ type: 'keyDown', value: v }, { type: 'keyUp', value: v }); else for (const c of t) acts.push({ type: 'keyDown', value: c }, { type: 'keyUp', value: c }); }
+    await cmd('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'teclado', actions: acts }] });
+  }
+  return { S, js, hasta, foto, fotoCompleta, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, arrastrar, soltarRaton, moverRaton, teclear, errs, get mal() { return mal; } };
 }
 /* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
 export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {

@@ -169,7 +169,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   - Entrar a un grupo con doble clic. Esto se mete en `colocarPivote`, `clicSeleccion` y `asas.ts` (`tomaGizmo`, `grupoAbierto`, `tapaAsas`).
   - Los grupos entran en Deshacer con `A.guardarColPaso` (no uses `guardarCol('grupos', …)` directo). Las copias de pieza llevan una
     firma (`props.pieza.f`, `rf`): con cambios locales, «Actualizar copias» no las pisa; en su panel hay «Revertir» y «Aplicar al original».
-  - Prueba: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]`.
+  - Asas de la caja y de los puntos: capa SVG encima de la vista (`.oo-asa-escala`): tamaño fijo en pantalla, borde oscuro, resaltado,
+    cursor de redimensionar y medida en vivo junto al asa. En Escalar, arrastrar el cuerpo de lo elegido escala desde el asa más cercana
+    (nunca mueve: antes, fallar el asa por un píxel movía el objeto).
+  - Pruebas: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]` y `prueba_escalar_nav.mjs <url> [capturas]` (ratón y teclado de
+    verdad con `N.arrastrar`/`N.teclear` de `navegador.mjs`; cada tipo: cubo, objeto, muro, suelo, losa, plataforma, modelo, pieza, grupo,
+    selección múltiple y planta).
 - Puntos de pared (Tab con una pared elegida): `construccion/paredes_puntos.ts` (`OOParedesPuntos`). La pared y las unidas por los
   extremos se editan como una línea: mover puntos, doble clic parte la pared (también curva), cubo verde para curvar, Supr quita un punto.
   Las cuentas son puras en `paredes_calc.ts` (`OOParedesCalc.calcular({calc: 'pared_…'})`, mismo contrato que `nucleo/src/operaciones`,
@@ -180,6 +185,16 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
   Datos: `espacio.analizar` (MCP `analizar_mapa`, op `analizar` del editor). Detalles en `docs/MCP.md`; pruebas `prueba_mejoras.py` y `.mjs`.
+
+## Rendimiento del editor
+
+- Medición y decisiones en `docs/RENDIMIENTO.md`; prueba `node editor/pruebas/prueba_rendimiento.mjs <url> [carpeta] [salida.json]` (escena grande
+  tipo castillo: ~560 objetos, 160 copias GLB, terreno con relieve, 30 luces). `api.perf` del editor guarda los tiempos del bucle por fase.
+- Las piezas de los objetos son 7 `InstancedMesh` (`M` en `editor.ts`); las copias GLB sin esqueleto, un `InstancedMesh` por malla del
+  modelo (`instanciar` en `importar.ts`). Un objeto que necesite geometría propia no puede ir en esas instancias: va como las `poly`.
+- Sombras bajo demanda (`shadowMap.autoUpdate = false`): lo que solo mueve la cámara marca `sucioCam`; lo que cambia la escena, `sucio`
+  o `A.marcar()`. Si añades un cambio de escena que solo pone `sucioCam`, la sombra queda vieja.
+- `caras_coplanares.ts` memoriza el desempate (huella exacta de las cajas): prueba `node editor/pruebas/prueba_caras_memo.mjs`.
 
 ## Personajes
 

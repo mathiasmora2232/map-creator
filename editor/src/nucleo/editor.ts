@@ -12,6 +12,8 @@ const fmt = (n?, d = 2) => { n = +n || 0; if (Math.abs(n) < Math.pow(10, -d) / 2
 const fmtInt = (n?) => Number(n).toLocaleString('es');
 const ahora = () => new Date().toISOString();
 const esperar = (ms?) => new Promise<any>((r?) => setTimeout(r, ms));
+/* tiempos del bucle por fase y de renderTodo (api.perf): docs/RENDIMIENTO.md y prueba_rendimiento.mjs */
+const perf: any = { cuadros: 0, fases: {} as Record<string, number>, peor: null, reiniciar() { this.cuadros = 0; this.fases = {}; this.peor = null; } };
 const cuadro = () => new Promise<void>((r?) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 const clon = (o?) => o == null ? o : JSON.parse(JSON.stringify(o));
 const DEG = Math.PI / 180;
@@ -146,7 +148,7 @@ let herramienta = 'sel', vista = ['3d', 'planta'].includes(ls('oo-editor-vista')
 let verCol = false, verLuces = false, verNotas = true, verRejilla = true;
 let secOn = [], secLock = [];
 let sel = [], selSet = new Set<any>(), selGrupo = null;
-let arrastre = null, pendRecompute = false, sucio = true;
+let arrastre = null, pendRecompute = false, sucio = true, sucioCam = false;   /* sucioCam: solo se movió la cámara (las sombras pueden reutilizarse) */
 let calcoArr = null, calcoSel = null, alinear = null;
 let notaTrabajo = { fotos: [] };
 let galeria = [], galeriaCargada = false, visor = { lista: [], i: 0 };
@@ -207,6 +209,7 @@ window.OOMini = {
 };
 renderer.localClippingEnabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;   /* se pide en actualizarSol cuando hace falta */
 /* (color realista, nucleo/color.ts) imagen en sRGB con mapeo de tonos ACES; la exposición compensa que ACES oscurece algo */
 if (window.OOColor && OOColor.realista) { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45; }
 const dom = renderer.domElement; dom.id = 'lienzo'; dom.tabIndex = 0; dom.setAttribute('aria-label', 'Vista 3D del mapa');
@@ -225,8 +228,8 @@ const etqOcl = new Map<string, { vis: boolean; t: number; cam: string }>(); /* e
 const tc = new THREE.TransformControls(camP, dom); tc.setSpace('local'); tc.size = 0.9; scene.add(tc);
 const ctl3 = new THREE.OrbitControls(camP, dom); ctl3.maxPolarAngle = Math.PI * 0.495; ctl3.minDistance = 1; ctl3.maxDistance = 3000; ctl3.screenSpacePanning = false;
 const ctlP = new THREE.OrbitControls(camO, dom); ctlP.enableRotate = false; ctlP.enabled = false; ctlP.minZoom = 0.02; ctlP.maxZoom = 120; ctlP.screenSpacePanning = true;
-ctl3.addEventListener('change', () => { sucio = true; });
-ctlP.addEventListener('change', () => { sucio = true; });
+ctl3.addEventListener('change', () => { sucioCam = true; });
+ctlP.addEventListener('change', () => { sucioCam = true; });
 tc.addEventListener('change', () => { sucio = true; });
 tc.addEventListener('dragging-changed', (e?) => { ctl3.enabled = !e.value && vista === '3d'; ctlP.enabled = !e.value && vista === 'planta'; });
 const pivote = new THREE.Object3D(); scene.add(pivote);
@@ -412,11 +415,14 @@ async function cargarMapa(nombre?) {
     await cuadro();
     if (mallasOn()) { ponerCarga('Cargando las mallas reales (puertas, coches, objetos)…'); await OOMallas.cargar(nombre, d); }
     construirBase(d);
-    recompute(); renderCalcos(); renderGuias(); renderCapas();
-    encuadrarInicio();
-    minimapaFondo();
-    ponerCarga(null);
-    avisar('mapa', nombre);
+    enCarga = true; renderEnCarga = 0; renderPendCarga = false;
+    try {
+      recompute(); renderCalcos(); renderGuias(); renderCapas();
+      encuadrarInicio();
+      minimapaFondo();
+      ponerCarga(null);
+      avisar('mapa', nombre);
+    } finally { enCarga = false; if (renderPendCarga) { renderPendCarga = false; renderTodo(); } }
   } catch (e) {
     console.error(e);
     ponerCarga('No se pudo cargar mapa_' + nombre + '.json (' + (e.message || e) + ').');
@@ -479,6 +485,7 @@ function escribirPieza(i?) {
 }
 function mallaDe(pt?) { if (pt.oculta) return 'boxH'; /* (2.1) caja invisible que viste modelos_juego.js */ if (pt.f === 's') return 'sph'; if (pt.f === 'l') return 'luz'; if (pt.f === 'c') return pt.t ? 'cylT' : 'cylO'; return pt.t ? 'boxT' : 'boxO'; }
 function matrizObjeto(e?, out?) { _v.set(+e.x || 0, +e.y || 0, +e.z || 0); _q.copy(qDatos(e)); _s.set(1, 1, 1); return out.compose(_v, _q, _s); }
+const _pmLocal = new M4();   /* temporal: una matriz nueva por pieza en vez de dos */
 function partesMundo(o?) {
   let parts; try { parts = construir(o); } catch (err) { console.warn(err); parts = [OO.B(0, 0.5, 0, 1, 1, 1, '#ff00ff')]; }
   const Mo = matrizObjeto(o.datos, new M4());
@@ -488,7 +495,7 @@ function partesMundo(o?) {
     if (pt.q) lq.fromArray(pt.q).normalize(); else if (pt.r) lq.setFromEuler(new THREE.Euler(pt.r[0], pt.r[1], pt.r[2])); else lq.set(0, 0, 0, 1);
     lp.fromArray(pt.p);
     if (pt.f === 't') lsz.set(pt.w, pt.h, 0.02); else lsz.set(Math.max(1e-4, Math.abs(pt.s[0])), Math.max(1e-4, Math.abs(pt.s[1])), Math.max(1e-4, Math.abs(pt.s[2])));
-    pt.m = new M4().multiplyMatrices(Mo, new M4().compose(lp, lq, lsz));
+    pt.m = new M4().multiplyMatrices(Mo, _pmLocal.compose(lp, lq, lsz));
   }
   return parts;
 }
@@ -549,8 +556,17 @@ function partesCorteOriginal(i?, info?) {
   const Mp = new M4().compose(z.p, z.q, new V3(1, 1, 1));
   return parts.map((pt?) => { const p = info.ejeX ? pt.p : [pt.p[2], pt.p[1], pt.p[0]], s = info.ejeX ? pt.s : [pt.s[2], pt.s[1], pt.s[0]]; return { k: z.mesh, m: new M4().multiplyMatrices(Mp, new M4().compose(new V3(p[0], p[1], p[2]), new Q4(), new V3(s[0], s[1], s[2]))) }; });
 }
+/* Al cargar un mapa, recompute() rehace la escena y varios avisos (capas, luces, nube, corte) pedían otras cuatro pasadas enteras
+   seguidas: durante la carga solo se hace la primera y las demás se juntan en una al terminar. renderSeq: un render programado
+   (programarRender) no se repite si ya hubo otro después. */
+let enCarga = false, renderEnCarga = 0, renderPendCarga = false, renderSeq = 0;
 function renderTodo() {
   if (!D) return;
+  if (enCarga && renderEnCarga++ > 0) { renderPendCarga = true; return; }
+  renderSeq++;
+  const t0 = performance.now(); try { renderTodoReal(); } finally { perf.renderTodo = (perf.renderTodo || 0) + 1; perf.renderTodoMs = (perf.renderTodoMs || 0) + performance.now() - t0; }
+}
+function renderTodoReal() {
   etqOcl.clear();   /* cambió la escena: lo que tapa las etiquetas se vuelve a mirar */
   const huecosOrig = prepararMuros();
   const need = { boxH: 0, boxO: 0, boxT: 0, sph: 0, cylO: 0, cylT: 0, luz: 0 };
@@ -1246,7 +1262,7 @@ function zoomCursor(e?) {
   if (vista === 'planta') {
     const antesP = puntoPlano(e, 0); camO.zoom = Math.min(120, Math.max(0.02, camO.zoom / k)); camO.updateProjectionMatrix(); camO.updateMatrixWorld();
     const desp = puntoPlano(e, 0); if (antesP && desp) { const dx = antesP.x - desp.x, dz = antesP.z - desp.z; camO.position.x += dx; camO.position.z += dz; ctlP.target.x += dx; ctlP.target.z += dz; }
-    ctlP.update(); sucio = true; return;
+    ctlP.update(); sucioCam = true; return;
   }
   if (vista !== '3d') return;
   const h = pickEvento(e, { soloVisible: true }); let p = h ? h.point : puntoPlano(e, 0);
@@ -1255,7 +1271,7 @@ function zoomCursor(e?) {
   if (dist * kk < 0.8) kk = 0.8 / dist; if (dist * kk > 3000) kk = 3000 / dist;
   camP.position.sub(p).multiplyScalar(kk).add(p); ctl3.target.sub(p).multiplyScalar(kk).add(p);
   if (camP.position.y < 0.3) { const dy = 0.3 - camP.position.y; camP.position.y += dy; ctl3.target.y += dy; }
-  ctl3.update(); sucio = true;
+  ctl3.update(); sucioCam = true;
 }
 /* teclas de cámara */
 const teclasCam = new Set<any>(), teclasToque = new Set<any>();
@@ -1879,7 +1895,7 @@ function dibujarEtiquetas() {
     if (n > 120) break;
   }
   for (let k = n; k < etqPool.length; k++) etqPool[k].style.display = 'none';
-  if (etqRepaso) { clearTimeout(etqTimer); etqTimer = setTimeout(() => { sucio = true; }, 170) as any; }   /* la cámara se movió: se repasa lo tapado al parar */
+  if (etqRepaso) { clearTimeout(etqTimer); etqTimer = setTimeout(() => { sucioCam = true; }, 170) as any; }   /* la cámara se movió: se repasa lo tapado al parar */
 }
 function dibujarRejilla() {
   const cv = $('#rejilla'), g = cv.getContext('2d'); const W = cv.width, H = cv.height; g.clearRect(0, 0, W, H);
@@ -2000,7 +2016,11 @@ function minimapaIr(e?) {
 function actualizarBrujula() { const dir = new V3(); cam.getWorldDirection(dir); let ang = 0; if (vista !== 'planta') ang = Math.atan2(dir.x, -dir.z) / DEG; $('#aguja').setAttribute('transform', 'rotate(' + (-ang).toFixed(1) + ' 30 30)'); }
 
 /* luz del sol, sombras y fondo */
-function actualizarSol() {
+/* Sombras bajo demanda: el mapa de sombra (del sol y de las luces) se vuelve a dibujar solo si cambió algo de la escena o el encuadre
+   de la sombra (centro anclado al texel, tamaño, dirección del sol, resolución). Orbitar alrededor del mismo punto o mirar alrededor
+   en Caminar reutiliza la sombra: una pasada menos de toda la escena por cuadro. */
+let claveSombra = '';
+function actualizarSol(cambioEscena = true) {
   const t = vista === 'planta' ? ctlP.target : (vista === 'caminar' ? camP.position : ctl3.target);
   const dist = vista === 'planta' ? 100 / camO.zoom : camP.position.distanceTo(ctl3.target);
   const S = Math.min(260, Math.max(18, dist * 0.9)), { texel, lejos, sesgo, normal } = OOSombras.ajuste(S, sol.shadow.mapSize.x);
@@ -2010,6 +2030,8 @@ function actualizarSol() {
   sol.shadow.bias = sesgo; sol.shadow.normalBias = normal;
   const sc = sol.shadow.camera; if (Math.abs(sc.right - S) > 0.5 || sc.far !== lejos) { sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 1; sc.far = lejos; sc.updateProjectionMatrix(); }
   if (vista !== 'planta') { cielo.position.copy(camP.position); }
+  const clave = [c.x, c.y, c.z, sc.right, sc.far, solDir.x, solDir.y, solDir.z].map((x: number) => x.toFixed(4)).join(',') + ',' + sol.shadow.mapSize.x + ',' + renderer.shadowMap.enabled;   /* redondeada: el anclaje deja ruido en el decimal 15 */
+  if (cambioEscena || clave !== claveSombra) { renderer.shadowMap.needsUpdate = true; claveSombra = clave; perf.sombras = (perf.sombras || 0) + 1; }
 }
 function aplicarFondo() {
   const arriba = new THREE.Color(AJ.fondo || '#a9c8e6'), hor = arriba.clone().lerp(new THREE.Color('#f2f4f6'), 0.6);
@@ -2035,17 +2057,24 @@ function aplicarAjustes() {
 
 /* bucle */
 let tPrev = performance.now();
+/* tiempos del bucle por fase (ms acumulados y cuadros): api.perf, para docs/RENDIMIENTO.md y prueba_rendimiento.mjs */
+let tPerf = 0;
+const fase = (n: string) => { const t = performance.now(); perf.fases[n] = (perf.fases[n] || 0) + t - tPerf; tPerf = t; };
 function bucle(t?) {
   requestAnimationFrame(bucle);
   const dt = (t - tPrev) / 1000; tPrev = t;
-  if (vista === 'caminar' && moverAndar(dt)) sucio = true;
-  if (moverCamTeclas(dt)) sucio = true;
-  if (animar(t)) sucio = true;
-  if (sucio && vista === '3d' && !anim) limitarCamara();
-  if (!sucio) return; sucio = false;
-  actualizarSol();
-  renderer.render(scene, cam);
-  dibujarRejilla(); dibujarEtiquetas(); dibujarMinimapa(); actualizarBrujula(); dibujarEscala();
+  tPerf = performance.now(); const t0Cuadro = tPerf;
+  if (vista === 'caminar' && moverAndar(dt)) sucioCam = true;
+  if (moverCamTeclas(dt)) sucioCam = true;
+  if (animar(t)) sucioCam = true;
+  if ((sucio || sucioCam) && vista === '3d' && !anim) limitarCamara();
+  fase('mover');
+  if (!sucio && !sucioCam) return;
+  const cambioEscena = sucio; sucio = sucioCam = false; perf.cuadros++;
+  actualizarSol(cambioEscena); fase('sol');
+  renderer.render(scene, cam); fase('render');
+  dibujarRejilla(); fase('rejilla'); dibujarEtiquetas(); fase('etiquetas'); dibujarMinimapa(); fase('minimapa'); actualizarBrujula(); dibujarEscala(); fase('brujula');
+  const total = performance.now() - t0Cuadro; if (!perf.peor || total > perf.peor.ms) perf.peor = { ms: +total.toFixed(1), sombras: cambioEscena || undefined, vista };
 }
 requestAnimationFrame(bucle);
 
@@ -3111,7 +3140,7 @@ async function iniciarClaude() {
 
 /* ====================== corte y filtros ====================== */
 let renderProg = false;
-function programarRender() { if (renderProg || !D) return; renderProg = true; requestAnimationFrame(() => { renderProg = false; renderTodo(); }); }
+function programarRender() { if (renderProg || !D) return; renderProg = true; const seq = renderSeq; requestAnimationFrame(() => { renderProg = false; if (renderSeq === seq) renderTodo(); }); }
 function ponerCorte(h?) {
   const cr = $('#corte'); const max = +cr.max;
   if (h == null || h >= max) { clip.constant = 1000; cr.value = String(max); $('#corteVal').textContent = 'Todo'; }
@@ -3356,7 +3385,7 @@ window.__editor = {
   nuevo: (id?) => { const o = nuevos.get(id); return o ? { tipo: o.tipo, datos: o.datos } : null; },
   libre: (x?, z?, r?) => { let n = 0; for (const k of ['boxO', 'cylO', 'sph']) { const m = M[k], bb = m.bb; for (let s = 0; s < m.mesh.count; s++) { const o = s * 6; if (bb[o] > bb[o + 3] || bb[o + 4] - bb[o + 1] < 0.05 || bb[o + 3] - bb[o] > 100 || bb[o + 5] - bb[o + 2] > 100) continue; if (bb[o] < x + r && bb[o + 3] > x - r && bb[o + 2] < z + r && bb[o + 5] > z - r) n++; } } return n; },
   ids: (tipo?) => [...nuevos.values()].filter((o?) => tipoBase(o.tipo) === tipo).map((o?) => o.id),
-  mirar: (t?, pos?) => { if (vista !== '3d') ponerVista('3d'); anim = null; ctl3.target.fromArray(t); camP.position.fromArray(pos); ctl3.update(); sucio = true; },
+  mirar: (t?, pos?) => { if (vista !== '3d') ponerVista('3d'); anim = null; ctl3.target.fromArray(t); camP.position.fromArray(pos); ctl3.update(); sucioCam = true; },
   vistaRapida, seleccionar, ponerHerramienta
 };
 /* (2.1) enganche para modelos_juego.js (mallas reales del catálogo): escena, objetos nuevos, selección, miniaturas y repintado */
@@ -3389,7 +3418,7 @@ Object.assign(window.OOEditor, {
     /* (2.1 pro) para entidades.js, anclajes.js, fundaciones.js, paredes.js, habitaciones.js e iman.js */
     hacerDeshacer, hacerRehacer, historial: () => ({ deshacer: deshacer.map((e?) => ({ etiqueta: e.etiqueta || '', t: e.t || 0, docs: e.length })), rehacer: rehacer.length }), colocarPivote, renderNuevo, animarNuevo, actualizarContorno, rayDe, pickRayo, metrosPorPixel, vistaEl,
     poligonosCerrados, detectarHabitaciones, puntosMundoHab, areaPol, areaHab, centroide, datosHabitacion, dentroPoligono, datosMuro, matPrevia, matPreviaMal, matPreviaAviso, previa, avisar, get etqVivas() { return etqVivas; }, set etqVivas(v) { etqVivas = v; }, punto3D,
-    get planoTrabajo() { return planoTrabajo; }, set planoTrabajo(v) { planoTrabajo = +v || 0; }, ponerCorte, get corte() { return clip.constant >= 999 ? null : clip.constant; }, crearCuartoRect, get parcialStats() { return parcialStats; }, huecosInstancias, compactarSiHace, /* (2.1 pro f6) */ /* (2.1 pro f3) */
+    get planoTrabajo() { return planoTrabajo; }, set planoTrabajo(v) { planoTrabajo = +v || 0; }, ponerCorte, get corte() { return clip.constant >= 999 ? null : clip.constant; }, crearCuartoRect, get parcialStats() { return parcialStats; }, perf, huecosInstancias, compactarSiHace, /* (2.1 pro f6) */ /* (2.1 pro f3) */
     /* (2.1 pro f5) transformar.js, geometria.js, jerarquia_pro.js y productividad.js */
     docModOrig, escalarSel, girarSelY, duplicar, copiar, pegar, agrupar, desagrupar, ponerGizmo, actualizarMedidas, get medidas() { return medidas; }, set medidas(v) { medidas = v; }, get tc() { return tc; }, get pivote() { return pivote; }, get grupoDeMapa() { return grupoDe; },
     get pasosDeshacer() { return deshacer; }, get pasosRehacer() { return rehacer; }, ponerEtiquetaUltima: (t?) => { const e = deshacer[deshacer.length - 1]; if (e) e.etiqueta = t; }, get pendientes() { return pendientes; }, actualizarBotonesHistorial,

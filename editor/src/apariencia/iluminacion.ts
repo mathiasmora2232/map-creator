@@ -11,7 +11,7 @@
   const MAX = 12, MAX_SOMBRA = 4;
   let verMapa = false; try { verMapa = localStorage.getItem('oo-editor-lucesmapa') === '1'; } catch (e) { }
   const grupo = new T.Group(); grupo.name = 'lucesReales'; A.scene.add(grupo);
-  const reserva = []; // luces reutilizables
+  const reserva = [], reservaFoco = []; // luces reutilizables (puntuales y focos)
   const luzDe = (o?) => { const d = o.datos; return { tipo: d.tipoLuz === 'foco' ? 'foco' : 'puntual', color: d.color || '#ffe8b0', intensidad: d.intensidad == null ? 1.2 : +d.intensidad, alcance: +d.alcance || 10, angulo: +d.angulo || 45, inclinacion: d.inclinacion == null ? 90 : +d.inclinacion, sombras: !!d.sombras, encendida: d.encendida !== false, pos: new T.Vector3(+d.x || 0, (+d.y || 0) + (+d.altura || 2.6) - 0.2, +d.z || 0), giro: (+d.giroY || 0) * A.DEG }; };
   function fuentes() {
     const l = [];
@@ -34,17 +34,24 @@
     const c = A.vista === 'planta' ? A.ctlP.target : A.vista === 'caminar' ? A.camP.position : A.ctl3.target;
     lista.sort((a?, b?) => a.pos.distanceToSquared(c) - b.pos.distanceToSquared(c));
     const usar = lista.slice(0, MAX); let sombras = 0;
-    while (grupo.children.length) reserva.push(grupo.children.pop());
+    /* se reutilizan las luces (y sus mapas de sombra) de una pasada a otra: antes se creaban 12 luces nuevas, y hasta 4 sombras cúbicas,
+       en cada cambio de la escena */
+    while (grupo.children.length) grupo.remove(grupo.children[0]);
+    let nP = 0, nS = 0;
     for (const f of usar) {
       let l;
-      if (f.tipo === 'foco') { l = new T.SpotLight(f.color, f.intensidad * 2, f.alcance, Math.min(85, f.angulo) * A.DEG, 0.35, 1.6); const dir = new T.Vector3(Math.sin(f.giro) * Math.cos(f.inclinacion * A.DEG), -Math.sin(f.inclinacion * A.DEG), Math.cos(f.giro) * Math.cos(f.inclinacion * A.DEG)); l.target.position.copy(f.pos).add(dir); grupo.add(l.target); }
-      else l = new T.PointLight(f.color, f.intensidad * 2, f.alcance, 1.6);
+      if (f.tipo === 'foco') { l = reservaFoco[nS] || (reservaFoco[nS] = new T.SpotLight()); nS++; l.angle = Math.min(85, f.angulo) * A.DEG; l.penumbra = 0.35; const dir = new T.Vector3(Math.sin(f.giro) * Math.cos(f.inclinacion * A.DEG), -Math.sin(f.inclinacion * A.DEG), Math.cos(f.giro) * Math.cos(f.inclinacion * A.DEG)); l.target.position.copy(f.pos).add(dir); grupo.add(l.target); }
+      else { l = reserva[nP] || (reserva[nP] = new T.PointLight()); nP++; }
+      l.color.set(f.color); l.intensity = f.intensidad * 2; l.distance = f.alcance; l.decay = 1.6;
       l.position.copy(f.pos); l.userData.k = f.k;
-      if (f.sombras && sombras < MAX_SOMBRA && A.AJ.sombras && A.AJ.calidad !== 'baja') { l.castShadow = true; l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002; sombras++; }
+      const conSombra = !!(f.sombras && sombras < MAX_SOMBRA && A.AJ.sombras && A.AJ.calidad !== 'baja');
+      if (conSombra) { l.castShadow = true; if (l.shadow.mapSize.x !== 512) l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002; sombras++; }
+      else if (l.castShadow) { l.castShadow = false; if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } }
       grupo.add(l);
     }
-    // cambia el número de luces: los materiales tienen que recompilarse
-    if (grupo.userData.n !== grupo.children.length) { grupo.userData.n = grupo.children.length; A.scene.traverse((o?) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m?) => { m.needsUpdate = true; }); }); }
+    // cambia el número de luces de cada tipo o de sombras: los materiales tienen que recompilarse
+    const firma = nP + ':' + nS + ':' + sombras;
+    if (grupo.userData.n !== firma) { grupo.userData.n = firma; A.scene.traverse((o?) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m?) => { m.needsUpdate = true; }); }); }
     A.marcar();
   }
   let pend = 0; const programar = () => { if (pend) return; pend = setTimeout(() => { pend = 0; actualizar(); }, 80); };
