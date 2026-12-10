@@ -24,7 +24,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import config, db, espacio, permisos, personajes as PJ, plataforma, texturas
+from . import config, db, espacio, oauth, permisos, personajes as PJ, plataforma, texturas
 from . import operaciones as OPS
 from . import piezas as PZ
 from .rutas import biblioteca as BIB
@@ -88,11 +88,15 @@ calcula el editor del navegador: quedan pedidos y se hacen al abrir el mapa (enl
 # «Error executing tool …»).
 
 class Verificador:
+    """Acepta los dos tipos de token: el personal (`mc_…`, Cuenta → Conexiones) y el de OAuth (`mco_…`, conector de claude.ai)."""
     async def verify_token(self, token: str) -> AccessToken | None:
+        if token.startswith("mco_"):
+            f = await oauth.usuario_de_acceso(token)
+            return AccessToken(token=token, client_id="oauth", scopes=[oauth.SCOPE], subject=str(f["id"]), claims={"app": f["app"]}) if f else None
         if not token.startswith("mc_"):
             return None
         u = await usuario_de_token(token)
-        return AccessToken(token=token, client_id="map-creator", scopes=[], subject=str(u["id"])) if u else None
+        return AccessToken(token=token, client_id="map-creator", scopes=[oauth.SCOPE], subject=str(u["id"])) if u else None
 
 
 # Dirección absoluta solo para quien la tiene configurada. Nunca se inventa una (localhost): sin OO_URL_PUBLICA los enlaces salen del origen
@@ -196,9 +200,13 @@ def herramienta(**opciones):
         solo_lee = bool(anot and anot.read_only_hint)
         extra = _ESCRIBE_SI.get(nombre)
         firma = inspect.signature(f)
+        # dry_run en todas las que escriben: las que no lo traen lo reciben aquí. Las de _ENSAYO_REAL se ejecutan sin escribir (lo que
+        # escribirían se junta en OPS.contexto); el resto solo comprueba permisos y acceso, y lo dice.
+        anade_dry = not solo_lee and "dry_run" not in firma.parameters
 
         @functools.wraps(f)
         async def envuelta(*a, **k):
+            dry = bool(k.pop("dry_run", False)) if anade_dry else False
             u = await _usuario()
             try:
                 args = firma.bind(*a, **k)
@@ -207,19 +215,55 @@ def herramienta(**opciones):
             except TypeError:
                 vals = dict(k)
             pide_mas = bool(extra and vals.get(extra[0]) == extra[1])
-            escribe = not solo_lee and not (extra and not pide_mas) and vals.get("dry_run") is not True
+            ensayo = dry or vals.get("dry_run") is True
+            escribe = not solo_lee and not (extra and not pide_mas) and not ensayo
             _comprobar(u, requisitos + (extra[2] if pide_mas else []))
-            r = await f(*a, **k)
+            if dry and nombre not in _ENSAYO_REAL:
+                return await _ensayo_sin_simular(nombre, vals)
+            ctx = None if solo_lee else {"via": _via(), "herramienta": nombre, "ensayo": ensayo}
+            tok = OPS.contexto.set(ctx)
+            try:
+                r = await f(*a, **k)
+            finally:
+                OPS.contexto.reset(tok)
+            if dry:
+                return {"ensayo": True, "no_se_guardo_nada": True, "cambiaria": OPS.resumen_cambios((ctx or {}).get("cambios", [])),
+                        "respuesta": r}
+            lotes = list(((ctx or {}).get("lotes") or {}).values())
+            if escribe and isinstance(r, dict) and lotes and not r.get("lote"):
+                r["lote"] = lotes[0] if len(lotes) == 1 else lotes      # para deshacer(lote) o verlo en ver_historial
             if escribe:
                 detalle = {"herramienta": nombre, "via": "asistente" if usuario_sesion.get() else "mcp"}
+                t = None if usuario_sesion.get() else get_access_token()
+                if t is not None and t.claims and t.claims.get("app"):
+                    detalle["app"] = str(t.claims["app"])[:80]      # escrituras del conector: con el nombre de la app
                 for clave in ("mapa", "proyecto", "asset", "pieza", "personaje", "juego"):
                     if isinstance(vals.get(clave), str) and vals[clave]:
                         detalle[clave] = vals[clave][:80]
                 async with db.pool.acquire() as con:
                     await auditar(con, "plataforma", "mcp_herramienta", usuario_id=u["id"], detalle=detalle)
             return r
+        if anade_dry:
+            envuelta.__signature__ = firma.replace(parameters=[*firma.parameters.values(), inspect.Parameter(
+                "dry_run", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool)])
+            envuelta.__annotations__ = {**f.__annotations__, "dry_run": bool}
         return mcp.tool(**opciones)(envuelta)
     return decorar
+
+
+# Las que se pueden ensayar de verdad: todo lo que escriben pasa por plataforma.escribir o el motor (lo junta OPS.contexto sin escribir).
+_ENSAYO_REAL = frozenset(("colocar_asset", "crear_objeto", "construir", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa",
+                          "revertir_instancia", "desvincular_instancia", "aplicar_override_a_prefab", "generar_terreno"))
+
+
+async def _ensayo_sin_simular(nombre: str, vals: dict) -> dict:
+    """dry_run de una herramienta que escribe fuera de los documentos del mapa (proyectos, assets, personajes, juegos, versiones): no se
+    llama; se comprueban los permisos (ya hechos) y el acceso al mapa si lo nombra."""
+    if isinstance(vals.get("mapa"), str) and vals["mapa"]:
+        await _mapa(vals["mapa"], vals.get("submapa") or "", escritura=nombre not in ("duplicar_mapa", "guardar_plantilla", "exportar_mapa"))
+    return {"ensayo": True, "no_se_guardo_nada": True, "herramienta": nombre, "comprobado": "permisos y acceso",
+            "nota": "Esta herramienta no simula el resultado (escribe fuera de los objetos del mapa). Llámala sin dry_run para hacerlo; "
+                    "se vuelve atrás con ver_historial y restaurar_version, restaurar_papelera o deshacer."}
 
 
 async def _usuario():
@@ -607,7 +651,7 @@ async def ver_objeto(mapa: str, ids: list[str], submapa: str = "") -> dict:
         if o:
             f["huella"] = [[round(a, 3), round(b, 3)] for a, b in o["huella"]]
             f["y0"], f["y1"] = round(o["y0"], 3), round(o["y1"], 3)
-        if isinstance(dd.get("puntos"), list):
+        if isinstance(dd.get("puntos"), list) or espacio.base_tipo(d.get("tipo")) in ("habitacion", "techo", "fundacion"):
             f["vertices_mundo"] = (await _llamar(OPS.calcular, {"calc": "mundo", "tipo": d.get("tipo") or "", "datos": dd})).get("puntos")
         enlace = pr.get("pieza") if isinstance(pr.get("pieza"), dict) else None
         if enlace:
@@ -698,6 +742,8 @@ async def _tipo_de_asset(u, pid, aid: str, hechos: dict) -> str:
     async with db.pool.acquire() as con:
         docs = await plataforma.leer_col(con, pid, "assets")
     ya = next((k for k, d in docs.items() if isinstance(d, dict) and d.get("biblioteca") == aid and d.get("tipo") == "modelo"), None)
+    if not ya and OPS.en_ensayo():
+        return ""       # ensayo: no se copia el asset al mapa (eso escribe archivos); lo dice colocar_asset
     hechos[aid] = "modelo:" + ya if ya else (await _llamar(BIB.a_proyecto, aid, str(pid), u))["tipo_para_colocar"]
     return hechos[aid]
 
@@ -721,7 +767,11 @@ async def colocar_asset(mapa: str, objetos: list[dict[str, Any]], submapa: str =
             em = em or await espacio.cargar(pid, m)
             ids += await _colocar_pieza(u, pid, m, o, j, em)
         elif o.get("asset"):
-            sueltos.append(dict(o, tipo=await _tipo_de_asset(u, pid, str(o["asset"]), hechos)))
+            t = await _tipo_de_asset(u, pid, str(o["asset"]), hechos)
+            if t:
+                sueltos.append(dict(o, tipo=t))
+            else:
+                errores.append("#%d: (ensayo) el asset %s se añadiría al mapa y se colocaría aquí" % (j, o["asset"]))
         else:
             sueltos.append(o)
     if sueltos:
@@ -789,6 +839,8 @@ async def crear_objeto(mapa: str, tipo: Literal["suelo", "techo", "plataforma", 
                         **{k: v for k, v in (("lados", lados), ("puntas", puntas), ("interno", interno), ("radio", radio), ("segmentos", segmentos)) if v is not None}})
     if material or capa:
         ops.append({"op": "editar", "ids": ids, **({"datos": {"material": material}} if material else {}), **({"capa": capa} if capa else {})})
+    if ops and OPS.en_ensayo():
+        return {"ids": ids, "despues": "se le aplicaría: " + ", ".join(o["op"] for o in ops)}
     if ops:
         try:
             await _ops(u, pid, m, ops, "crear_objeto")
@@ -886,7 +938,10 @@ def _ops_de_cambio(c: dict, i: str, d: dict, em) -> list[dict]:
     mov = {k: round(v, 4) for k, v in (("x", nx), ("y", ny), ("z", nz)) if v is not None}
     if mov:
         ops.append({"op": "mover", "ids": [i], **mov})
-    datos = dict(c["datos"]) if isinstance(c.get("datos"), dict) else {}
+    try:
+        datos = plataforma.datos_seguros(c.get("datos"), dd)
+    except HTTPException as e:
+        raise ToolError("%s: %s" % (i, _msg(e)))
     for k in ("material", "color"):
         if c.get(k):
             datos[k] = c[k]

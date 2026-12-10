@@ -54,6 +54,59 @@ def r3(v):
     return round(v, 3) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
 
 
+# Claves de `datos` que no se aceptan sueltas: la posición y el giro van por sus parámetros (x, y, z, giro), que aplican la regla del
+# terreno (una «y» dentro de datos enterraba el objeto); los extremos de un muro se calculan.
+CLAVES_FIJAS = frozenset(("id", "x", "y", "z", "giroY", "x1", "z1", "x2", "z2", "origen"))
+
+
+def _valor_seguro(v, ruta: str, hondo: int = 0):
+    if v is None or isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        if not math.isfinite(v):
+            raise error("datos.%s: no es un número finito." % ruta)
+        return v
+    if isinstance(v, str):
+        if len(v) > 2000:
+            raise error("datos.%s: texto demasiado largo (máx. 2000)." % ruta)
+        return v
+    if hondo >= 4:
+        raise error("datos.%s: demasiado anidado." % ruta)
+    if isinstance(v, list):
+        if len(v) > 500:
+            raise error("datos.%s: lista demasiado larga (máx. 500)." % ruta)
+        return [_valor_seguro(x, "%s[%d]" % (ruta, i), hondo + 1) for i, x in enumerate(v)]
+    if isinstance(v, dict):
+        return {str(k)[:60]: _valor_seguro(x, "%s.%s" % (ruta, k), hondo + 1) for k, x in list(v.items())[:100]}
+    raise error("datos.%s: tipo no válido." % ruta)
+
+
+def datos_seguros(d, base: dict | None = None) -> dict:
+    """`datos` que manda la IA, comprobados: sin claves fijas (posición, giro, id), números finitos, tamaños razonables, y del mismo
+    tipo que el valor que ya tiene el objeto (o el del catálogo): un número sigue siendo número."""
+    if not isinstance(d, dict):
+        return {}
+    if len(d) > 100:
+        raise error("datos: demasiadas claves (máx. 100).")
+    fuera = sorted(k for k in d if k in CLAVES_FIJAS)
+    if fuera:
+        raise error("datos: %s no van en datos (usa x, y, z y giro)." % ", ".join(fuera))
+    o = {}
+    for k, v in d.items():
+        k = str(k)
+        if not k or len(k) > 60:
+            raise error("datos: nombre de campo no válido.")
+        v = _valor_seguro(v, k)
+        prev = (base or {}).get(k)
+        if isinstance(prev, (int, float)) and not isinstance(prev, bool) and v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            raise error("datos.%s: tiene que ser un número." % k)
+        if k == "puntos" and v is not None:
+            if not isinstance(v, list) or len(v) < 3 or not all(isinstance(p, list) and len(p) == 2 and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in p) for p in v):
+                raise error("datos.puntos: lista de al menos 3 puntos [x, z].")
+        o[k] = v
+    return o
+
+
 def limpiar_datos(d: dict, tipo: str) -> dict:
     """= limpiarDatos() del editor para lo que se crea desde aquí (objetos y muros)."""
     o = {k: r3(v) for k, v in d.items() if v is not None}
@@ -83,7 +136,11 @@ async def leer_col(con, pid, col: str) -> dict:
 
 
 async def escribir(pid, cambios: dict[str, list[tuple[str, dict | None]]], usuario_id) -> None:
-    """cambios = {coleccion: [(doc_id, datos o None para borrar)]}, todo en una transacción; sube la versión de cada colección."""
+    """cambios = {coleccion: [(doc_id, datos o None para borrar)]}, todo en una transacción; sube la versión de cada colección.
+    Dentro de una llamada del MCP o del chat del panel va al lote de la llamada (historial, deshacer) o, en un ensayo, no se escribe."""
+    from . import operaciones
+    if await operaciones.escribir_en_llamada(pid, cambios, usuario_id):
+        return
     async with db.pool.acquire() as con, con.transaction():
         for col, docs in cambios.items():
             for doc_id, datos in docs:
@@ -222,7 +279,11 @@ async def colocar(pid, mapa: str, objetos_: list[dict], usuario) -> dict:
                 if isinstance(datos.get(k), (int, float)):
                     datos[k] = datos[k] * f
         if isinstance(o.get("datos"), dict):
-            datos.update({k: v for k, v in o["datos"].items() if k not in ("x", "z")})
+            try:
+                datos.update(datos_seguros(o["datos"], datos))
+            except HTTPException as e:
+                errores.append("#%d: %s" % (j, e.detail["error"]))
+                continue
         id_ = nuevo_id(mapa) + str(j)
         props = dict({"ia": True}, **({"nombre": str(o["nombre"])[:80]} if o.get("nombre") else {}), **({"libre": True} if o.get("en_alto") is True else {}))
         docs.append((id_, doc_nuevo(mapa, id_, it["tipo"] if it else tipo, datos, usuario["nombre"], props)))

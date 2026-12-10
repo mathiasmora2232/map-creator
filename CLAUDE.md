@@ -55,7 +55,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Los chats del editor y del creador tienen sus PROPIAS herramientas (`HERRAMIENTAS` en `asistente.py`): no las renombres con las del MCP.
   `renderizar_mapa` (`api/app/vista_planta.py`, Pillow) y `renderizar_asset` devuelven imagen: están fuera del chat del panel (`FUERA_DEL_PANEL`).
 
-- Servidor MCP en `/mcp` (`api/app/mcp_servidor.py`) con tokens de acceso personales (`tokens_api`, Cuenta → Conexiones). Las
+- Servidor MCP en `/mcp` (`api/app/mcp_servidor.py`) con tokens de acceso personales (`tokens_api`, Cuenta → Conexiones) y OAuth 2.1
+  para el conector de claude.ai (`api/app/oauth.py`, migración 020, necesita `OO_URL_PUBLICA`; tokens `mco_` solo valen en `/mcp`;
+  prueba `prueba_oauth.py`). Cada herramienta que escribe acepta `dry_run` (el envoltorio `herramienta` lo añade; las de `_ENSAYO_REAL`
+  se ejecutan sin escribir, el resto solo comprueba) y todo lo que escribe una llamada va a un lote (`operaciones.contexto`). Escenarios
+  del encargo: `prueba_mcp_completo.py`; `docs/mcp/herramientas.md` lo genera `gen_herramientas_md.py` (correrlo si cambias herramientas). Las
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.

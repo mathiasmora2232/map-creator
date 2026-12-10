@@ -1,5 +1,10 @@
 # Propuesta: catálogo de herramientas, capa compartida y OAuth (Fase 0, para aprobar)
 
+> **Estado (2026-12-09): aprobado e implementado, fases 1 a 4.** Lo que quedó de verdad está en [herramientas.md](herramientas.md) (una
+> entrada y un ejemplo por herramienta) y en `docs/MCP.md`. Diferencias con esta propuesta: una tabla más, `oauth_conexiones` (la
+> autorización de una app, de la que cuelgan sus tokens), y el `dry_run` de las herramientas que escriben fuera de los objetos del mapa
+> solo comprueba permisos y acceso.
+
 Parte del inventario (`inventario.md`) y del encargo (`ENCARGO.md`). El MCP se evoluciona: sigue en `/mcp`, sin estado, y el token
 personal `mc_…` sigue sirviendo.
 

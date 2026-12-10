@@ -363,6 +363,23 @@ fn op_escalar(e: &mut Estado, op: &Valor) -> R<Valor> {
     Ok(medida)
 }
 
+fn puntos_validos(v: &Valor) -> bool {
+    match v {
+        Valor::Lista(ps) => {
+            ps.len() >= 3
+                && ps.iter().all(|p| match p {
+                    Valor::Lista(c) => {
+                        c.len() == 2
+                            && c.iter()
+                                .all(|x| matches!(x, Valor::Num(n) if n.is_finite()))
+                    }
+                    _ => false,
+                })
+        }
+        _ => false,
+    }
+}
+
 fn op_editar(e: &mut Estado, op: &Valor) -> R<Valor> {
     let is = e.editables(&ids_de(op))?;
     let capa = match op.de("capa").texto() {
@@ -381,6 +398,14 @@ fn op_editar(e: &mut Estado, op: &Valor) -> R<Valor> {
                     continue;
                 }
                 let d = &mut e.objetos[i].o.datos;
+                if num_o(d, k).is_some()
+                    && matches!(v, Valor::Bool(_) | Valor::Lista(_) | Valor::Objeto(_))
+                {
+                    return Err(format!("datos.{}: tiene que ser un número", k));
+                }
+                if k == "puntos" && !v.es_nulo() && !puntos_validos(v) {
+                    return Err("datos.puntos: lista de al menos 3 puntos [x, z] finitos".into());
+                }
                 match v {
                     Valor::Nulo => quitar(d, k),
                     Valor::Num(_) | Valor::Texto(_)

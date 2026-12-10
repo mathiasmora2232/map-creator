@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import time
+from contextvars import ContextVar
 
 import httpx2 as httpx
 from fastapi import HTTPException
@@ -23,6 +24,57 @@ from . import db, plataforma
 URL = os.environ.get("OO_NUCLEO_URL", "http://puerta:8080").rstrip("/")
 MAX_OPERACIONES = 500
 MAX_IDS = 20000
+
+# Llamada en curso del MCP o del chat del panel (lo pone mcp_servidor.herramienta): todo lo que escribe esa llamada, por el motor o por
+# plataforma.escribir, va a UN lote del historial (se deshace entero). Con «ensayo», nada se escribe: los cambios se juntan aquí.
+#   {"via", "herramienta", "ensayo": bool, "cambios": [...], "lotes": {pid: lote}}
+contexto: ContextVar[dict | None] = ContextVar("llamada_mcp", default=None)
+
+
+def en_ensayo() -> bool:
+    c = contexto.get()
+    return bool(c and c.get("ensayo"))
+
+
+def resumen_cambios(cambios: list) -> dict:
+    """Lo que cambiaría un ensayo, en corto: cuántos documentos se crean, cambian o borran, por colección, y los ids."""
+    r: dict = {"crea": 0, "cambia": 0, "borra": 0, "por_coleccion": {}, "ids": []}
+    for col, doc_id, antes, despues in cambios:
+        k = "crea" if antes is None else "borra" if despues is None else "cambia"
+        r[k] += 1
+        r["por_coleccion"].setdefault(col, {"crea": 0, "cambia": 0, "borra": 0})[k] += 1
+        if col == "cambios" and len(r["ids"]) < 50:
+            d = despues or antes or {}
+            r["ids"].append({"id": d.get("id_objeto") or doc_id, "tipo": d.get("tipo"), "accion": k})
+    return r
+
+
+async def escribir_en_llamada(pid, cambios: dict, usuario_id) -> bool:
+    """plataforma.escribir dentro de una llamada del MCP: con ensayo junta los cambios sin escribir; si no, los escribe en el lote de la
+    llamada (con su «antes», para poder deshacer). False si no hay llamada en curso (escribe plataforma como siempre)."""
+    ctx = contexto.get()
+    if ctx is None:
+        return False
+    async with db.pool.acquire() as con, con.transaction():
+        lista = []
+        for col, docs in cambios.items():
+            for doc_id, datos in docs:
+                antes = await con.fetchval("SELECT datos FROM documentos WHERE proyecto_id = $1 AND coleccion = $2 AND doc_id = $3 FOR UPDATE",
+                                           pid, col, doc_id)
+                lista.append((col, doc_id, json.loads(antes) if antes is not None else None, datos))
+        if ctx.get("ensayo"):
+            ctx.setdefault("cambios", []).extend(lista)
+            return True
+        mapa = next((d.get("mapa") for _, _, a, d in lista for d in (d, a) if isinstance(d, dict) and isinstance(d.get("mapa"), str)), "")
+        await _escribir_con(con, pid, mapa, lista, usuario_id, ctx.get("via") or "mcp", ctx.get("herramienta") or "", _resumen_docs(lista))
+    return True
+
+
+def _resumen_docs(lista: list) -> str:
+    r = resumen_cambios(lista)
+    partes = ["%d %s" % (r[k], t) for k, t in (("crea", "nuevos"), ("cambia", "cambiados"), ("borra", "borrados")) if r[k]]
+    return ", ".join(partes) or "sin cambios"
+
 
 _cliente: httpx.AsyncClient | None = None
 _registro: tuple[float, list[dict]] | None = None
@@ -215,6 +267,10 @@ async def aplicar(pid, mapa: str, ops: list[dict], usuario, *, via: str = "mcp",
     salida = {"cambios": len(cambios), "resultados": r.get("resultados") or [], "avisos": r.get("avisos") or [], "objetos": versiones,
               "creados": [d.get("id_objeto") or k for c_, k, a, d in cambios if c_ == "cambios" and a is None and d is not None],
               "borrados": [(a.get("id_objeto") or k) for c_, k, a, d in cambios if c_ == "cambios" and d is None and a is not None]}
+    ctx = contexto.get()
+    if ctx is not None and ctx.get("ensayo"):
+        ctx.setdefault("cambios", []).extend(cambios)
+        ensayo = True
     if ensayo:
         salida["ensayo"] = True
         salida["diff"] = [{"coleccion": c, "id": k, "antes": a, "despues": d} for c, k, a, d in cambios]
@@ -234,17 +290,32 @@ async def aplicar(pid, mapa: str, ops: list[dict], usuario, *, via: str = "mcp",
 async def _escribir(pid, mapa: str, cambios: list, usuario_id, via: str, herramienta: str, resumen: str) -> int:
     """Escribe los documentos, el lote del historial y la papelera en una sola transacción."""
     async with db.pool.acquire() as con, con.transaction():
+        return await _escribir_con(con, pid, mapa, cambios, usuario_id, via, herramienta, resumen)
+
+
+async def _escribir_con(con, pid, mapa: str, cambios: list, usuario_id, via: str, herramienta: str, resumen: str) -> int:
+    """= _escribir con la transacción ya abierta. Dentro de una llamada del MCP, todo lo que escribe va al mismo lote."""
+    ctx = contexto.get()
+    lote = (ctx or {}).get("lotes", {}).get(str(pid))
+    if lote is None:
         lote = await con.fetchval(
             "INSERT INTO historial_lotes (proyecto_id, mapa, usuario_id, via, herramienta, resumen, cambios) "
             "VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id", pid, mapa, usuario_id, via if via in ("mcp", "asistente", "editor", "api") else "api",
             herramienta[:80], resumen, len(cambios))
-        for i, (colec, doc_id, antes, despues) in enumerate(cambios):
-            await con.execute("INSERT INTO historial_cambios (lote_id, orden, coleccion, doc_id, antes, despues) VALUES ($1, $2, $3, $4, $5, $6)",
-                              lote, i, colec, doc_id, _j(antes), _j(despues))
-            if colec == "cambios" and despues is None and antes is not None:
-                await con.execute("INSERT INTO papelera_objetos (proyecto_id, mapa, doc_id, datos, lote_id, usuario_id) VALUES ($1, $2, $3, $4, $5, $6)",
-                                  pid, mapa, doc_id, _j(antes), lote, usuario_id)
-        await _poner_docs(con, pid, [(c, k, d) for c, k, _, d in cambios], usuario_id)
+        base = 0
+    else:
+        base = await con.fetchval("SELECT coalesce(max(orden) + 1, 0) FROM historial_cambios WHERE lote_id = $1", lote)
+        await con.execute("UPDATE historial_lotes SET cambios = cambios + $2, resumen = left(resumen || '; ' || $3, 300) WHERE id = $1",
+                          lote, len(cambios), resumen)
+    for i, (colec, doc_id, antes, despues) in enumerate(cambios, start=base):
+        await con.execute("INSERT INTO historial_cambios (lote_id, orden, coleccion, doc_id, antes, despues) VALUES ($1, $2, $3, $4, $5, $6)",
+                          lote, i, colec, doc_id, _j(antes), _j(despues))
+        if colec == "cambios" and despues is None and antes is not None:
+            await con.execute("INSERT INTO papelera_objetos (proyecto_id, mapa, doc_id, datos, lote_id, usuario_id) VALUES ($1, $2, $3, $4, $5, $6)",
+                              pid, mapa, doc_id, _j(antes), lote, usuario_id)
+    await _poner_docs(con, pid, [(c, k, d) for c, k, _, d in cambios], usuario_id)
+    if ctx is not None and base == 0:
+        ctx.setdefault("lotes", {})[str(pid)] = lote     # (solo si salió bien: un lote de una transacción deshecha no existe)
     return lote
 
 

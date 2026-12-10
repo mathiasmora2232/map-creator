@@ -27,7 +27,7 @@ con «Mantener sesión 7 días». Límites del asistente por persona: `OO_ASISTE
 verificar el correo de las cuentas nuevas, recuperar la contraseña («¿Olvidaste tu contraseña?»), entrar en dos pasos (opcional en
 «Cuenta») y cambiar el correo, además de invitaciones y avisos (contraseña cambiada, mapa compartido). Sin `SMTP_HOST` todo eso se
 desactiva y la app sigue funcionando: las cuentas nuevas quedan verificadas. Pon `OO_URL_PUBLICA` para que los enlaces de los
-correos apunten a tu dominio. En producción las variables SMTP las inyecta el panel desde la bóveda (ver `CLAUDE.md`).
+correos apunten a tu dominio (también hace falta para conectar el MCP con OAuth desde claude.ai, ver `docs/MCP.md`). En producción las variables SMTP las inyecta el panel desde la bóveda (ver `CLAUDE.md`).
 
 **Asistente** (opcional): con `ANTHROPIC_API_KEY` aparece el botón «✦ Asistente» en el editor: le pides en lenguaje normal
 («rodea el mapa de colinas con un río», «pon bancas y farolas en la plaza») y usa las herramientas del editor (terreno procedural,

@@ -4,6 +4,7 @@ si_version. Escenarios 1 a 4 del encargo del MCP (docs/mcp/ENCARGO.md) contra un
     python api/pruebas/prueba_operaciones.py http://127.0.0.1:8077
 """
 import asyncio
+import json
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
@@ -203,6 +204,43 @@ async def main():
         comprobar(img and img[0].mime_type == "image/png" and len(img[0].data) > 1000, "renderizar_mapa devuelve un PNG", crudo.content[:1])
         crudo = await m.s.call_tool("revisar_mapa", {"mapa": pid})
         comprobar(not crudo.is_error, "revisar_mapa por defecto solo informa")
+
+        # ── fase 3: dry_run en todas, un lote por llamada, validadores
+        antes = len((await m.llamar("listar_objetos", mapa=pid))["objetos"])
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[{"tipo": "banca", "x": 30, "z": 30}], dry_run=True)
+        despues = len((await m.llamar("listar_objetos", mapa=pid))["objetos"])
+        comprobar(r.get("ensayo") and r["cambiaria"]["crea"] == 1 and antes == despues, "colocar_asset con dry_run: dice qué crearía y no crea nada", r)
+        r = await m.llamar("construir", mapa=pid, paredes=[{"x1": 20, "z1": 20, "x2": 24, "z2": 20}], pisos=[{"x": 22, "z": 22, "ancho": 4, "fondo": 4}], dry_run=True)
+        comprobar(r.get("ensayo") and r["cambiaria"]["crea"] >= 2 and len((await m.llamar("listar_objetos", mapa=pid))["objetos"]) == antes,
+                  "construir con dry_run tampoco escribe", r)
+        r = await m.llamar("crear_objeto", mapa=pid, tipo="plataforma", forma="estrella", x=25, z=25, dry_run=True)
+        comprobar(r.get("ensayo") and r["cambiaria"]["crea"] == 1, "crear_objeto con dry_run", r)
+        r = await m.llamar("crear_capa", mapa=pid, nombre="Ensayo", dry_run=True)
+        comprobar(r.get("ensayo") and "Ensayo" not in json.dumps((await m.llamar("ver_mapa", mapa=pid)).get("capas")), "crear_capa con dry_run", r)
+        n = len((await m.llamar("listar_mapas"))["mapas"])
+        r = await m.llamar("crear_mapa", nombre="No se crea", dry_run=True)
+        comprobar(r.get("ensayo") and r.get("no_se_guardo_nada") and len((await m.llamar("listar_mapas"))["mapas"]) == n,
+                  "crear_mapa con dry_run: no crea nada (y avisa que no simula)", r)
+        r = await m.llamar("borrar_mapa", mapa=pid, dry_run=True)
+        comprobar(r.get("ensayo") and "_error" not in await m.llamar("ver_mapa", mapa=pid), "borrar_mapa con dry_run no borra", r)
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[{"tipo": "banca", "x": 31, "z": 31}, {"tipo": "farola", "x": 33, "z": 31}])
+        comprobar(isinstance(r.get("lote"), int) and len(r["ids"]) == 2, "colocar_asset devuelve el lote", r)
+        d = await m.llamar("deshacer", mapa=pid, lote=r["lote"])
+        comprobar("_error" not in d and len((await m.llamar("listar_objetos", mapa=pid))["objetos"]) == antes, "deshacer(lote) quita lo colocado", d)
+        r = await m.llamar("crear_objeto", mapa=pid, tipo="plataforma", forma="estrella", x=25, z=25)
+        h = await m.llamar("ver_historial", mapa=pid)
+        comprobar(sum(1 for x in h["lotes"] if x["id"] == r.get("lote")) == 1 and isinstance(r.get("lote"), int),
+                  "crear_objeto (crear + forma) es un solo lote", r)
+        # validadores
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[{"tipo": "banca", "x": 1, "z": 1, "datos": {"y": -5}}])
+        comprobar(r.get("colocados") == 0 and "y" in " ".join(r.get("errores", [])), "una y dentro de datos no entierra nada: se rechaza", r)
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[{"tipo": "banca", "x": 1, "z": 1, "datos": {"sx": "grande"}}])
+        comprobar(r.get("colocados") == 0 and "número" in " ".join(r.get("errores", [])), "un campo numérico con texto se rechaza", r)
+        o = (await m.llamar("listar_objetos", mapa=pid))["objetos"][0]["id"]
+        r = await m.llamar("editar_objetos", mapa=pid, cambios=[{"id": o, "datos": {"giroY": 90}}])
+        comprobar("_error" in r and "giro" in r["_error"], "editar_objetos no acepta posición ni giro dentro de datos", r)
+        r = await m.llamar("aplicar_operaciones", mapa=pid, operaciones=[{"op": "editar", "ids": [o], "datos": {"sx": {"a": 1}}}])
+        comprobar("_error" in r and "número" in r["_error"], "el motor rechaza un objeto donde va un número", r)
 
 
 asyncio.run(main())

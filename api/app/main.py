@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config, db
 from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, historial, intercambio, invitaciones, juegos, personajes, piezas, plantillas, proyectos, sesiones_asistente, tokens
 from . import personajes as personajes_base
-from . import mcp_servidor
+from . import mcp_servidor, oauth
 from . import permisos
 from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, verificado
 
@@ -58,8 +58,8 @@ async def cabeceras_y_origen(request: Request, siguiente):
     - los .js y .css de /sitio se revalidan siempre (con ?v= cambian de URL en cada despliegue y sin él no se quedan viejos)."""
     if request.scope["path"] == "/mcp":   # el servidor MCP vive en /mcp/: los clientes suelen llamar sin la barra final
         request.scope["path"] = "/mcp/"
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        origen = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.scope["path"] not in ("/oauth/token", "/oauth/register", "/oauth/revoke"):
+        origen = request.headers.get("origin")   # (token, registro y revocar los llaman otras webs y clientes: llevan su propia comprobación)
         if origen and urlparse(origen).netloc != request.headers.get("host"):
             return JSONResponse({"error": "Origen no permitido", "code": "permission_denied"}, 403)
     # enlaces del MCP: salen del origen por el que entró la petición (si no hay OO_URL_PUBLICA)
@@ -75,6 +75,9 @@ async def cabeceras_y_origen(request: Request, siguiente):
             return respuesta
     respuesta = await siguiente(request)
     _cookies_sesion(request, respuesta)
+    if ruta.startswith("/mcp/") and respuesta.status_code == 401 and oauth.base():
+        respuesta.headers["WWW-Authenticate"] = oauth.www_authenticate()   # descubrimiento OAuth (RFC 9728), con el scope
+
     if usuario is not None and respuesta.status_code < 400:
         ev = permisos.evento(request.method, ruta)
         if ev:   # registro de la plataforma: quién hizo qué y cuándo
@@ -127,6 +130,8 @@ app.include_router(personajes.router)
 app.include_router(piezas.router)
 app.include_router(historial.router)
 app.include_router(tokens.router)
+app.include_router(oauth.router)
+app.include_router(oauth.conexiones)
 app.include_router(intercambio.router)
 app.include_router(juegos.carpetas)
 app.include_router(juegos.juegos)

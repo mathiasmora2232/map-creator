@@ -329,3 +329,40 @@ fn capas_por_nombre_como_el_editor() {
     assert_eq!(r.de("resultados").en(0).texto(), Some("capa--u"));
     assert_eq!(texto(despues(&r, "s"), "capa"), "Ñu");
 }
+
+#[test]
+fn editar_comprueba_los_tipos_de_datos() {
+    let base = r#"{"objetos":[{"id":"s","tipo":"fundacion","datos":{"x":0,"z":0,"sx":4,"puntos":[[0,0],[1,0],[1,1]]}}],"operaciones":"#;
+    for (ops, msg) in [
+        (
+            r#"[{"op":"editar","ids":["s"],"datos":{"sx":{"a":1}}}]"#,
+            "número",
+        ),
+        (
+            r#"[{"op":"editar","ids":["s"],"datos":{"sx":true}}]"#,
+            "número",
+        ),
+        (
+            r#"[{"op":"editar","ids":["s"],"datos":{"puntos":[[0,0],[1,0]]}}]"#,
+            "puntos",
+        ),
+        (
+            r#"[{"op":"editar","ids":["s"],"datos":{"puntos":[[0,0],[1,"a"],[2,2]]}}]"#,
+            "puntos",
+        ),
+    ] {
+        let r = correr(&format!("{}{}}}", base, ops));
+        assert!(
+            texto(&r, "error").contains(msg),
+            "{} → {}",
+            ops,
+            a_texto(&r)
+        );
+    }
+    let r = correr(&format!(
+        "{}{}}}",
+        base,
+        r#"[{"op":"editar","ids":["s"],"datos":{"sx":"+1","puntos":[[0,0],[2,0],[2,2],[0,2]]}}]"#
+    ));
+    assert!(texto(&r, "error").is_empty(), "{}", a_texto(&r));
+}

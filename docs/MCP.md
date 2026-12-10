@@ -6,6 +6,27 @@ guardar versiones, exportar e importar proyectos y usar la biblioteca. Cada herr
 
 ## Conectar
 
+### claude.ai (conector con OAuth)
+
+En claude.ai: **Ajustes → Conectores → Añadir conector personalizado**, con la dirección `https://map-creator.stellarcodestudio.com/mcp`.
+claude.ai abre Map Creator, entras con tu cuenta (el registro sigue cerrado: solo cuentas que ya existen) y aceptas la pantalla de permiso,
+que dice qué podrá hacer la app con tus permisos de ahora. No hace falta token. En **Cuenta → Conexiones** ves las apps conectadas
+(cuándo se usaron) y las quitas al momento.
+
+- Un solo permiso (`mapas`): el conector puede lo mismo que tú según el panel de administración **en cada momento**. Si un administrador te
+  quita «Mapas: editar», deja de poder editar sin tocar nada más; una cuenta suspendida corta todo.
+- Cómo está hecho (`api/app/oauth.py`, migración 020): OAuth 2.1 con descubrimiento (`/.well-known/oauth-protected-resource[/mcp]` y
+  `/.well-known/oauth-authorization-server`), registro dinámico (vueltas https o loopback, límite por IP), PKCE S256 obligatorio,
+  `resource` atado a este MCP, código de 10 minutos de un solo uso (reusarlo revoca lo que salió de él), acceso de 1 h y refresco de 60
+  días que rota (reusar uno ya cambiado revoca la conexión), revocar (RFC 7009). De los tokens solo se guarda el sha256. Los tokens de
+  OAuth (`mco_…`) solo valen en `/mcp`, no en la API REST.
+- **Necesita `OO_URL_PUBLICA`** en el servidor (las direcciones del descubrimiento salen de ahí, nunca de la cabecera Host). Sin ella,
+  OAuth queda apagado y siguen los tokens personales.
+- Lo que hace el conector queda en el registro de actividad con el nombre de la app (`oauth_conectar`, `oauth_revocar` y las escrituras).
+- Prueba: `api/pruebas/prueba_oauth.py` (flujo completo, sin red externa; ver su cabecera).
+
+### Con token (Claude Code, Claude Desktop, Cursor…)
+
 1. En el panel: **Cuenta → Conexiones (MCP) → Crear token**. Copia el token (`mc_…`): solo se ve una vez.
 2. Según el cliente:
 
@@ -23,17 +44,25 @@ claude mcp add --transport http map-creator https://map-creator.stellarcodestudi
   "args": ["-y", "mcp-remote", "https://map-creator.stellarcodestudio.com/mcp", "--header", "Authorization: Bearer mc_…"] } } }
 ```
 
-**ChatGPT y los conectores web de Claude.ai** piden OAuth para servidores remotos: todavía no está (de momento, token en cabecera).
-
 Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El mismo token sirve para la API REST
 (`Authorization: Bearer mc_…`), pero no para crear más tokens.
 
 ## Herramientas
 
-Catálogo aprobado en `docs/mcp/catalogo.md` (fase 2). El mapa se pasa siempre como `mapa` (su id); `submapa` elige un mapa interno (casi
+Catálogo aprobado en `docs/mcp/catalogo.md`; **cada herramienta con un ejemplo en [docs/mcp/herramientas.md](mcp/herramientas.md)** (lo
+genera `api/pruebas/gen_herramientas_md.py`, que además prueba los ejemplos). El mapa se pasa siempre como `mapa` (su id); `submapa` elige un mapa interno (casi
 nunca hace falta). Las escrituras de objetos van por el motor de operaciones en Rust: todo o nada, quedan como un lote del historial
 (`ver_historial`, `deshacer`), lo borrado va a la papelera (`restaurar_papelera`), `dry_run=true` dice qué cambiaría sin tocar nada y
 `si_version` ({id: v}, la `v` de `listar_objetos`/`ver_objeto`) no pisa cambios de otra persona.
+
+- **`dry_run` en todas las que escriben.** Las que tocan objetos del mapa (también `colocar_asset`, `construir`, `crear_objeto`, grupos y
+  capas) se ejecutan sin escribir: lo que escribirían lo junta `operaciones.contexto` y responden `cambiaria` (crea, cambia, borra, ids).
+  Las que escriben fuera de los objetos (mapas, assets, personajes, juegos, versiones) no se llaman: comprueban permisos y acceso, y lo dicen.
+- **Un lote por llamada.** Todo lo que escribe una llamada en un mapa, por el motor o por `plataforma.escribir`, va al mismo lote del
+  historial (con su «antes»): `lote` en la respuesta, `deshacer(lote)` o Historial del editor lo vuelve atrás entero.
+- **Validadores** (`datos_seguros` en `plataforma.py` y `op_editar` del motor): en `datos` no van la posición ni el giro (`x`, `y`, `z`,
+  `giroY`…: tienen sus parámetros con la regla del terreno), los números son finitos y siguen siendo números, `puntos` es una lista de al
+  menos 3 `[x, z]`, y la capa bloqueada no se toca.
 
 | Grupo | Herramientas |
 |---|---|
