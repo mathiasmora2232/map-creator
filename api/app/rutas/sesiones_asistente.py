@@ -1,9 +1,11 @@
 """Sesiones del asistente: conversaciones con la IA guardadas en la base, privadas de cada usuario y visibles en cualquier dispositivo.
 
-    GET  /api/asistente/sesiones?proyecto&mapa&asset&q&archivadas&limite&desde     POST  /api/asistente/sesiones
+    GET  /api/asistente/sesiones?proyecto&mapa&asset&carpeta&q&archivadas&limite&desde     POST  /api/asistente/sesiones
     GET  /api/asistente/sesiones/{id}      PATCH /api/asistente/sesiones/{id}      POST  /api/asistente/sesiones/importar
 
 Los mensajes solo los añade el servidor (rutas/encargos.py), de uno en uno y sin cambiar los anteriores.
+Carpetas y juegos (app/juegos.py): `carpeta` (id o "ninguna") filtra y mueve; una conversación nueva de un nivel o de un asset de un
+juego propio entra sola en ese juego.
 """
 import hashlib
 import json
@@ -13,7 +15,8 @@ import unicodedata
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import db
+from .. import db, permisos
+from .. import juegos as J
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api/asistente/sesiones", tags=["asistente"])
@@ -55,8 +58,10 @@ def titulo_de(contenido) -> str:
 # Las columnas de una ficha. El nombre del proyecto y del asset solo sale si el usuario puede verlos ahora ($1 = usuario).
 _FICHA = """SELECT s.id, s.origen, s.titulo, s.mapa, s.archivada, s.creado, s.actualizado, s.proyecto_id, p.nombre AS proyecto_nombre,
        p.mapa_inicial, m.rol, s.asset_id, a.nombre AS asset_nombre,
-       (SELECT count(*) FROM asistente_mensajes x WHERE x.sesion_id = s.id) AS n_mensajes
+       (SELECT count(*) FROM asistente_mensajes x WHERE x.sesion_id = s.id) AS n_mensajes,
+       s.carpeta_id, s.carpeta_vistos, c.nombre AS carpeta_nombre, c.icono AS carpeta_icono, c.es_juego AS carpeta_juego
   FROM asistente_sesiones s
+  LEFT JOIN carpetas c ON c.id = s.carpeta_id AND c.usuario_id = $1
   LEFT JOIN miembros m ON m.proyecto_id = s.proyecto_id AND m.usuario_id = $1 AND (m.expira IS NULL OR m.expira > now())
   LEFT JOIN proyectos p ON p.id = m.proyecto_id AND p.archivado IS NULL
   LEFT JOIN biblioteca_assets a ON a.id = s.asset_id AND (a.autor_id = $1 OR a.autor_id IS NULL OR a.visibilidad = 'publica')
@@ -69,7 +74,9 @@ def _ficha(f) -> dict:
             "proyecto": {"id": str(f["proyecto_id"]), "nombre": f["proyecto_nombre"], "mapa": f["mapa"] or f["mapa_inicial"],
                          "rol": f["rol"]} if f["proyecto_nombre"] else None,
             "mapa": f["mapa"] if f["proyecto_nombre"] else None,
-            "asset": {"id": str(f["asset_id"]), "nombre": f["asset_nombre"]} if f["asset_nombre"] else None}
+            "asset": {"id": str(f["asset_id"]), "nombre": f["asset_nombre"]} if f["asset_nombre"] else None,
+            "carpeta": {"id": str(f["carpeta_id"]), "nombre": f["carpeta_nombre"], "icono": f["carpeta_icono"], "juego": f["carpeta_juego"]}
+            if f["carpeta_nombre"] else None}
 
 
 async def ficha(con, sid, uid):
@@ -119,12 +126,22 @@ async def _asociar(usuario, origen, proyecto, mapa, asset):
     return pid, mapa or None, aid
 
 
+async def _carpeta(usuario, carpeta):
+    """Id de una carpeta propia (o None si se pide «ninguna»). Si es un juego, pide «Juegos: ver»."""
+    if not carpeta or carpeta == "ninguna":
+        return None
+    async with db.pool.acquire() as con:
+        f = await J.cargar(con, carpeta, usuario)
+    return f["id"]
+
+
 class Nueva(BaseModel):
     origen: str = "panel"
     titulo: str = ""
     proyecto: str | None = None
     mapa: str | None = None
     asset: str | None = None
+    carpeta: str | None = None
 
 
 class Cambio(BaseModel):
@@ -133,10 +150,12 @@ class Cambio(BaseModel):
     proyecto: str | None = None
     mapa: str | None = None
     asset: str | None = None
+    carpeta: str | None = None
 
 
 @router.get("")
-async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str | None = None, q: str = Query("", max_length=200),
+async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str | None = None, carpeta: str | None = Query(None, max_length=40),
+                q: str = Query("", max_length=200),
                 origen: str | None = Query(None, max_length=10), archivadas: bool = False, limite: int = Query(50, ge=1, le=100), desde: int = Query(0, ge=0), usuario=Depends(usuario_actual)):
     sql, args = _FICHA, [usuario["id"]]
 
@@ -150,6 +169,13 @@ async def lista(proyecto: str | None = None, mapa: str | None = None, asset: str
             if not u:
                 return {"sesiones": [], "hay_mas": False}
             sql += " AND %s = %s" % (columna, arg(u))
+    if carpeta == "ninguna":
+        sql += " AND s.carpeta_id IS NULL"
+    elif carpeta:
+        u = parsear_uuid(carpeta)
+        if not u:
+            return {"sesiones": [], "hay_mas": False}
+        sql += " AND s.carpeta_id = %s" % arg(u)
     if origen:
         sql += " AND s.origen = %s" % arg(origen)
     if mapa:
@@ -168,12 +194,15 @@ async def crear(d: Nueva, usuario=Depends(usuario_actual)):
     if d.origen not in ("panel", "editor", "creador"):
         raise error(400, "Origen no válido.", "invalid_argument")
     pid, mapa, aid = await _asociar(usuario, d.origen, d.proyecto, d.mapa, d.asset)
+    cid = await _carpeta(usuario, d.carpeta)
     titulo = limpio(d.titulo, 120)
     async with db.pool.acquire() as con:
+        if cid is None and d.carpeta != "ninguna" and permisos.puede(usuario, "juegos", "ver"):
+            cid = await J.carpeta_automatica(con, usuario["id"], pid, aid)
         if await con.fetchval("SELECT count(*) FROM asistente_sesiones WHERE usuario_id = $1", usuario["id"]) >= MAX_SESIONES:
             raise error(429, "Tienes demasiadas conversaciones.", "resource_exhausted")
-        sid = await con.fetchval("INSERT INTO asistente_sesiones (usuario_id, origen, titulo, titulo_buscar, proyecto_id, mapa, asset_id) "
-                                 "VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id", usuario["id"], d.origen, titulo, normalizar(titulo), pid, mapa, aid)
+        sid = await con.fetchval("INSERT INTO asistente_sesiones (usuario_id, origen, titulo, titulo_buscar, proyecto_id, mapa, asset_id, carpeta_id) "
+                                 "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id", usuario["id"], d.origen, titulo, normalizar(titulo), pid, mapa, aid, cid)
         return dict(_ficha(await ficha(con, sid, usuario["id"])), mensajes=[])
 
 
@@ -248,6 +277,7 @@ async def cambiar(sid: str, d: Cambio, usuario=Depends(usuario_actual)):
         pid, mapa, aid = await _asociar(usuario, "panel", proyecto, mapa, asset)
     else:
         pid, mapa, aid = f["proyecto_id"], f["mapa"], f["asset_id"]
+    cid = await _carpeta(usuario, d.carpeta) if "carpeta" in puestos else f["carpeta_id"]
     titulo = f["titulo"]
     if d.titulo is not None:
         titulo = limpio(d.titulo, 120)
@@ -255,6 +285,6 @@ async def cambiar(sid: str, d: Cambio, usuario=Depends(usuario_actual)):
             raise error(400, "El nombre no puede quedar vacío.", "invalid_argument")
     async with db.pool.acquire() as con:
         await con.execute("UPDATE asistente_sesiones SET titulo = $2, titulo_buscar = $3, proyecto_id = $4, mapa = $5, asset_id = $6, "
-                          "archivada = CASE WHEN $7::boolean IS NULL THEN archivada WHEN $7 THEN coalesce(archivada, now()) END WHERE id = $1",
-                          f["id"], titulo, normalizar(titulo), pid, mapa, aid, d.archivada)
+                          "archivada = CASE WHEN $7::boolean IS NULL THEN archivada WHEN $7 THEN coalesce(archivada, now()) END, carpeta_id = $8 WHERE id = $1",
+                          f["id"], titulo, normalizar(titulo), pid, mapa, aid, d.archivada, cid)
         return _ficha(await ficha(con, f["id"], usuario["id"]))

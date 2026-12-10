@@ -116,6 +116,7 @@ _R = [
     # exportar e importar (el editor exporta en el navegador: también se oculta allí)
     (_L, r"/api/proyectos/[^/]+/exportar", "exportar", "editar"),
     (_E, r"/api/proyectos/importar", "exportar", "editar"),
+    (_L, r"/api/juegos/[^/]+/exportar", "exportar", "editar"),                # el juego entero (lo arma el navegador)
     # MCP y tokens de acceso personal
     (_E + _L, r"/mcp(/.*)?", "mcp", "editar"),
     (_E + _L, r"/api/cuenta/tokens(/.*)?", "mcp", "editar"),
@@ -125,7 +126,10 @@ _R = [
     # mapas: crear, cambiar, borrar, compartir y todo lo que escribe el editor
     (_E, r"/api/proyectos(/.*)?", "mapas", "editar"),
     (_E, r"/api/(db|fotos|assets)(/.*)?", "mapas", "editar"),
-    # juegos y personajes (cuando existan sus rutas)
+    # carpetas sueltas (agrupan mapas, assets y conversaciones); si la carpeta es un juego, app/juegos.py pide además «Juegos»
+    (_E, r"/api/carpetas(/.*)?", ("mapas", "assets", "asistente"), "editar"),
+    (_L, r"/api/carpetas(/.*)?", "mapas", "ver"),
+    # juegos (un juego es una carpeta con niveles) y personajes (cuando existan sus rutas)
     (_E, r"/api/juegos(/.*)?", "juegos", "editar"),
     (_L, r"/api/juegos(/.*)?", "juegos", "ver"),
     (_E, r"/api/personajes(/.*)?", "personajes", "editar"),
@@ -179,6 +183,11 @@ _EV = [
     ("POST", r"/api/proyectos/[^/]+/invitaciones", "mapa_invitar"),
     ("POST", r"/api/invitaciones(/.*)?", "invitacion_crear"),
     ("DELETE", r"/api/cuenta", "cuenta_borrar"),
+    ("POST", r"/api/juegos", "juego_crear"),
+    ("DELETE", r"/api/juegos/[^/]+", "juego_borrar"),
+    ("GET", r"/api/juegos/[^/]+/exportar", "juego_exportar"),
+    ("POST", r"/api/carpetas", "carpeta_crear"),
+    ("DELETE", r"/api/carpetas/[^/]+", "carpeta_borrar"),
 ]
 EVENTOS = [(m, re.compile(p + r"/?$"), e) for m, p, e in _EV]
 
@@ -200,5 +209,6 @@ NOMBRES_EVENTOS = {
     "asset_crear": "Creó un asset", "asset_borrar": "Borró un asset", "pieza_crear": "Guardó una pieza", "pieza_borrar": "Borró una pieza",
     "pieza_publicar": "Publicó o retiró una pieza", "exportar": "Exportó un mapa", "importar": "Importó un mapa",
     "token_crear": "Creó un token de acceso (MCP)", "token_revocar": "Revocó un token de acceso", "invitacion_crear": "Creó una invitación",
-    "cuenta_borrar": "Borró su cuenta",
+    "cuenta_borrar": "Borró su cuenta", "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
+    "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",
 }

@@ -1,6 +1,9 @@
 # Juegos — diseño
 
-Estado: **propuesta para revisar**; todavía no está programada. Va antes de programar Personajes.
+Estado: **programado en parte** (rama `juegos`). Uso: `docs/JUEGOS.md`. Hecho: datos y panel, contexto `<juego>` para la IA,
+`ver_juego` / `crear_juego` / `cambiar_juego` / `anadir_al_juego`, la carpeta del juego y exportar el juego entero (cada nivel con sus
+archivos de siempre y los recursos una vez en `comun/`). Pendiente: que los objetos repetidos dentro de los niveles salgan una sola vez en
+`comun/` (hoy cada `nivel.glb` los lleva dentro), `revisar_juego`, «Del juego» en el catálogo del editor, versiones del juego y publicar.
 
 ![Ficha de un juego en el panel](img/juegos_boceto.png)
 ![El asistente dentro de un nivel, y lo que trae el zip del juego entero](img/juegos_chat_boceto.png)

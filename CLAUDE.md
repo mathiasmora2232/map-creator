@@ -158,6 +158,19 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
+## Juegos y carpetas
+
+- Un juego es una carpeta con `es_juego` (tabla `carpetas`): sus mapas (`carpeta_mapas`, con `juego` y un índice parcial: un mapa en un
+  solo juego) son los niveles en orden, y sus assets (`carpeta_assets`) los recursos; los personajes son assets de categoría «personaje».
+  Lógica en `api/app/juegos.py`; rutas `/api/juegos` y `/api/carpetas` (las dos llevan a lo mismo) en `rutas/juegos.py`; MCP:
+  `ver_juego`, `crear_juego`, `cambiar_juego`, `anadir_al_juego`.
+- Contexto para la IA: `bloque_contexto` (`<juego>` o `<carpeta>`) va dentro del `<contexto>` del mensaje del usuario en
+  `encargos._crear`, para los tres chats, solo cuando cambia; los archivos de la carpeta, una vez (`asistente_sesiones.carpeta_vistos`).
+  El prompt del sistema no cambia.
+- Exportar el juego entero: el panel (`sitio/src/panel/vistas/juegos.ts`) abre cada nivel en el editor en un marco con
+  `?exportar_juego=<formato>`; `nucleo/nube.ts` llama a `OOExportar.archivosNivel` y manda los archivos con `postMessage`; el zip se
+  arma en el panel (`sitio/src/zip.ts`). Uso: `docs/JUEGOS.md`. Pruebas: `prueba_juegos.py` y `node sitio/pruebas/prueba_juegos_panel.mjs <url>`.
+
 ## Producción
 
 - Stack `map-creator` en el VPS, publicado en https://map-creator.stellarcodestudio.com (Cloudflare Tunnel).

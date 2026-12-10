@@ -1,4 +1,4 @@
-/* Map Creator: panel del usuario (/app). Vistas por hash: #inicio, #asistente, #mapas, #compartidos, #favoritos, #plantillas, #papelera,
+/* Map Creator: panel del usuario (/app). Vistas por hash: #inicio, #asistente, #juegos, #mapas, #compartidos, #favoritos, #plantillas, #papelera,
    #atajos, #cuenta y #admin (solo administradores). Este módulo elige la vista, reparte los clics y arranca el panel. */
 import { api, aviso, esc } from '../comun';
 import { $, $$ } from '../dom';
@@ -20,12 +20,13 @@ import { vistaInicio } from './vistas/inicio';
 import { vistaLista, vistaPapelera } from './vistas/mapas';
 import { vistaPlantillas } from './vistas/plantillas';
 import { refrescarLista, vistaAsistente } from './vistas/asistente';
+import { vistaJuegos } from './vistas/juegos';
 import { clicBiblioteca, vistaBiblioteca } from './vistas/biblioteca';
 import { clicAssets, vistaAssets } from './vistas/assets';
 import { clicPiezas, vistaPiezas } from './vistas/piezas';
 import { clicConexiones } from './vistas/conexiones';
 
-const TITULOS: Record<string, string> = { inicio: 'Inicio', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
+const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
   let vista = (location.hash || '#inicio').slice(1).split('?')[0];
@@ -40,6 +41,7 @@ async function mostrar(): Promise<void> {
     else if (vista === 'assets') await vistaAssets();
     else if (vista === 'piezas') await vistaPiezas();
     else if (vista === 'asistente') await vistaAsistente();
+    else if (vista === 'juegos') await vistaJuegos();
     else if (vista === 'papelera') await vistaPapelera();
     else if (vista === 'atajos') vistaAtajos();
     else if (vista === 'cuenta') vistaCuenta();

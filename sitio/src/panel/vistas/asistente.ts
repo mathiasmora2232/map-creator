@@ -3,23 +3,26 @@
    modelos 3D nuevos con piezas. Todo el trabajo corre en el servidor (sitio/src/encargo.ts → api/app/rutas/encargos.py): aquí se crea el
    encargo y se mira su avance; sigue aunque cambies de página o cierres la pestaña, y al volver se retoma.
    Las conversaciones se guardan en la base (/api/asistente/sesiones): el servidor tiene el historial y aquí solo se manda lo nuevo.
-   #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas. */
+   #asistente?s=<id> abre una; #asistente?proyecto=<id>&mapa=<m> o ?asset=<id> enseña las de ese mapa o modelo y crea ahí las nuevas.
+   Carpetas y juegos (api/app/juegos.py): ?carpeta=<id> (o «ninguna») enseña las de esa carpeta y crea ahí las nuevas; «Mover a…» la cambia.
+   Las instrucciones, los archivos y el juego le llegan a Claude solos en el primer mensaje (y una vez más si cambian). */
 import { htmlAdjuntosDe, montarAdjuntos, type Adjuntos } from '../../adjuntos';
 import { enlazarPropuestas, htmlPropuesta, type Propuesta } from '../../mejoras';
 import { api, aviso, esc, fechaRel, urlCreador, urlMisAssets } from '../../comun';
 import { $ } from '../../dom';
 import { activo, actividad, ENC, finalDe, masNuevo, mirar, nuevaClave, pedir, type Encargo, type ErrorEncargo } from '../../encargo';
-import type { AssetBiblioteca, SesionIA } from '../../tipos';
+import type { AssetBiblioteca, Carpeta, SesionIA } from '../../tipos';
 import { cargarProyectos, principal, proyectos } from '../estado';
 import { cabecera } from '../piezas';
 
-interface Filtro { proyecto?: string; mapa?: string; asset?: string }
+interface Filtro { proyecto?: string; mapa?: string; asset?: string; carpeta?: string }
 
 const RUTA = '/api/asistente/sesiones', CONTEXTO = '<contexto>';
 let historial: any[] = [], sesion: SesionIA | null = null, lista: SesionIA[] = [], hayMas = false;
 let filtro: Filtro = {}, buscar = '', verArchivadas = false, turnoVista = 0, turnoLista = 0;
 let ocupado = false, configurado: boolean | null = null, enlazado = false;
 let encargo: Encargo | null = null, dejarDeMirar: (() => void) | null = null, adj: Adjuntos | null = null;
+let carpetas: Carpeta[] = [];
 
 const USOS: [string, string, string[]][] = [
   ['Crear mapas', 'Mapas en blanco con relieve, desde una plantilla o desde la biblioteca, ya amueblados.', [
@@ -52,6 +55,7 @@ const ETIQUETAS: Record<string, string> = {
   // las del editor y el creador (sus conversaciones también se leen aquí)
   estado_mapa: 'Mirando el mapa', construir: 'Construyendo', pintar_vegetacion: 'Pintando vegetación', medir: 'Midiendo', deshacer: 'Deshaciendo',
   ver_modelo: 'Mirando el modelo', definir_modelo: 'Cambiando el modelo',
+  ver_juego: 'Mirando el juego', crear_juego: 'Creando el juego', cambiar_juego: 'Cambiando el juego', anadir_al_juego: 'Añadiendo al juego',
 };
 function etiqueta(b: any): string {
   const e = b.input || {}, n = Array.isArray(e.objetos) ? e.objetos.length : Array.isArray(e.paredes) ? e.paredes.length : Array.isArray(e.ids) ? e.ids.length : 0;
@@ -211,6 +215,7 @@ const consulta = (): string => {
 };
 const hashFiltro = (): string => '#asistente' + (consulta() ? '?' + consulta() : '');
 const deQue = (s: SesionIA): string => [s.proyecto && s.proyecto.nombre, s.asset && s.asset.nombre].filter(Boolean).join(' · ');
+const nombreCarpeta = (c: { nombre: string; icono: string; juego?: boolean; es_juego?: boolean }): string => (c.icono || (c.juego || c.es_juego ? '🎮' : '📁')) + ' ' + c.nombre;
 
 export async function refrescarLista(mas = false): Promise<void> {
   const z = $('#chatLista'); if (!z) return;
@@ -224,7 +229,7 @@ export async function refrescarLista(mas = false): Promise<void> {
     lista = mas ? lista.concat(r.sesiones) : r.sesiones; hayMas = r.hay_mas;
   } catch (e: any) { if (t === turnoLista) z.innerHTML = `<p class="ayuda">${esc(e.message)}</p>`; return; }
   z.innerHTML = lista.map(s => `<button type="button" data-chat="abrir" data-sid="${esc(s.id)}"${sesion && s.id === sesion.id ? ' class="on" aria-current="true"' : ''}>
-      <b>${esc(s.titulo)}</b><small>${esc([deQue(s), s.origen === 'editor' ? 'en el editor' : s.origen === 'creador' ? 'en el creador' : '', fechaRel(s.actualizado)].filter(Boolean).join(' · '))}</small></button>`).join('')
+      <b>${esc(s.titulo)}</b><small>${esc([!filtro.carpeta && s.carpeta ? nombreCarpeta(s.carpeta) : '', deQue(s), s.origen === 'editor' ? 'en el editor' : s.origen === 'creador' ? 'en el creador' : '', fechaRel(s.actualizado)].filter(Boolean).join(' · '))}</small></button>`).join('')
     + (hayMas ? '<button type="button" class="chat-mas" data-chat="mas">Ver más</button>' : '')
     || `<p class="ayuda">${buscar ? 'Nada coincide.' : verArchivadas ? 'No hay archivadas.' : 'Todavía no hay conversaciones aquí.'}</p>`;
 }
@@ -233,8 +238,9 @@ function pintarCabecera(): void {
   const z = $('#chatCab'); if (!z) return;
   if (!sesion) { z.innerHTML = '<b>Conversación nueva</b>'; return; }
   const s = sesion;
-  z.innerHTML = `<b title="${esc(s.titulo)}">${esc(s.titulo)}</b>${deQue(s) ? `<span class="insignia">${esc(deQue(s))}</span>` : ''}
+  z.innerHTML = `<b title="${esc(s.titulo)}">${esc(s.titulo)}</b>${s.carpeta ? `<a class="insignia carpeta" href="#juegos?id=${esc(s.carpeta.id)}" title="Usa las instrucciones, los archivos y el contexto de ${s.carpeta.juego ? 'este juego' : 'esta carpeta'}">${esc(nombreCarpeta(s.carpeta))}</a>` : ''}${deQue(s) ? `<span class="insignia">${esc(deQue(s))}</span>` : ''}
     <span class="chat-acc"><button class="btn fantasma peq" type="button" data-chat="renombrar">Renombrar</button>
+    <button class="btn fantasma peq" type="button" data-chat="mover">Mover a…</button>
     <button class="btn fantasma peq" type="button" data-chat="asociar">Asociar…</button>
     <button class="btn fantasma peq" type="button" data-chat="archivar">${s.archivada ? 'Recuperar' : 'Archivar'}</button></span>`;
 }
@@ -271,8 +277,27 @@ async function asociar(): Promise<void> {
   d.showModal();
 }
 
+/* Mover la conversación a una carpeta o juego (o sacarla). */
+function mover(): void {
+  if (!sesion) return;
+  const s = sesion, op = (id: string, t: string): string => `<option value="${esc(id)}"${(s.carpeta?.id || 'ninguna') === id ? ' selected' : ''}>${esc(t)}</option>`;
+  const d = document.createElement('dialog'); d.className = 'dlg-asociar';
+  d.innerHTML = `<form method="dialog"><h2>Mover a…</h2>
+    <label>Carpeta o juego<select name="carpeta">${op('ninguna', '— Sin carpeta —')}${carpetas.map(c => op(c.id, nombreCarpeta(c))).join('')}</select></label>
+    <p class="ayuda">En su próximo mensaje, el asistente recibe las instrucciones y los archivos de la carpeta (y el contexto del juego).</p>
+    <div class="fila-btn"><button class="btn fantasma" value="no">Cancelar</button><button class="btn prim" value="si">Mover</button></div></form>`;
+  document.body.appendChild(d);
+  d.addEventListener('close', () => {
+    const v = ((d.querySelector('select') as HTMLSelectElement).value);
+    if (d.returnValue === 'si' && v !== (s.carpeta?.id || 'ninguna')) cambiarSesion({ carpeta: v }).then(() => aviso('Conversación movida.')).catch(e => aviso(e.message, 'err'));
+    d.remove();
+  });
+  d.showModal();
+}
+
 async function accionChat(a: string, el: HTMLElement): Promise<void> {
   if (a === 'mas') { refrescarLista(true); return; }
+  if (a === 'mover') { mover(); return; }
   if (a === 'reintentar') { enviar(); return; }
   if (a === 'asociar') { asociar(); return; }
   if (a === 'renombrar' && sesion) {
@@ -308,6 +333,16 @@ const AVISO_APAGADO = `<div class="vacio"><h3>El asistente no está activado en 
   servidor —en producción, en la bóveda del panel, grupo <code>map-creator-app</code>— y redespliega. Mientras tanto puedes usar el
   <a href="#cuenta" data-ir-conexiones>MCP con Claude Code</a>, que hace lo mismo desde tu equipo.</p></div>`;
 
+function selectorCarpeta(): string {
+  if (!carpetas.length && !filtro.carpeta) return '';
+  const op = (id: string, t: string): string => `<option value="${esc(id)}"${(filtro.carpeta || '') === id ? ' selected' : ''}>${esc(t)}</option>`;
+  const juegos = carpetas.filter(c => c.es_juego), sueltas = carpetas.filter(c => !c.es_juego);
+  return `<select id="chatCarpeta" aria-label="Carpeta">${op('', 'Todas las conversaciones')}`
+    + (juegos.length ? `<optgroup label="Juegos">${juegos.map(c => op(c.id, nombreCarpeta(c))).join('')}</optgroup>` : '')
+    + (sueltas.length ? `<optgroup label="Carpetas">${sueltas.map(c => op(c.id, nombreCarpeta(c))).join('')}</optgroup>` : '')
+    + op('ninguna', 'Sin carpeta') + '</select>';
+}
+
 function pieFiltro(): string {
   const p = filtro.proyecto && proyectos.find(x => x.id === filtro.proyecto);
   if (!filtro.proyecto && !filtro.asset) return '';
@@ -319,12 +354,14 @@ export async function vistaAsistente(): Promise<void> {
   dejarDeMirar?.(); dejarDeMirar = null;
   if (!sid && !ocupado) {
     filtro = {};
-    for (const k of ['proyecto', 'mapa', 'asset'] as const) { const v = q.get(k); if (v) filtro[k] = v; }
+    for (const k of ['proyecto', 'mapa', 'asset', 'carpeta'] as const) { const v = q.get(k); if (v) filtro[k] = v; }
     sesion = null; historial = []; encargo = null;
   }
   principal.innerHTML = cabecera('Asistente', 'Pídele en lenguaje normal que cree mapas, diseñe objetos 3D, coloque cosas o publique en la biblioteca. Trabaja con tus permisos y guarda versiones antes de cambios grandes.',
     '<button class="btn prim" type="button" data-chat="nueva">Conversación nueva</button>')
     + '<div id="chatZona"><div class="cargando">Cargando…</div></div>';
+  try { carpetas = (await api<{ carpetas: Carpeta[] }>('/api/carpetas')).carpetas; } catch { carpetas = []; }
+  if (t !== turnoVista) return;
   if (configurado === null) {
     try { const c = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json()); configurado = !!(c && c.asistente); } catch { configurado = false; }
   }
@@ -340,6 +377,7 @@ export async function vistaAsistente(): Promise<void> {
   z.innerHTML = `<div class="chat-marco">
     <aside class="chat-lado" aria-label="Conversaciones">
       <input type="search" id="chatBuscar" placeholder="Buscar conversaciones…" aria-label="Buscar conversaciones" value="${esc(buscar)}">
+      ${selectorCarpeta()}
       ${pieFiltro()}
       <div class="chat-lista" id="chatLista"><p class="ayuda">Cargando…</p></div>
       <label class="chk"><input type="checkbox" id="chatArch"${verArchivadas ? ' checked' : ''}> Archivadas</label>
@@ -375,6 +413,10 @@ export async function vistaAsistente(): Promise<void> {
   }
   const b = $('#chatBuscar') as HTMLInputElement; let reloj = 0;
   b.addEventListener('input', () => { clearTimeout(reloj); reloj = window.setTimeout(() => { buscar = b.value.trim(); refrescarLista(); }, 250); });
+  ($('#chatCarpeta') as HTMLSelectElement | null)?.addEventListener('change', e => {
+    const v = (e.target as HTMLSelectElement).value; filtro = v ? { carpeta: v } : {};
+    dejarDeMirar?.(); dejarDeMirar = null; sesion = null; historial = []; encargo = null; location.hash = hashFiltro();
+  });
   ($('#chatArch') as HTMLInputElement).addEventListener('change', e => { verArchivadas = (e.target as HTMLInputElement).checked; refrescarLista(); });
   if (!enlazado) {
     enlazado = true;

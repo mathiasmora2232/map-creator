@@ -358,6 +358,27 @@ async def main():
         lp = await m.llamar("listar_proyectos", papelera=True)
         comprobar(any(x["id"] == im["proyecto"] for x in lp["proyectos"]), "MCP: mover_a_papelera")
 
+    # ── juegos: agrupar mapas como niveles, textos, recursos (app/juegos.py) ──
+    pa = [ana.j("POST", "/api/proyectos", {"nombre": n, "plantilla": "vacio"})[1]["id"] for n in ("Nivel uno", "Nivel dos")]
+    async with Mcp(ta["token"]) as m:
+        j = await m.llamar("crear_juego", titulo="Juego MCP", subtitulo="Prueba", proyectos=pa)
+        comprobar(j.get("titulo") == "Juego MCP" and [n["proyecto"] for n in j["niveles"]] == pa and "sin objetivo" in j["niveles"][0]["objetivo"]
+                  and len(j["avisos"]) == 2, "MCP: crear_juego con dos niveles (avisa de los que no tienen objetivo)")
+        r = await m.llamar("cambiar_juego", juego=j["id"], orden=[pa[1], pa[0]], niveles=[{"proyecto": pa[0], "objetivo": "Llegar a la meta", "subtitulo": "El final"}])
+        comprobar([n["proyecto"] for n in r["niveles"]] == [pa[1], pa[0]] and r["niveles"][1]["objetivo"] == "Llegar a la meta",
+                  "MCP: cambiar_juego reordena y cambia los textos de un nivel")
+        a = await m.llamar("crear_modelo", nombre="Farol", piezas=[{"forma": "caja", "pos": [0, 0.5, 0], "tam": [0.3, 1, 0.3]}])
+        aid = (a.get("asset") or a).get("id")
+        r = await m.llamar("anadir_al_juego", juego=j["id"], assets=[aid])
+        comprobar([x["nombre"] for x in r["recursos"]] == ["Farol"], "MCP: anadir_al_juego")
+        v = await m.llamar("ver_juego", proyecto=pa[0])
+        lst = await m.llamar("ver_juego")
+        comprobar(v.get("id") == j["id"] and any(x["id"] == j["id"] for x in lst["juegos"]), "MCP: ver_juego por un nivel y la lista de juegos")
+    async with Mcp(tb["token"]) as m:
+        r = await m.llamar("ver_juego", juego=j["id"])
+        r2 = await m.llamar("cambiar_juego", juego=j["id"], titulo="robado")
+        comprobar("_error" in r and "_error" in r2, "MCP: otra persona no ve ni cambia el juego")
+
     # ── revocar ──
     st, _ = ana.j("DELETE", "/api/cuenta/tokens/%s" % ta["id"])
     try:
