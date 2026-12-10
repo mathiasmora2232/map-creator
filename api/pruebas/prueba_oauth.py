@@ -180,6 +180,27 @@ async def main():
     comprobar(st == 403, "aceptar desde otro origen: rechazado")
     st, _, _ = sin_redirigir(ana, "POST", "/oauth/authorize", dict(campos, csrf="otro", decision="aceptar"), {"Origin": BASE})
     comprobar(st == 403, "aceptar con un token CSRF que no es el de la cookie: rechazado")
+    comprobar('content="no-referrer"' not in pagina and 'name="referrer" content="same-origin"' in pagina,
+              "la pantalla de permiso no usa no-referrer (con él los navegadores mandan «Origin: null» al aceptar)")
+    # «Origin: null» (falló en producción: el middleware lo cortaba con «Origen no permitido»): deciden la cookie CSRF y el campo
+    st, _, _ = sin_redirigir(ana, "POST", "/oauth/authorize", dict(campos, csrf="otro", decision="aceptar"), {"Origin": "null"})
+    comprobar(st == 403, "Origin null con un token CSRF que no es el de la cookie: rechazado")
+    _, _, pag_n = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(q))
+    campos_n = {a: html.unescape(b) for a, b in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', pag_n)}
+    st, loc_n, cuerpo_n = sin_redirigir(ana, "POST", "/oauth/authorize", dict(campos_n, decision="aceptar"), {"Origin": "null"})
+    comprobar(st == 302 and qs(loc_n).get("code", "").startswith("mcc_"), "Origin null con la cookie y el campo bien: acepta", (st, cuerpo_n[:200]))
+    _, _, pag_r = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(q))
+    campos_r = {a: html.unescape(b) for a, b in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', pag_r)}
+    st, loc_r, cuerpo_r = sin_redirigir(ana, "POST", "/oauth/authorize", dict(campos_r, decision="aceptar"), {"Origin": BASE})
+    comprobar(st == 302 and qs(loc_r).get("code", "").startswith("mcc_"), "con el Origin real: acepta", (st, cuerpo_r[:200]))
+    _, _, pag_s = sin_redirigir(ana, "GET", "/oauth/authorize?" + urllib.parse.urlencode(q))
+    campos_s = {a: html.unescape(b) for a, b in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', pag_s)}
+    st, loc_s, _ = sin_redirigir(ana, "POST", "/oauth/authorize", dict(campos_s, decision="aceptar"))
+    comprobar(st == 302 and qs(loc_s).get("code"), "sin cabecera Origin: acepta (decide el CSRF)")
+    for pag in ("/recuperar", "/verificar", "/invitacion/x"):
+        _, h, cuerpo = Cliente().pedir("GET", pag)
+        comprobar(b'content="no-referrer"' not in cuerpo and (h.get("Referrer-Policy") or h.get("referrer-policy") or "") != "no-referrer",
+                  "%s no usa no-referrer" % pag)
 
     st, loc, _ = autorizar(ana, cid, reto)
     v = qs(loc)

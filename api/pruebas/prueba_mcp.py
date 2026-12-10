@@ -239,7 +239,7 @@ async def main():
         st, cab, d = Cliente().pedir("POST", "/api/biblioteca/assets/%s/publicar" % a["id"], cab={"Authorization": "Bearer " + ta["token"]})
         comprobar(st == 200 and json.loads(d)["visibilidad"] == "publica" and json.loads(d)["version"] == 1, "REST: Publicar (versión 1)")
         async with Mcp(tb["token"]) as mb:
-            b2 = await mb.llamar("listar_assets", clase="modelo", texto="triángulo", de="publicados")
+            b2 = await mb.llamar("listar_assets", clase="modelo", texto="triángulo", de="publicados", limite=200)
             comprobar(any(x["id"] == a["id"] for x in b2["modelos"]), "otro usuario ve el asset publicado en la Comunidad")
             b3 = await mb.llamar("listar_assets", clase="modelo", texto="triángulo")
             comprobar(not any(x["id"] == a["id"] for x in b3["modelos"]), "sin añadirlo, no sale en su catálogo")
