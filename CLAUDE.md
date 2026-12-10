@@ -143,6 +143,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   pasa a puerta; en muros de varias plantas, un vano) y pone baranda (`OOBarandas.contorno`) solo en los lados abiertos. El asistente usa
   `construir.balcones` (`OOBalcones.pedido`); gemela simple sin el estirado: `datos_balcon` de `plataforma.py`. Prueba:
   `node editor/pruebas/prueba_balcones_nav.mjs <url>`; MCP en `prueba_mcp.py`.
+- Laderas: llaves, cofres y enemigos en más de 40° avisan al colocar (`espacio.en_ladera`, `OOLaderas` en `juego/laderas.ts`: gemelas) y se
+  bajan al punto caminable más cercano (≤ 35°) con `bajar_a_caminable` (MCP) o el botón de la pestaña Juego. Prueba: `prueba_relieve.py`.
+- Escaleras que no llegan al piso (hueco o desnivel en la última huella): `llegada` en `escalera_plan.ts`/`.py` (gemelas); la herramienta,
+  `construir` (`_escaleras_hasta_el_piso`) y el revisor las recolocan; `revisor_obra.ts` las marca con «Arreglar».
+- Paso estrecho (< 80 cm delante de una puerta por un objeto que no es arquitectura): `estrechos` en `revisor_obra.ts` y su gemela en
+  planta `pasos_estrechos` (`espacio.py`); casos en `prueba_revisor_obra_nav.mjs` y `prueba_espacio.py`.
 - Revisor de la construcción (Construir → «Revisar construcción», `construccion/revisor_obra.ts`, `OORevisorObra`): huecos, bordes con
   caída sin baranda, flotando y atravesado en Rust (`nucleo/src/revisor.rs` por el motor); pasos bloqueados (puertas, vanos, arcos)
   con la misma colisión de Caminar (`A.pickRayo`, `todo: true`), diciendo qué bloquea. El asistente los recibe como `obra` en
@@ -380,7 +386,7 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).
 - Exportar a Unity (`.unitypackage`, `nucleo/src/unitypackage.rs`). Estado frente al informe del 2026-12-09 en `docs/exportar/ESTADO_UNITY.md`.
   - El manifiesto es la versión 2:
-    - posición y giro en ejes de Unity (x → −x);
+    - posición y giro en ejes de Unity (z → −z; el FBX del paquete se gira 180° en Y con `girar_para_unity`, así que Unity ya no lo espeja);
     - datos de juego en campos, sacados por `nucleo/src/juego.rs` del nombre, los comportamientos y `props.juego`;
     - luces del GLB y de braseros y antorchas;
     - ambiente (`extras.oo_ambiente` de la raíz);
@@ -390,7 +396,11 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   - En el editor (`glbDe`):
     - se espera a que carguen los modelos y uno que falta queda como `FALTA_MODELO`, nunca como caja;
     - `prepararMallas` pasa los colores de vértice a float (el GLTFExporter r147 rompe los uint8) y hornea en las UV el mapeo en metros y la repetición.
-  - `modelos.py` pone la «barra de vida» en un nodo `BarraVida`, que el importador apaga.
+  - Barra de vida: `modelos.py` la pone en un nodo `BarraVida` (por el nombre de la pieza o, si el modelo dice «barra de vida», por la forma:
+    placa fina que flota encima de todo). Al exportar, `nucleo/src/barra.rs` la separa también en modelos viejos; los guardados se arreglan
+    al arrancar (`separar_barras_guardadas` en `rutas/biblioteca.py`, `separar_barra_glb`). Gemelas: `barra::de_barra` y `trozos_de_barra`.
+    El importador la apaga. Prueba: `api/pruebas/prueba_barra_vida.py [url]`.
+  - Avisos del editor en el manifiesto: `glbDe` pone en la raíz `oo_avisos` (pasos estrechos y escaleras que no llegan, de `OORevisorObra`).
   - Pruebas: `cargo test` y `node editor/pruebas/prueba_exportar_unity.mjs <url> [carpeta]`.
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.

@@ -405,5 +405,72 @@ d9c = {"cp": ("proc:cilindro", {"x": 0, "z": 0, "sx": 4, "sy": 12, "sz": 4}, {"n
        "tt": ("proc:cilindro", {"x": 0, "y": 10, "z": 0, "sx": 3, "sy": 4, "sz": 3}, {"nombre": "Torreta"})}
 ok(not [p for p in E.revisar(mapa_crudo(d9c))["pendiente"] if p["clase"] == "se_meten"], "una torreta sobre un campanario no es un choque")
 
+# ── objetos de juego en laderas (informe de Unity, punto 8): aviso «ladera» y punto caminable ──
+ladera = terreno(lambda x, z: 0 if x < 10 else min(10, x - 10) * 1.732)    # llano, cuesta de 60° entre x=10 y x=20, meseta
+hl = lambda x: 0 if x < 10 else min(10, x - 10) * 1.732  # noqa: E731
+m10 = mapa({"llave": ("caja_madera", {"x": 15, "z": 0, "y": hl(15)}, {"nombre": "LLAVE 3"}),
+            "zombi": ("caja_madera", {"x": 16.5, "z": 4, "y": hl(16.5)}, {"nombre": "R5 Prisionero zombi – vida 120"}),
+            "cofre": ("caja_madera", {"x": 0, "z": 0}, {"nombre": "Cofre del patio"}),
+            "caja": ("caja_madera", {"x": 14, "z": -6, "y": hl(14)}, {"nombre": "Caja de madera"}),
+            "alta": ("caja_madera", {"x": 15, "z": 8, "y": hl(15) + 3}, {"nombre": "LLAVE 9", "libre": True})}, ladera, blanco=False)
+ok(55 < E.pendiente(m10, 15, 0) < 65 and E.pendiente(m10, 0, 0) < 1, "pendiente del terreno en grados", E.pendiente(m10, 15, 0))
+c10, r10 = clases(m10)
+lad = {p["id"]: p for p in r10["pendiente"] if p["clase"] == "ladera"}
+ok(set(lad) == {"llave", "zombi"}, "avisa la llave y el enemigo en la cuesta de 60°; no el cofre en llano, ni una caja cualquiera, ni lo puesto en alto", sorted(lad))
+ok("60°" in lad.get("llave", {}).get("texto", "") and "bajar_a_caminable" in lad.get("llave", {}).get("texto", ""), "el aviso dice la pendiente y cómo arreglarlo",
+   lad.get("llave"))
+s10 = lad.get("llave", {}).get("sitio_libre") or {}
+ok(s10 and E.pendiente(m10, s10["x"], s10["z"]) <= E.CAMINABLE and abs(s10["x"] - 15) <= 8 and abs(s10["y"] - hl(s10["x"])) < 0.05,
+   "sitio_libre: el punto caminable más cercano, apoyado en el terreno", s10)
+pc = E.punto_caminable(m10, 15, 0, ("llave",))
+ok(pc and (pc["x"] <= 9 or pc["x"] >= 21) and pc["distancia"] <= 7, "el punto caminable queda fuera de la cuesta (con 1 m de margen)", pc)
+ok(E.rol_juego(m10.objetos["llave"]) == "llave" and E.rol_juego(m10.objetos["zombi"]) == "enemigo" and E.rol_juego(m10.objetos["caja"]) is None,
+   "rol de juego por el nombre, palabra a palabra")
+# el punto no cae dentro de otro objeto
+m11 = mapa({"llave": ("caja_madera", {"x": 15, "z": 0, "y": hl(15)}, {"nombre": "LLAVE 3"}),
+            "muro": ("proc_cubo", {"x": 7, "z": 0, "sx": 4, "sy": 3, "sz": 30}, {"nombre": "Muro"})}, ladera, blanco=False)
+pc11 = E.punto_caminable(m11, 15, 0, ("llave",))
+ok(pc11 and not (5 <= pc11["x"] <= 9 and abs(pc11["z"]) <= 15), "el punto caminable no cae dentro de un muro", pc11)
+ok(not [p for p in E.revisar(mapa({"llave": ("caja_madera", {"x": 3, "z": 0}, {"nombre": "LLAVE 1"})}, ladera, blanco=False))["pendiente"] if p["clase"] == "ladera"],
+   "una llave en llano no avisa")
+
+# ── escalera que no llega a la galería (informe de Unity, punto 9: hueco de 13 cm en la Capilla) ──
+from app import escalera_plan as EP   # noqa: E402
+esc = EP.colocar({"v": 2, "preset": "castillo", "forma": "recta", "y": 0, "alto": 2.8, "ancho": 1.2}, [5, 0], [1, 0])
+gal = [[5.13, -3], [9, -3], [9, 3], [5.13, 3]]
+def capilla(ia, galeria=gal, alto_gal=2.8):  # noqa: E302
+    return mapa_crudo({"esc": ("escalera", dict(esc), {"nombre": "Escalera de la Capilla", "ia": ia}),
+                       "gal": ("habitacion", {"x": 0, "z": 0, "y": alto_gal - 0.042, "puntos": galeria}, {"nombre": "Galería alta", "ia": ia})})
+r12 = E.revisar(capilla(False))
+ll = [p for p in r12["pendiente"] if p["clase"] == "llegada"]
+ok(len(ll) == 1 and "13 cm" in ll[0]["texto"] and "Galería alta" in ll[0]["texto"], "el revisor marca el hueco de 13 cm entre la escalera y la galería", r12["pendiente"])
+r12b = E.revisar(capilla(True))
+ok(not [p for p in r12b["pendiente"] if p["clase"] == "llegada"] and any("recolocada" in c for c in r12b["corregido"]) and r12b["cambios_datos"],
+   "con una escalera de la IA, el solucionador la recoloca hasta el borde", r12b["corregido"])
+nd = r12b["cambios_datos"][0]["datos"] if r12b["cambios_datos"] else {}
+ok(nd and EP.llegada(nd, [{"id": "gal", "pts": gal, "y": 2.8}]) is None, "recolocada, ya llega")
+ok(not [p for p in E.revisar(capilla(False, [[5, -3], [9, -3], [9, 3], [5, 3]]))["pendiente"] if p["clase"] == "llegada"], "una escalera que llega al borde no avisa")
+r12c = E.revisar(capilla(False, [[5, -3], [9, -3], [9, 3], [5, 3]], 2.93))
+ok([p for p in r12c["pendiente"] if p["clase"] == "llegada" and "por debajo" in p["texto"]], "el último peldaño 13 cm por debajo de la galería también se marca", r12c["pendiente"])
+
+# ── paso estrecho delante de una puerta (informe de Unity: candelabro delante de la Puerta 7, paso de 45 cm) ──
+def puerta7(candelabro_x=0.25, con_altar=True):  # noqa: E302
+    d = {"m1": ("muro", {"x": 0, "z": 0, "sx": 10, "sy": 3, "sz": 0.2}, {"nombre": "Muro de la capilla"}),
+         "p7": ("puerta", {"x": 0, "z": 0, "sx": 0.9, "sy": 2.1, "sz": 0.2, "muro": "m1"}, {"nombre": "Puerta 7"}),
+         "m2": ("muro", {"x": 0.8, "z": 1.1, "sx": 2, "sy": 3, "sz": 0.2, "giroY": 90}, {"nombre": "Pared lateral"}),
+         "can": ("objeto:caja", {"x": candelabro_x, "z": 0.65, "sx": 0.5, "sy": 1.6, "sz": 0.5}, {"nombre": "Capilla – candelabro del altar"})}
+    if con_altar:
+        d["alt"] = ("objeto:caja", {"x": -1.1, "z": 0.8, "sx": 0.9, "sy": 1, "sz": 1}, {"nombre": "Altar"})
+    return mapa_crudo(d)
+pe = E.pasos_estrechos(puerta7())  # noqa: E305
+ok(len(pe) == 1 and pe[0]["con"] == "p7" and 0.4 <= pe[0]["ancho"] <= 0.5 and "Puerta 7" in pe[0]["texto"] and "candelabro" in pe[0]["texto"],
+   "el candelabro delante de la Puerta 7 deja un paso de unos 45 cm: se avisa con su nombre", pe)
+ok(any(p["clase"] == "paso_estrecho" for p in E.revisar(puerta7())["pendiente"]), "revisar_mapa lo da como «paso_estrecho»")
+ok(not E.pasos_estrechos(puerta7(candelabro_x=-1.5, con_altar=False)), "con el candelabro a un lado, el paso queda libre y no avisa")
+ok(not E.pasos_estrechos(mapa_crudo({k: v for k, v in [("m1", ("muro", {"x": 0, "z": 0, "sx": 10, "sy": 3, "sz": 0.2}, {})),
+                                                         ("p7", ("puerta", {"x": 0, "z": 0, "sx": 0.9, "sy": 2.1, "sz": 0.2, "muro": "m1"}, {})),
+                                                         ("m2", ("muro", {"x": 0.6, "z": 1.1, "sx": 2, "sy": 3, "sz": 0.2, "giroY": 90}, {}))]})),
+   "una puerta junto a una pared (sin objetos) no es un paso estrecho: eso es la arquitectura")
+
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)

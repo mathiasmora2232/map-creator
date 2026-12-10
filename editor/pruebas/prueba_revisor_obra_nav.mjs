@@ -5,6 +5,8 @@
    - caída: plataforma a 3 m sin baranda / la misma con terraza (baranda en los bordes)
    - paso bloqueado: puerta con una caja invisible en el vano, arco con un muro detrás / puerta y arco libres; Caminar confirma los dos
    - flota y atraviesa: silla a 1,5 m y árbol metido en una pared / en el suelo y lejos
+   - paso estrecho: candelabro delante de una puerta con un altar al lado (45 cm) / el candelabro a un lado
+   - llegada: escalera que se queda a 13 cm de la galería / después de «Arreglar»
    Además: las cuentas las hace el motor (Rust) y el asistente recibe los avisos en revisar_mapa. */
 import { abrir } from './navegador.mjs';
 const B = process.argv[2] || 'http://127.0.0.1:8000';
@@ -86,6 +88,32 @@ const casa = await C({ paredes: [{ x1: 30, z1: 20, x2: 36, z2: 20 }, { x1: 36, z
 await dormir(500);
 r = await rev(casa.ids);
 ok(r.avisos.filter((a) => a.clase !== 'flota').length === 0, 'una casa con balcón hecha con las herramientas no avisa de más', r.avisos.map((a) => a.texto));
+
+/* paso estrecho (informe de Unity: candelabro delante de la Puerta 7, paso de 45 cm) */
+const caja = (nombre, x, z, sx, sy, sz) => js(`const A=OOEditor.api, id=A.nuevoId(); A.guardar([{id, data:A.docNuevo(id,'copia',{x:${x},y:0,z:${z},giroY:0,sx:${sx},sy:${sy},sz:${sz},d0:[${sx},${sy},${sz}],partes:[{f:'b',p:[0,${sy / 2},0],s:[${sx},${sy},${sz}],c:'#c0a060'}]},{props:{nombre:${JSON.stringify(nombre)}}})}]); await new Promise(r=>setTimeout(r,300)); return 'n'+id`);
+const p7 = await C({ paredes: [{ x1: 30, z1: -20, x2: 36, z2: -20, alto: 3, nombre: 'Muro de la capilla' }] });
+await dormir(300);
+await C({ puertas: [{ pared: p7.ids[0], u: 0, nombre: 'Puerta 7' }] });
+const altar = await caja('Altar', 31.9, -19.2, 0.9, 1, 1);
+const cand = await caja('Capilla – candelabro del altar', 33.25, -19.35, 0.5, 1.6, 0.5);
+r = await rev();
+const es = de(r, 'estrecho', cand);
+ok(es.length === 1 && es[0].ancho >= 0.38 && es[0].ancho <= 0.52 && /Puerta 7/.test(es[0].texto) && /candelabro/.test(es[0].texto), 'paso estrecho: el candelabro deja unos 45 cm delante de la Puerta 7', es.map((a) => a.texto));
+await js(`const o=OOEditor.nuevos().get(${JSON.stringify(cand.slice(1))}); const v=o.datos; o.datos=Object.assign({},v,{x:35.5}); const d=OOEditor.api.docActualizado(o); o.datos=v; OOEditor.api.guardar([d]); await new Promise(r=>setTimeout(r,300)); return 1`);
+r = await rev();
+ok(de(r, 'estrecho').filter((a) => a.ids.includes(altar) || a.ids.includes(cand)).length === 0, 'paso estrecho: con el candelabro a un lado ya no avisa (el altar solo no estrecha la puerta)', de(r, 'estrecho').map((a) => a.texto));
+
+/* llegada (informe de Unity: hueco de 13 cm en la escalera de la Capilla) */
+const gal = await C({ pisos: [{ x: 47.065, z: 0, ancho: 3.87, fondo: 6, y: 2.8, grosor: 0.2, nombre: 'Galería alta' }] });
+await dormir(300);
+const escId = await js(`const A=OOEditor.api, id=A.nuevoId(); const d=OOEscaleraPlan.colocar({v:2,preset:'castillo',forma:'recta',y:0,alto:3,ancho:1.2},[45,0],[1,0]);
+  A.guardar([{id, data:A.docNuevo(id,'escalera',d,{props:{nombre:'Escalera de la Capilla'}})}]); await new Promise(r=>setTimeout(r,400)); return 'n'+id`);
+r = await rev();
+const ll = de(r, 'llegada', escId);
+ok(ll.length === 1 && /13 cm/.test(ll[0].texto) && /Galería alta/.test(ll[0].texto), 'llegada: la escalera a 13 cm de la galería se marca', ll.map((a) => a.texto));
+const pa = await js(`OORevisorObra.mostrar(); const b=document.querySelector('#revisorObra [data-ro-arreglar]'); const hay=!!b; if(b) b.click(); await new Promise(r=>setTimeout(r,500)); OORevisorObra.cerrar(); return hay`);
+r = await rev();
+ok(pa && de(r, 'llegada', escId).length === 0, 'llegada: «Arreglar» la recoloca hasta el borde y ya no avisa', de(r, 'llegada', escId).map((a) => a.texto));
 
 /* asistente: revisar_mapa trae los avisos de la obra */
 const ra = await js(`return await OOAsistente.herramientas.revisar_mapa({})`);

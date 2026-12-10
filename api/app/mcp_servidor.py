@@ -162,7 +162,7 @@ PERMISOS_HERRAMIENTAS: dict[str, list] = {
                                      "renderizar_mapa", "listar_operaciones")},
     **{h: [("mapas", _ED)] for h in ("crear_mapa", "editar_mapa", "duplicar_mapa", "borrar_mapa", "colocar_asset", "crear_objeto", "construir",
                                       "editar_objetos", "editar_vertices", "alinear_objetos", "duplicar_objetos", "borrar_objetos", "agrupar",
-                                      "desagrupar", "ordenar_mapa", "marcar_intencional", "crear_efectos", "marcar_utilizable", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
+                                      "desagrupar", "ordenar_mapa", "marcar_intencional", "bajar_a_caminable", "crear_efectos", "marcar_utilizable", "crear_capa", "editar_capa", "borrar_capa", "generar_terreno", "guardar_version",
                                       "aplicar_operaciones", "deshacer")},
     # de mapa o de asset: basta una sección; la herramienta mira la que toca según los argumentos
     "ver_historial": [(("mapas", "assets"), _V)],
@@ -277,7 +277,7 @@ def _limpiar_numeros(v, hondo: int = 0):
 
 _ENSAYO_REAL = frozenset(("deshacer", "colocar_asset", "crear_objeto", "construir", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa",
                           "revertir_instancia", "desvincular_instancia", "aplicar_override_a_prefab", "generar_terreno",
-                          "crear_efectos", "marcar_utilizable"))
+                          "crear_efectos", "marcar_utilizable", "bajar_a_caminable"))
 
 
 async def _ensayo_sin_simular(nombre: str, vals: dict) -> dict:
@@ -802,6 +802,48 @@ async def marcar_intencional(mapa: str, avisos: list[dict[str, Any]], desmarcar:
     ops = [{"op": "editar", "ids": [i], "props": {"revision_ok": v or None}} for i, v in marcas.items()]
     r = await _ops(u, pid, m, ops, "marcar_intencional", dry_run)
     return dict(r, marcados=0 if desmarcar else len(avisos), desmarcados=len(avisos) if desmarcar else 0)
+
+
+@herramienta(description="Baja al punto caminable más cercano los objetos de juego (llaves, cofres, enemigos, jefes, objetivos, utilizables) "
+                      "que están en una ladera de más de 40° del terreno, donde no se llega caminando. Sin ids, todos los del mapa que lo "
+                      "necesitan; con ids, solo esos. El punto es terreno con pendiente ≤ 35° (también a 1 m alrededor), dentro del mapa, fuera "
+                      "del agua y sin otro objeto encima, lo más cerca posible. revisar_mapa los avisa con la clase «ladera». Se deshace con deshacer.",
+          annotations=CAMBIAR)
+async def bajar_a_caminable(mapa: str, ids: list[str] | None = None, dry_run: bool = False, submapa: str = "") -> dict:
+    u, pid, p, rol, m = await _mapa(mapa, submapa, escritura=not dry_run)
+    em = await espacio.cargar(pid, m)
+    if not em.t:
+        return {"movidos": [], "nota": "El mapa no tiene terreno con relieve: no hay laderas."}
+    mirar = [str(i) for i in ids] if ids else list(em.objetos)
+    no = [i for i in mirar if i not in em.objetos]
+    movidos, sin_sitio, bien = [], [], []
+    ops = []
+    for i in mirar:
+        o = em.objetos.get(i)
+        if not o:
+            continue
+        lad = espacio.en_ladera(em, o)
+        if not lad:
+            if ids:
+                bien.append(i)
+            continue
+        c = lad["caminable"]
+        n = espacio.nombre(o)
+        if not c:
+            sin_sitio.append({"id": i, "nombre": n, "pendiente": lad["pendiente"]})
+            continue
+        cx, cz = espacio._centro(o)
+        # se mueve el objeto entero lo que hay del centro al punto, y queda apoyado en el terreno
+        ops.append({"op": "mover", "ids": [i], "x": round(o["x"] + c["x"] - cx, 4), "z": round(o["z"] + c["z"] - cz, 4), "y": c["y"]})
+        movidos.append({"id": i, "nombre": n, "de_pendiente": lad["pendiente"], "a": [c["x"], c["y"], c["z"]], "pendiente": c["pendiente"],
+                        "distancia_m": c["distancia"]})
+    out = {"movidos": movidos, "sin_sitio": sin_sitio, "no_encontrados": no}
+    if ids:
+        out["ya_estaban_bien"] = bien
+    if not ops:
+        return dict(out, nota="Ningún objeto de juego en una ladera de más de 40°." if not sin_sitio else "No encontré un sitio caminable a menos de 40 m.")
+    r = await _ops(u, pid, m, ops, "bajar_a_caminable", dry_run)
+    return dict(r, **out)
 
 
 _TAM_EFECTO = {"luz": [0.3, 0.3, 0.3], "foco": [0.3, 0.3, 0.3], "area": [1.2, 0.05, 0.6], "particulas": [1, 1, 1], "estela": [0.3, 0.3, 0.3],

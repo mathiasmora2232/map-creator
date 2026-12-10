@@ -320,6 +320,12 @@ pub fn preparar(e: &mut Escena) -> Preparado {
         }
     }
     p.avisos.extend(e.avisos.iter().cloned());
+    let barras = crate::barra::separar(e);
+    if barras > 0 {
+        p.avisos.push(format!(
+            "Barra de vida separada en {barras} objetos (nodo BarraVida, apagado al importar)"
+        ));
+    }
     p
 }
 
@@ -387,9 +393,54 @@ fn caja_de(
     out
 }
 
-/// Ejes de Unity: el FBX (mano derecha, Y arriba) se importa espejado en X.
-fn a_unity(p: [f64; 3]) -> [f64; 3] {
-    [-p[0], p[1], p[2]]
+/// Ejes de Unity. Unity pasa el FBX (mano derecha, Y arriba) a su mano izquierda invirtiendo X; por eso el FBX del paquete va girado
+/// 180° sobre Y ([`girar_para_unity`]) y al final queda x igual que en el editor y z al revés (el norte del editor, −Z, es +Z en Unity:
+/// el «adelante»). Sin espejo: un cambio de mano con una sola inversión.
+pub fn a_unity(p: [f64; 3]) -> [f64; 3] {
+    [p[0], p[1], -p[2] + 0.0]
+}
+
+/// Gira la escena 180° sobre Y metido en los datos (no en un nodo raíz): posiciones, giros, vértices, normales, pieles y animaciones.
+/// Unity, al importar, invierte X: el resultado es [`a_unity`] y los `Transform` muestran directamente las coordenadas del editor en
+/// x e y (z cambiada de signo), sin un giro de 180° en la raíz.
+pub fn girar_para_unity(e: &mut Escena) {
+    const S: [f64; 4] = [-1.0, 1.0, -1.0, 1.0];
+    let conj = |m: &mut mat::M4| {
+        for c in 0..4 {
+            for f in 0..4 {
+                m[c * 4 + f] *= S[f] * S[c];
+            }
+        }
+    };
+    for n in &mut e.nodos {
+        conj(&mut n.local);
+    }
+    for p in &mut e.pieles {
+        for m in &mut p.inversas {
+            conj(m);
+        }
+    }
+    for m in &mut e.mallas {
+        for pr in &mut m.prims {
+            for v in pr.pos.iter_mut().chain(pr.nor.iter_mut()) {
+                v[0] = -v[0];
+                v[2] = -v[2];
+            }
+        }
+    }
+    for a in &mut e.animaciones {
+        for c in &mut a.canales {
+            let paso = match c.ruta {
+                gltf::Ruta::Traslacion => 3,
+                gltf::Ruta::Rotacion => 4,
+                gltf::Ruta::Escala => continue,
+            };
+            for v in c.valores.chunks_exact_mut(paso) {
+                v[0] = -v[0];
+                v[2] = -v[2];
+            }
+        }
+    }
 }
 
 fn color_srgb(out: &mut String, c: [f64; 3]) {
@@ -603,7 +654,8 @@ fn manifiesto(
     s.push_str(",\"ejes\":");
     json::texto(
         &mut s,
-        "unity: el FBX se importa espejado en X (x de Unity = −x del editor); posicion y giroY de cada objeto ya van en ejes de Unity; \
+        "unity: el FBX va girado 180° para que Unity lo deje sin espejo y con x igual que en el editor (x de Unity = x del editor, \
+         z de Unity = −z del editor: el norte del editor es +Z, adelante); posicion y giroY de cada objeto ya van en ejes de Unity; \
          datos.oo_doc.datos sigue en los del editor (three.js: X este, Y arriba, Z sur)",
     );
     s.push_str(if o.colisiones {
@@ -913,10 +965,23 @@ fn manifiesto(
     let raiz_extras = e
         .nodos
         .iter()
-        .find(|nd| nd.padre.is_none() && nd.extras.contains("oo_ambiente"))
+        .find(|nd| {
+            nd.padre.is_none()
+                && (nd.extras.contains("oo_ambiente") || nd.extras.contains("oo_avisos"))
+        })
         .and_then(|nd| json::leer(nd.extras.as_bytes()).ok())
         .unwrap_or(Valor::Nulo);
     ambiente(&mut s, raiz_extras.de("oo_ambiente"));
+    // los avisos que el editor saca de su revisor (pasos estrechos delante de puertas, escaleras que no llegan al piso de arriba)
+    avisos.extend(
+        raiz_extras
+            .de("oo_avisos")
+            .lista()
+            .iter()
+            .filter_map(|v| v.texto())
+            .take(200)
+            .map(String::from),
+    );
     let faltan = e
         .nodos
         .iter()
@@ -937,7 +1002,25 @@ fn manifiesto(
 /// Prepara antes la escena ([`preparar`]).
 pub fn assets(e: &mut Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
     let pr = preparar(e);
-    let e: &Escena = e;
+    let mut out = paquete_sin_fbx(e, o, &pr);
+    let nombre = gltf::limpio(&o.nombre, "Mapa");
+    let ruta_fbx = format!("Assets/MapCreator/{nombre}/{nombre}.fbx");
+    // el FBX, girado para Unity (el manifiesto ya se escribió con la escena sin girar y `a_unity`)
+    girar_para_unity(e);
+    let datos_fbx = fbx::escribir(
+        e,
+        &fbx::Opciones {
+            texturas: fbx::Texturas::Referenciadas("Texturas/"),
+            creador: "Map Creator".into(),
+        },
+    );
+    let g = guid(&ruta_fbx);
+    out.push((ruta_fbx, datos_fbx, meta_fbx(&g, !e.pieles.is_empty())));
+    out
+}
+
+/// Carpetas, scripts, texturas y manifiesto (todo menos el FBX).
+fn paquete_sin_fbx(e: &Escena, o: &Opciones, pr: &Preparado) -> Vec<(String, Vec<u8>, String)> {
     let nombre = gltf::limpio(&o.nombre, "Mapa");
     let o = Opciones {
         nombre: nombre.clone(),
@@ -977,18 +1060,9 @@ pub fn assets(e: &mut Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
     let g = guid(&r);
     out.push((
         r,
-        manifiesto(e, &o, &carpeta, &ruta_fbx, &objs, &pr).into_bytes(),
+        manifiesto(e, &o, &carpeta, &ruta_fbx, &objs, pr).into_bytes(),
         meta_texto(&g),
     ));
-    let datos_fbx = fbx::escribir(
-        e,
-        &fbx::Opciones {
-            texturas: fbx::Texturas::Referenciadas("Texturas/"),
-            creador: "Map Creator".into(),
-        },
-    );
-    let g = guid(&ruta_fbx);
-    out.push((ruta_fbx, datos_fbx, meta_fbx(&g, !e.pieles.is_empty())));
     out
 }
 
@@ -1092,7 +1166,7 @@ mod pruebas {
     fn manifiesto_de_prueba() -> (json::Valor, Vec<(String, Vec<u8>, String)>) {
         use crate::gltf::{Luz, Malla, Material, Nodo, Primitiva};
         let mut e = terreno::pruebas::escena_terreno(1.0);
-        e.nodos[0].extras = r##"{"oo_mapa":"x","oo_ambiente":{"hora":21,"astro":"luna","direccion":[0.5,0.6,-0.2],"intensidad":0.2,"color":"#9fb4ff","ambiente":{"cielo":"#2a3553","suelo":"#2a2824","intensidad":0.3},"cielo":{"arriba":"#0a1120","horizonte":"#1a2234"},"niebla":{"color":"#202630","cerca":10,"lejos":120}}}"##.into();
+        e.nodos[0].extras = r##"{"oo_mapa":"x","oo_ambiente":{"hora":21,"astro":"luna","direccion":[0.5,0.6,-0.2],"intensidad":0.2,"color":"#9fb4ff","ambiente":{"cielo":"#2a3553","suelo":"#2a2824","intensidad":0.3},"cielo":{"arriba":"#0a1120","horizonte":"#1a2234"},"niebla":{"color":"#202630","cerca":10,"lejos":120}},"oo_avisos":["Delante de «Puerta 7» queda un paso de 45 cm (mínimo 80): lo estrecha «Capilla – candelabro del altar». Muévelo a un lado."]}"##.into();
         // cubo pequeño de 0,5 m (8 vértices basta para la caja)
         let mut cubo = Primitiva::default();
         for k in 0..8 {
@@ -1213,12 +1287,12 @@ mod pruebas {
         assert_eq!(u.de("clase").texto(), Some("arma"));
         assert_eq!(u.de("dano").num(), Some(40.0)); // lo propio gana
         assert_eq!(u.de("estela"), &json::Valor::Bool(true)); // del catálogo
-                                                              // agarre de la espada [-0.38, 0, 0] en ejes de Unity
-        assert_eq!(u.de("agarre").en(0).num(), Some(0.38));
+                                                              // agarre de la espada [-0.38, 0, 0]: en Unity x no cambia
+        assert_eq!(u.de("agarre").en(0).num(), Some(-0.38));
         let coche = obj("Coche").de("utilizable").clone();
         assert_eq!(coche.de("asientos").lista().len(), 4);
-        assert_eq!(coche.de("asientos").en(0).de("p").en(2).num(), Some(0.4)); // [{p}] para JsonUtility
-        assert_eq!(coche.de("ruedas").en(0).de("p").en(0).num(), Some(-1.4));
+        assert_eq!(coche.de("asientos").en(0).de("p").en(2).num(), Some(-0.4)); // [{p}] para JsonUtility
+        assert_eq!(coche.de("ruedas").en(0).de("p").en(0).num(), Some(1.4));
         assert_eq!(obj("Silla").de("con_utilizable"), &json::Valor::Bool(false));
         // efectos: estela (componente), faro (componente) y niebla (suelta)
         let ef = j.de("efectos").lista();
@@ -1242,18 +1316,18 @@ mod pruebas {
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert_eq!(pos, vec![-2.45, 0.0, 1.0]);
+        assert_eq!(pos, vec![2.45, 0.0, -1.0]);
         let faro = de("foco");
         assert_eq!(faro.de("alcance").num(), Some(30.0));
         assert_eq!(faro.de("giroY").num(), Some(-90.0));
-        // coche girado 90°: el faro mira al norte (−Z) y un poco hacia abajo
+        // coche girado 90°: el faro mira al norte (−Z del editor, +Z en Unity) y un poco hacia abajo
         let d: Vec<f64> = faro
             .de("direccion")
             .lista()
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert!(d[0].abs() < 1e-9 && d[1] < -0.1 && d[2] < -0.9, "{d:?}");
+        assert!(d[0].abs() < 1e-9 && d[1] < -0.1 && d[2] > 0.9, "{d:?}");
         let niebla = de("niebla");
         assert_eq!(niebla.de("componente"), &json::Valor::Bool(false));
         assert_eq!(niebla.de("densidad").num(), Some(0.7));
@@ -1271,7 +1345,11 @@ mod pruebas {
     fn manifiesto_para_unity() {
         let (j, a) = manifiesto_de_prueba();
         assert_eq!(j.de("version").num(), Some(2.0));
-        assert!(j.de("ejes").texto().unwrap_or("").contains("−x"));
+        assert!(j
+            .de("ejes")
+            .texto()
+            .unwrap_or("")
+            .contains("z de Unity = −z"));
         // terreno horneado: material «Terreno» con su PNG en el paquete
         let t = j
             .de("materiales")
@@ -1286,7 +1364,7 @@ mod pruebas {
         assert!(a
             .iter()
             .any(|(r, d, _)| r.ends_with("/Texturas/Terreno.png") && d.starts_with(b"\x89PNG")));
-        // la llave: ejes de Unity (x → −x, giro → −giro), datos de juego y aviso por la ladera de 45°
+        // la llave: ejes de Unity (z → −z, giro → −giro), datos de juego y aviso por la ladera de 45°
         let obj = |n: &str| {
             j.de("objetos")
                 .lista()
@@ -1302,7 +1380,7 @@ mod pruebas {
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert_eq!(pos, vec![1.0, -1.0, 0.0]);
+        assert_eq!(pos, vec![-1.0, -1.0, 0.0]);
         assert_eq!(llave.de("giroY").num(), Some(-30.0));
         assert_eq!(llave.de("juego").de("rol").texto(), Some("llave"));
         assert_eq!(llave.de("juego").de("llave").num(), Some(3.0));
@@ -1318,6 +1396,12 @@ mod pruebas {
                 .iter()
                 .any(|x| x.contains("LLAVE 3") && x.contains("45°")),
             "{avisos:?}"
+        );
+        assert!(
+            avisos
+                .iter()
+                .any(|x| x.contains("Puerta 7") && x.contains("45 cm")),
+            "los avisos del revisor del editor pasan al manifiesto: {avisos:?}"
         );
         // la escalera: su rampa queda como solo colisión (sin «-colonly») y los peldaños sin colisión
         let solo: Vec<&str> = j
@@ -1347,7 +1431,7 @@ mod pruebas {
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert_eq!(p0, vec![-2.0, 3.0, 4.0]);
+        assert_eq!(p0, vec![2.0, 3.0, -4.0]);
         assert_eq!(luces[1].de("de").texto(), Some("fuego"));
         let p1: Vec<f64> = luces[1]
             .de("posicion")
@@ -1355,7 +1439,7 @@ mod pruebas {
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert_eq!(p1, vec![-3.0, 0.9, 3.0]);
+        assert_eq!(p1, vec![3.0, 0.9, -3.0]);
         // ambiente con la dirección en ejes de Unity
         let am = j.de("ambiente");
         assert_eq!(am.de("hay"), &json::Valor::Bool(true));
@@ -1366,7 +1450,7 @@ mod pruebas {
             .iter()
             .filter_map(|v| v.num())
             .collect();
-        assert_eq!(d, vec![-0.5, 0.6, -0.2]);
+        assert_eq!(d, vec![0.5, 0.6, 0.2]);
         assert_eq!(am.de("niebla"), &json::Valor::Bool(true));
         assert_eq!(am.de("niebla_lejos").num(), Some(120.0));
         assert_eq!(j.de("prefabs_objetos"), &json::Valor::Bool(false));
@@ -1430,5 +1514,138 @@ mod pruebas {
         assert!(con_prefab(&e, 2), "lo que cuelga de «Objetos nuevos» sí");
         e.nodos[1].nombre = "Seccion".into();
         assert_eq!(ruta(&e, 3), "Mapa/Seccion/Mesa/pata");
+    }
+
+    /// Lo que hace Unity al importar el FBX: invertir X (mano derecha → izquierda).
+    fn unity_importa(v: [f64; 3]) -> [f64; 3] {
+        [-v[0], v[1], v[2]]
+    }
+
+    #[test]
+    fn llave_1_en_unity_queda_donde_dice_el_manifiesto_y_sin_espejo() {
+        // LLAVE 1 en el editor en x = −30, z = 12, girada 30°; su malla es un triángulo «hacia la derecha» (asimétrico)
+        let mut e = Escena::default();
+        e.nodos.push(gltf::Nodo {
+            nombre: "Mapa".into(),
+            padre: None,
+            local: mat::IDENTIDAD,
+            malla: None,
+            extras: String::new(),
+            piel: None,
+        });
+        let q = [
+            0.0,
+            (15f64).to_radians().sin(),
+            0.0,
+            (15f64).to_radians().cos(),
+        ];
+        e.nodos.push(gltf::Nodo {
+            nombre: "LLAVE_1".into(),
+            padre: Some(0),
+            local: mat::trs([-30.0, 1.0, 12.0], q, [1.0; 3]),
+            malla: Some(0),
+            extras: r#"{"oo_obj":true,"oo_nombre":"LLAVE 1","oo_doc":{"datos":{"x":-30,"y":1,"z":12,"giroY":30}}}"#.into(),
+            piel: None,
+        });
+        e.mallas.push(gltf::Malla {
+            nombre: "llave".into(),
+            prims: vec![gltf::Primitiva {
+                pos: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -2.0]],
+                nor: vec![[0.0, 1.0, 0.0]; 3],
+                ind: vec![0, 1, 2],
+                ..gltf::Primitiva::default()
+            }],
+        });
+        let a = assets(&mut e, &Opciones::nuevas("Castillo", false));
+        let man = json::leer(
+            &a.iter()
+                .find(|(r, _, _)| r.ends_with("mapcreator.json"))
+                .map(|(_, d, _)| d.clone())
+                .unwrap_or_default(),
+        )
+        .unwrap_or(json::Valor::Nulo);
+        let llave = man
+            .de("objetos")
+            .lista()
+            .iter()
+            .find(|o| o.de("nombre_completo").texto() == Some("LLAVE 1"))
+            .cloned()
+            .unwrap_or(json::Valor::Nulo);
+        let pos: Vec<f64> = llave
+            .de("posicion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(pos, vec![-30.0, 1.0, -12.0], "x igual que en el editor");
+        assert_eq!(llave.de("giroY").num(), Some(-30.0));
+        // el FBX del paquete, leído como lo lee Unity
+        let fbx_b = a
+            .iter()
+            .find(|(r, _, _)| r.ends_with(".fbx"))
+            .map(|(_, d, _)| d.clone())
+            .unwrap_or_default();
+        let (_, raiz) = fbx::leer(&fbx_b).unwrap();
+        let objs = raiz.iter().find(|n| n.nombre == "Objects").unwrap();
+        let modelo = objs
+            .hijos
+            .iter()
+            .find(|n| {
+                n.nombre == "Model"
+                    && n.props
+                        .iter()
+                        .any(|p| matches!(p, fbx::Prop::S(x) if x.starts_with("LLAVE_1")))
+            })
+            .unwrap();
+        let p70 = modelo.hijo("Properties70").unwrap();
+        let lcl = |nombre: &str| -> [f64; 3] {
+            let p = p70
+                .hijos
+                .iter()
+                .find(|p| matches!(p.props.first(), Some(fbx::Prop::S(x)) if x == nombre))
+                .unwrap();
+            let d: Vec<f64> = p
+                .props
+                .iter()
+                .filter_map(|x| match x {
+                    fbx::Prop::D(v) => Some(*v),
+                    _ => None,
+                })
+                .collect();
+            [d[0], d[1], d[2]]
+        };
+        let t = unity_importa(lcl("Lcl Translation"));
+        assert!(
+            (t[0] + 30.0).abs() < 1e-9 && (t[1] - 1.0).abs() < 1e-9 && (t[2] + 12.0).abs() < 1e-9,
+            "{t:?}"
+        );
+        // giro: el FBX lleva 30° y Unity, al invertir X, lo deja en −30° (el giroY del manifiesto)
+        let r = lcl("Lcl Rotation");
+        assert!(
+            (r[1] - 30.0).abs() < 1e-6 && r[0].abs() < 1e-6 && r[2].abs() < 1e-6,
+            "{r:?}"
+        );
+        // la malla en Unity: el triángulo sigue «hacia la derecha» (mismo sentido de giro visto desde arriba) = sin espejo
+        let geo = objs.hijos.iter().find(|n| n.nombre == "Geometry").unwrap();
+        let v: Vec<f64> = match geo.hijo("Vertices").and_then(|n| n.props.first()) {
+            Some(fbx::Prop::Di(v)) => v.clone(),
+            otro => panic!("{otro:?}"),
+        };
+        let u: Vec<[f64; 3]> = v
+            .chunks(3)
+            .map(|c| unity_importa([c[0], c[1], c[2]]))
+            .collect();
+        // editor: (0,0,0) (1,0,0) (0,0,−2); en Unity tiene que ser el editor con z → −z: (0,0,0) (1,0,0) (0,0,2)
+        assert_eq!(u, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 2.0]]);
+        // y la normal sigue hacia arriba
+        let n: Vec<f64> = match geo
+            .hijo("LayerElementNormal")
+            .and_then(|l| l.hijo("Normals"))
+            .and_then(|n| n.props.first())
+        {
+            Some(fbx::Prop::Di(v)) => v.clone(),
+            otro => panic!("{otro:?}"),
+        };
+        assert!((n[1] - 1.0).abs() < 1e-9);
     }
 }

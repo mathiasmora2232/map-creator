@@ -32,6 +32,7 @@ EJ = {
  "analizar_mapa": '{%s}' % M,
  "revisar_mapa": '{%s, "dry_run": false}' % M,
  "renderizar_mapa": '{%s, "x": 0, "z": 0, "radio": 25, "px": 900}' % M,
+ "bajar_a_caminable": '{%s, "ids": ["n-mapa-llave3"], "dry_run": true}' % M,
  "marcar_intencional": '{%s, "avisos": [{"clase": "se_meten", "id": "n-mapa-abc1", "con": "n-mapa-abc2"}]}' % M,
  "ordenar_mapa": '{%s, "dry_run": true}' % M,
  "crear_efectos": '{%s, "efectos": [{"clase": "particulas", "x": 4, "z": 2, "fx": {"preset": "fuego"}}, {"clase": "postpro", "x": 0, "z": 0, "tamano": [12, 5, 12], "fx": {"bloom": 1, "vineta": 0.3}}, {"clase": "foco", "en_objeto": "n-mapa-coche1", "p": [2.2, 0.7, 0.6], "fx": {"alcance": 30}}]}' % M,
@@ -82,7 +83,7 @@ EJ = {
 GRUPOS = [
  ("Cuenta", ["quien_soy"]),
  ("Mapas", ["listar_mapas", "crear_mapa", "ver_mapa", "editar_mapa", "duplicar_mapa", "borrar_mapa", "restaurar_papelera", "listar_plantillas", "guardar_plantilla"]),
- ("Leer y medir", ["buscar_catalogo", "listar_objetos", "ver_objeto", "medir_objetos", "medir_distancias", "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "revisar_mapa", "marcar_intencional", "renderizar_mapa"]),
+ ("Leer y medir", ["buscar_catalogo", "listar_objetos", "ver_objeto", "medir_objetos", "medir_distancias", "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "revisar_mapa", "marcar_intencional", "bajar_a_caminable", "renderizar_mapa"]),
  ("Escribir objetos", ["colocar_asset", "crear_objeto", "construir", "editar_objetos", "editar_vertices", "alinear_objetos", "duplicar_objetos", "borrar_objetos", "agrupar", "desagrupar", "crear_capa", "editar_capa", "borrar_capa", "ordenar_mapa", "generar_terreno"]),
  ("Utilizables y efectos", ["crear_efectos", "marcar_utilizable"]),
  ("Motor e historial", ["listar_operaciones", "aplicar_operaciones", "deshacer", "guardar_version", "ver_historial", "restaurar_version"]),

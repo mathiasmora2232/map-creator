@@ -46,3 +46,15 @@ Lo que queda a medias, a propósito:
 - **9:** el hueco entre escalera y piso ya lo avisa el revisor de la obra. La rampa cubre las escaleras v2; las viejas (sin `v`) no la llevan.
 - **12:** el portal o final sale del nombre («corona», «portal», «salida»). Para marcarlo a mano se usa `props.juego.rol`.
 - **13:** el importador en C# no se pudo compilar aquí (no hay Unity). Se revisó a mano y solo usa API de Unity 2021 o más nuevo.
+
+## Tercera exportación (informe del 2026-12-10, rama `exportar-unity-2`)
+
+| Problema | Arreglo |
+|---|---|
+| La barra de vida seguía fundida en los 109 enemigos «…_con_barra_de_vida» (sin nodo `BarraVida`) | Al exportar, `nucleo/src/barra.rs` la separa aunque el modelo sea viejo: por el nombre del modelo y por la forma (placas finas en lo alto que flotan sobre todo lo demás; una cresta de casco no cuenta). Los modelos nuevos la separan aunque sus piezas no se llamen «barra» (`trozos_de_barra`). Al arrancar, el servidor arregla los GLB guardados y las copias de los proyectos (`separar_barras_guardadas`), sin tocar las versiones publicadas. |
+| El FBX se importaba espejado en X | El FBX del paquete va girado 180° en Y (`girar_para_unity`: nodos, vértices, normales, pieles y animaciones). En Unity: x = x del editor, z = −z del editor, sin espejo. El manifiesto usa los mismos ejes (prueba con la LLAVE 1). **Si un script propio usaba x invertida, hay que cambiarlo.** FBX y OBJ sueltos no cambian. |
+| Objetos de juego en laderas | Aviso al colocar (MCP y editor), herramienta `bajar_a_caminable` y botón «Bajar al punto caminable más cercano» en la pestaña Juego. |
+| Hueco de 13 cm en la escalera de la Capilla | El solucionador (`llegada`) la recoloca hasta el borde del piso y a su nivel: al crearla en el editor, con `construir` y en `revisar_mapa` (las de la IA). El revisor de la obra la marca con «Arreglar». |
+| Candelabro delante de la Puerta 7 (paso de 45 cm) | Aviso «paso estrecho» (< 80 cm) en el revisor de la obra y en `revisar_mapa`, y en `avisos` del manifiesto de Unity. |
+
+Pendiente: los modelos reales del castillo solo están en producción; se probó con réplicas (mismo generador, piezas «fondo»/«relleno»). El importador en C# sigue sin compilarse aquí.
