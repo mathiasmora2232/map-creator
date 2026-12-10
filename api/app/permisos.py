@@ -1,7 +1,8 @@
 """Permisos de la plataforma por persona: rol (admin, editor, lector) y nivel por sección, que decide el administrador.
 
 Cada sección tiene niveles ordenados: ninguno < ver < editar (crear y cambiar lo suyo) < publicar. Sin dato propio vale el del rol.
-Las reglas de qué ruta pide qué nivel están aquí juntas (`REGLAS`) y las aplica el middleware de `main.py` a todo, también al MCP.
+Las reglas de qué ruta pide qué nivel están aquí juntas (`REGLAS`) y las aplica el middleware de `main.py` a todo; en el MCP solo ve la
+sección «mcp»: cada herramienta declara lo suyo en `mcp_servidor.PERMISOS_HERRAMIENTAS`.
 Lo que se hace en la plataforma (crear o borrar mapas, publicar, tokens, exportar…) se apunta en `auditoria` (`EVENTOS`).
 """
 import json
@@ -221,4 +222,5 @@ NOMBRES_EVENTOS = {
     "personaje_despublicar": "Retiró un personaje publicado", "personaje_borrar": "Borró un personaje",
     "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
     "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",
+    "mcp_herramienta": "Cambió algo por el MCP o el asistente",   # lo apunta mcp_servidor.herramienta (detalle: herramienta, via, proyecto…)
 }

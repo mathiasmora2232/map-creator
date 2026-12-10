@@ -6,6 +6,7 @@ con un token de acceso personal (Cuenta → Tokens de acceso). Transporte HTTP �
 Las herramientas trabajan sobre los datos del servidor con los mismos permisos que la web (dueño, editor, lector). Lo que necesita el
 motor 3D del navegador (calcular el terreno, exportar GLB/Unity/Godot) se deja pedido y lo hace el editor al abrir el mapa.
 """
+import functools
 import json
 import re
 from contextvars import ContextVar
@@ -20,10 +21,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import config, db, espacio, personajes as PJ, plataforma, texturas
+from . import config, db, espacio, permisos, personajes as PJ, plataforma, texturas
 from . import piezas as PZ
 from .rutas import biblioteca as BIB
-from .seguridad import exigir_rol, parsear_uuid, usuario_de_token
+from .seguridad import auditar, exigir_rol, parsear_uuid, usuario_de_token
 
 INSTRUCCIONES_MODELO = """crear_modelo arma un modelo 3D con piezas y lo guarda en Mis assets, siempre privado (publicar lo decide la persona);
 con proyecto, lo añade también al proyecto y devuelve el tipo 'modelo:<id>' para colocar_objetos. Piezas en metros, con la base del modelo
@@ -131,12 +132,86 @@ CAMBIAR = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_worl
 usuario_sesion: ContextVar[str | None] = ContextVar("usuario_sesion", default=None)
 
 
+# ───────────── permisos por sección y registro de actividad, herramienta por herramienta ─────────────
+# Las REGLAS del middleware solo ven «POST /mcp/» (sección mcp) y el chat del panel ni pasa por él: cada herramienta declara aquí qué pide.
+# Cada entrada es una lista de requisitos (todos obligatorios); un requisito es (sección, nivel) o ((secciones…), nivel) si basta una.
+# Una herramienta sin entrada no se puede registrar (falla al arrancar): nada queda abierto por olvido.
+_V, _ED = "ver", "editar"
+PERMISOS_HERRAMIENTAS: dict[str, list] = {
+    "quien_soy": [],
+    # mapas
+    **{h: [("mapas", _V)] for h in ("listar_proyectos", "ver_proyecto", "buscar_catalogo", "listar_objetos", "medir_objetos", "medir_distancias",
+                                     "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "listar_versiones", "revisar_mapa")},
+    **{h: [("mapas", _ED)] for h in ("crear_proyecto", "renombrar_proyecto", "duplicar_proyecto", "mover_a_papelera", "colocar_objetos",
+                                      "crear_paredes", "construir", "editar_objetos", "borrar_objetos", "alinear_objetos", "generar_terreno",
+                                      "guardar_version", "restaurar_version")},
+    "exportar_proyecto": [("mapas", _V), ("exportar", _ED)],
+    "importar_proyecto": [("mapas", _ED), ("exportar", _ED)],
+    "publicar_mapa": [("mapas", _V), ("biblioteca", "publicar")],         # como POST /api/proyectos/<id>/publicar
+    # piezas
+    "buscar_piezas": [("piezas", _V)],
+    "insertar_pieza": [("piezas", _V), ("mapas", _ED)],
+    "guardar_pieza": [("piezas", _ED), ("mapas", _V)],
+    # biblioteca y Mis assets
+    "buscar_biblioteca": [(("biblioteca", "assets"), _V)],
+    **{h: [("assets", _V)] for h in ("leer_modelo", "historial_modelo")},
+    **{h: [("assets", _ED)] for h in ("subir_asset", "crear_modelo", "cambiar_modelo", "volver_a_version", "editar_asset")},
+    "publicar_asset_de_proyecto": [("assets", _ED), ("mapas", _V)],
+    "anadir_asset_a_proyecto": [("mapas", _ED)],                           # como POST /api/biblioteca/assets/<id>/a-proyecto
+    # personajes
+    **{h: [("personajes", _V)] for h in ("buscar_personajes", "leer_personaje", "historial_personaje")},
+    **{h: [("personajes", _ED)] for h in ("crear_personaje", "cambiar_personaje", "volver_personaje")},
+    "personaje_a_proyecto": [("personajes", _V), ("mapas", _ED)],
+    # juegos
+    "ver_juego": [("juegos", _V)],
+    **{h: [("juegos", _ED)] for h in ("crear_juego", "cambiar_juego", "anadir_al_juego")},
+}
+# Las de solo lectura que, con un argumento, escriben (y piden más nivel): herramienta → (argumento, requisitos extra).
+_ESCRIBE_SI = {"revisar_mapa": ("aplicar", [("mapas", _ED)])}
+
+
+def _comprobar(u, requisitos) -> None:
+    for secciones, minimo in requisitos:
+        secciones = (secciones,) if isinstance(secciones, str) else secciones
+        if not any(permisos.puede(u, s, minimo) for s in secciones):
+            raise ToolError(_msg(permisos.denegado(secciones[0], minimo)))
+
+
+def herramienta(**opciones):
+    """@mcp.tool con los permisos de PERMISOS_HERRAMIENTAS y, si escribe y sale bien, una línea en el registro de actividad."""
+    def decorar(f):
+        nombre = f.__name__
+        requisitos = PERMISOS_HERRAMIENTAS[nombre]       # KeyError al arrancar si falta: a propósito
+        anot = opciones.get("annotations")
+        solo_lee = bool(anot and anot.read_only_hint)
+        extra = _ESCRIBE_SI.get(nombre)
+
+        @functools.wraps(f)
+        async def envuelta(*a, **k):
+            u = await _usuario()
+            escribe = not solo_lee and (extra is None or bool(k.get(extra[0])))
+            _comprobar(u, requisitos + (extra[1] if extra and k.get(extra[0]) else []))
+            r = await f(*a, **k)
+            if escribe:
+                detalle = {"herramienta": nombre, "via": "asistente" if usuario_sesion.get() else "mcp"}
+                for clave in ("proyecto", "asset", "pieza", "personaje", "juego"):
+                    if isinstance(k.get(clave), str):
+                        detalle[clave] = k[clave][:80]
+                async with db.pool.acquire() as con:
+                    await auditar(con, "plataforma", "mcp_herramienta", usuario_id=u["id"], detalle=detalle)
+            return r
+        return mcp.tool(**opciones)(envuelta)
+    return decorar
+
+
 async def _usuario():
+    """El usuario de la llamada (token o chat del panel), con rol y permisos leídos ahora. Una cuenta suspendida no entra."""
     sesion = usuario_sesion.get()
     t = None if sesion else get_access_token()
     uid = parsear_uuid(sesion or (t.subject if t else None))
     async with db.pool.acquire() as con:
-        u = await con.fetchrow("SELECT id, email, nombre, es_admin, email_verificado, dos_pasos FROM usuarios WHERE id = $1", uid) if uid else None
+        u = await con.fetchrow("SELECT id, email, nombre, es_admin, email_verificado, dos_pasos, rol, permisos FROM usuarios "
+                               "WHERE id = $1 AND suspendido IS NULL", uid) if uid else None
     if not u:
         raise ToolError("Token no válido o revocado.")
     return u
@@ -176,13 +251,13 @@ def _sin_internos(d):
 
 # ───────────── cuenta y proyectos ─────────────
 
-@mcp.tool(description="Quién eres en Map Creator (nombre, correo, si eres administrador).", annotations=LEER)
+@herramienta(description="Quién eres en Map Creator (nombre, correo, si eres administrador).", annotations=LEER)
 async def quien_soy() -> dict:
     u = await _usuario()
     return {"id": str(u["id"]), "nombre": u["nombre"], "email": u["email"], "admin": u["es_admin"], "servidor": base_enlaces()}
 
 
-@mcp.tool(description="Tus proyectos y los compartidos contigo (id, nombre, rol, mapa, última edición). papelera=true lista los borrados.", annotations=LEER)
+@herramienta(description="Tus proyectos y los compartidos contigo (id, nombre, rol, mapa, última edición). papelera=true lista los borrados.", annotations=LEER)
 async def listar_proyectos(papelera: bool = False) -> dict:
     from .rutas import proyectos as P
     u = await _usuario()
@@ -191,7 +266,7 @@ async def listar_proyectos(papelera: bool = False) -> dict:
                            "actualizado": p["actualizado"], "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), p["id"], p["mapa_inicial"])} for p in lista]}
 
 
-@mcp.tool(description="Crea un proyecto. plantilla: 'vacio' (en blanco, con ancho/largo en metros), una plantilla del sistema (complejo, "
+@herramienta(description="Crea un proyecto. plantilla: 'vacio' (en blanco, con ancho/largo en metros), una plantilla del sistema (complejo, "
                       "parqueadero, casa, oficina…) o el id de un mapa de la biblioteca (buscar_biblioteca). relieve (solo en blanco): "
                       "'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' — el centro queda plano para construir y el relieve lo rodea; "
                       "se genera al abrir el mapa.", annotations=CREAR)
@@ -209,7 +284,7 @@ async def crear_proyecto(nombre: str, plantilla: str = "vacio", ancho: float = 1
             "relieve": "se generará al abrir el editor" if gen else None}
 
 
-@mcp.tool(description="Detalle de un proyecto: mapa, límites del suelo base (si es un mapa en blanco), cuántos objetos hay por tipo, "
+@herramienta(description="Detalle de un proyecto: mapa, límites del suelo base (si es un mapa en blanco), cuántos objetos hay por tipo, "
                       "modelos importados, terreno, versiones y el enlace al editor.", annotations=LEER)
 async def ver_proyecto(proyecto: str) -> dict:
     u, pid, p, rol = await _proy(proyecto)
@@ -232,7 +307,7 @@ async def ver_proyecto(proyecto: str) -> dict:
             "versiones": (await plataforma.versiones(pid, mapa))[:10], "editor": _editor(p)}
 
 
-@mcp.tool(description="Cambia el nombre o la descripción de un proyecto (dueño o editor).", annotations=CAMBIAR)
+@herramienta(description="Cambia el nombre o la descripción de un proyecto (dueño o editor).", annotations=CAMBIAR)
 async def renombrar_proyecto(proyecto: str, nombre: str | None = None, descripcion: str | None = None) -> dict:
     from .rutas import proyectos as P
     u, pid, p, rol = await _proy(proyecto, escritura=True)
@@ -240,7 +315,7 @@ async def renombrar_proyecto(proyecto: str, nombre: str | None = None, descripci
     return {"id": str(pid), "nombre": r["nombre"], "descripcion": r["descripcion"]}
 
 
-@mcp.tool(description="Hace una copia completa de un proyecto (objetos, terreno y archivos) y devuelve la nueva.", annotations=CREAR)
+@herramienta(description="Hace una copia completa de un proyecto (objetos, terreno y archivos) y devuelve la nueva.", annotations=CREAR)
 async def duplicar_proyecto(proyecto: str) -> dict:
     from .rutas import proyectos as P
     u, pid, p, rol = await _proy(proyecto)
@@ -248,7 +323,7 @@ async def duplicar_proyecto(proyecto: str) -> dict:
     return {"id": r["id"], "nombre": r["nombre"], "editor": "%s/editor/?p=%s&m=%s" % (base_enlaces(), r["id"], r["mapa_inicial"])}
 
 
-@mcp.tool(description="Manda un proyecto tuyo a la papelera (se puede restaurar desde la web).", annotations=CAMBIAR)
+@herramienta(description="Manda un proyecto tuyo a la papelera (se puede restaurar desde la web).", annotations=CAMBIAR)
 async def mover_a_papelera(proyecto: str) -> dict:
     from .rutas import proyectos as P
     u, pid, p, rol = await _proy(proyecto)
@@ -258,7 +333,7 @@ async def mover_a_papelera(proyecto: str) -> dict:
 
 # ───────────── objetos del mapa ─────────────
 
-@mcp.tool(description="Busca en el catálogo de objetos (muebles, vehículos, señalización, vegetación, estructuras…). Devuelve id, nombre, "
+@herramienta(description="Busca en el catálogo de objetos (muebles, vehículos, señalización, vegetación, estructuras…). Devuelve id, nombre, "
                       "categoría y tamaño en metros. Sin texto, lista por categoría.", annotations=LEER)
 async def buscar_catalogo(texto: str = "", categoria: str = "", limite: int = 30) -> dict:
     await _usuario()
@@ -266,14 +341,14 @@ async def buscar_catalogo(texto: str = "", categoria: str = "", limite: int = 30
     return {"categorias": cat.get("categorias", {}), "objetos": plataforma.buscar_catalogo(texto, categoria, limite)}
 
 
-@mcp.tool(description="Lista los objetos añadidos al mapa (no las piezas del mapa base): id, tipo, nombre, posición, giro y tamaño. "
+@herramienta(description="Lista los objetos añadidos al mapa (no las piezas del mapa base): id, tipo, nombre, posición, giro y tamaño. "
                       "Filtra por tipo (prefijo) o por cercanía (x, z, radio).", annotations=LEER)
 async def listar_objetos(proyecto: str, tipo: str = "", x: float | None = None, z: float | None = None, radio: float = 0, limite: int = 200) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return await plataforma.objetos(pid, p["mapa_inicial"], tipo, [x, z] if x is not None and z is not None else None, radio, limite)
 
 
-@mcp.tool(description="Coloca objetos (máx. 500). Cada uno: tipo (id del catálogo o 'modelo:<id>' de un modelo del proyecto), x, z, "
+@herramienta(description="Coloca objetos (máx. 500). Cada uno: tipo (id del catálogo o 'modelo:<id>' de un modelo del proyecto), x, z, "
                       "y opcional (altura; sin ella se apoya en el terreno; nunca queda por debajo del terreno salvo en_alto), giro (grados), escala (1 = normal), nombre, en_alto=true (va en el aire a "
                       "propósito) y datos (campos propios del tipo, p. ej. color). Devuelve revision con lo que quedó mal.", annotations=CREAR)
 async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
@@ -282,7 +357,7 @@ async def colocar_objetos(proyecto: str, objetos: list[dict[str, Any]]) -> dict:
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Crea paredes rectas de (x1, z1) a (x2, z2). Opcional por pared: alto (m, 2.6), grosor (m, 0.15), y (base), color (#rrggbb). "
+@herramienta(description="Crea paredes rectas de (x1, z1) a (x2, z2). Opcional por pared: alto (m, 2.6), grosor (m, 0.15), y (base), color (#rrggbb). "
                       "tipo: bajo (medio muro de 1 m con albardilla; su alto se cambia con alto), tabique, bloque, exterior, malla, reja. "
                       "Para una habitación cerrada, encadena las esquinas. Las puertas van después con construir (puertas, con el id de la pared).", annotations=CREAR)
 async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
@@ -291,7 +366,7 @@ async def crear_paredes(proyecto: str, paredes: list[dict[str, Any]]) -> dict:
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Crea pisos, techos, escaleras, puertas, ventanas, trampillas y balcones de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
+@herramienta(description="Crea pisos, techos, escaleras, puertas, ventanas, trampillas y balcones de verdad, cada uno editable por separado. Donde una escalera llega a un piso o techo se abre solo el hueco: "
                       "no lo imites con piezas. piso/techo: x, z (centro), ancho, fondo, o puntos [[x, z], …]; y (techo: altura de los aleros), grosor, color, nombre; "
                       "techo.forma: plano, una_pendiente, dos_aguas, cuatro_aguas, galpon, industrial; inclinacion. escalera: x, z (pie), giro (grados, 0 = sube hacia +X, "
                       "90 = hacia −Z), alto (lo que sube: hasta el piso de arriba), llegada ([x, z] del borde del piso de arriba: termina ahí y sube desde el pie hacia ella), "
@@ -324,7 +399,7 @@ async def construir(proyecto: str, pisos: list[dict[str, Any]] | None = None, te
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Mueve, gira, escala, renombra o cambia datos de objetos añadidos. Cada cambio: id y lo que cambia "
+@herramienta(description="Mueve, gira, escala, renombra o cambia datos de objetos añadidos. Cada cambio: id y lo que cambia "
                       "(x, y, z, giro, escala multiplicativa, nombre, en_alto, animacion de un personaje, datos). Devuelve revision con lo que quedó mal.", annotations=CAMBIAR)
 async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
@@ -332,7 +407,7 @@ async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:
     return dict(r, revision=await _revision(pid, p, [str(c.get("id")) for c in cambios]))
 
 
-@mcp.tool(description="Borra objetos añadidos por id (no toca el mapa base). Se puede volver atrás restaurando una versión.", annotations=CAMBIAR)
+@herramienta(description="Borra objetos añadidos por id (no toca el mapa base). Se puede volver atrás restaurando una versión.", annotations=CAMBIAR)
 async def borrar_objetos(proyecto: str, ids: list[str]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     return await _llamar(plataforma.borrar, pid, ids, u)
@@ -346,27 +421,27 @@ async def _revision(pid, p, ids: list[str]) -> dict:
     return espacio.corto(espacio.revisar(m, ids, set()))
 
 
-@mcp.tool(description="Medidas exactas de objetos (por id): tamaño propio, caja que ocupan ya girados y escalados, esquinas en planta, altura del "
+@herramienta(description="Medidas exactas de objetos (por id): tamaño propio, caja que ocupan ya girados y escalados, esquinas en planta, altura del "
                       "suelo debajo, en qué apoyan y a cuánto quedan de ese apoyo. Úsala en vez de calcular a ojo.", annotations=LEER)
 async def medir_objetos(proyecto: str, ids: list[str]) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return espacio.medir(await espacio.cargar(pid, p["mapa_inicial"]), ids[:300])
 
 
-@mcp.tool(description="Distancias exactas entre objetos, de centro a centro y de borde a borde (en planta y en 3D), y cuánto se meten si se tocan. "
+@herramienta(description="Distancias exactas entre objetos, de centro a centro y de borde a borde (en planta y en 3D), y cuánto se meten si se tocan. "
                       "pares: [[id, id], …]. Con cerca_de=<id>, además sus vecinos más próximos.", annotations=LEER)
 async def medir_distancias(proyecto: str, pares: list[list[str]] | None = None, cerca_de: str | None = None, limite: int = 10) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return await _espacio(espacio.distancias, await espacio.cargar(pid, p["mapa_inicial"]), pares or [], cerca_de, limite)
 
 
-@mcp.tool(description="Altura exacta del terreno (y pendiente, y si está bajo el agua o fuera del mapa) en puntos [[x, z], …].", annotations=LEER)
+@herramienta(description="Altura exacta del terreno (y pendiente, y si está bajo el agua o fuera del mapa) en puntos [[x, z], …].", annotations=LEER)
 async def altura_terreno(proyecto: str, puntos: list[list[float]]) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return await _espacio(espacio.alturas, await espacio.cargar(pid, p["mapa_inicial"]), puntos)
 
 
-@mcp.tool(description="Sitios libres para un objeto de ancho × fondo (m) lo más cerca posible de (x, z): sin chocar con nada, dentro del mapa, fuera "
+@herramienta(description="Sitios libres para un objeto de ancho × fondo (m) lo más cerca posible de (x, z): sin chocar con nada, dentro del mapa, fuera "
                       "del agua y sin mucha cuesta. margen = hueco alrededor; cuantos = cuántos sitios.", annotations=LEER)
 async def buscar_espacio_libre(proyecto: str, ancho: float, fondo: float, x: float = 0, z: float = 0, radio: float = 30, margen: float = 0.3,
                                giro: float = 0, alto: float = 3, cuantos: int = 3) -> dict:
@@ -374,7 +449,7 @@ async def buscar_espacio_libre(proyecto: str, ancho: float, fondo: float, x: flo
     return await _espacio(espacio.espacio_libre, await espacio.cargar(pid, p["mapa_inicial"]), ancho, fondo, x, z, radio, margen, giro, cuantos, alto)
 
 
-@mcp.tool(description="Alinea objetos con precisión. eje 'x' o 'z' = la coordenada que se iguala; modo 'centro', 'min' o 'max' (por el borde) o 'repartir' "
+@herramienta(description="Alinea objetos con precisión. eje 'x' o 'z' = la coordenada que se iguala; modo 'centro', 'min' o 'max' (por el borde) o 'repartir' "
                       "(mismo hueco entre bordes a lo largo del eje). separacion (m) los pone en fila con ese hueco. referencia = id que no se mueve.", annotations=CAMBIAR)
 async def alinear_objetos(proyecto: str, ids: list[str], eje: Literal["x", "z"], modo: Literal["centro", "min", "max", "repartir"] = "centro",
                           separacion: float | None = None, referencia: str | None = None) -> dict:
@@ -385,14 +460,14 @@ async def alinear_objetos(proyecto: str, ids: list[str], eje: Literal["x", "z"],
     return dict(r, revision=await _revision(pid, p, ids[:300]))
 
 
-@mcp.tool(description="Datos para proponer mejoras de un mapa: qué hay por tipo, problemas de colocación, luces, vegetación, puertas y "
+@herramienta(description="Datos para proponer mejoras de un mapa: qué hay por tipo, problemas de colocación, luces, vegetación, puertas y "
                       "ventanas, zonas vacías y tamaño. No cambia nada.", annotations=LEER)
 async def analizar_mapa(proyecto: str) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return espacio.analizar(await espacio.cargar(pid, p["mapa_inicial"]))
 
 
-@mcp.tool(description="Revisa el mapa: objetos que flotan o están hundidos, que se meten unos en otros, fuera del mapa o con un tamaño irreal. Con "
+@herramienta(description="Revisa el mapa: objetos que flotan o están hundidos, que se meten unos en otros, fuera del mapa o con un tamaño irreal. Con "
                       "aplicar=true apoya lo que tiene que estar apoyado, pero solo si lo creó el asistente; del resto avisa. ids: solo esos (por "
                       "defecto, todo). Úsala al terminar un encargo.", annotations=CAMBIAR)
 async def revisar_mapa(proyecto: str, ids: list[str] | None = None, aplicar: bool = False) -> dict:
@@ -407,7 +482,7 @@ async def _espacio(f, *a):
         raise ToolError(_msg(e))
 
 
-@mcp.tool(description="Pide terreno procedural alrededor del mapa: estilo 'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' y opcionales "
+@herramienta(description="Pide terreno procedural alrededor del mapa: estilo 'llanura'|'colinas'|'montanas'|'valle'|'isla'|'dunas' y opcionales "
                       "semilla, margen (m), altura (m), escala (m), rugosidad (0-1), erosion (0-1), nivelAgua (m, negativo), humedad (-1 a 1), "
                       "nieve (m), densidad (plantas/100 m²), rio, anchoRio, transicion. Lo calcula el editor (motor de Rust) al abrir el mapa.", annotations=CAMBIAR)
 async def generar_terreno(proyecto: str, estilo: str, semilla: int | None = None, margen: float | None = None, altura: float | None = None,
@@ -424,19 +499,19 @@ async def generar_terreno(proyecto: str, estilo: str, semilla: int | None = None
 
 # ───────────── versiones ─────────────
 
-@mcp.tool(description="Guarda una versión del mapa (objetos, terreno, grupos, zonas…) para poder volver a ella.", annotations=CREAR)
+@herramienta(description="Guarda una versión del mapa (objetos, terreno, grupos, zonas…) para poder volver a ella.", annotations=CREAR)
 async def guardar_version(proyecto: str, nombre: str) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     return await plataforma.guardar_version(pid, p["mapa_inicial"], nombre, u)
 
 
-@mcp.tool(description="Versiones guardadas del mapa (las más nuevas primero).", annotations=LEER)
+@herramienta(description="Versiones guardadas del mapa (las más nuevas primero).", annotations=LEER)
 async def listar_versiones(proyecto: str) -> dict:
     u, pid, p, rol = await _proy(proyecto)
     return {"versiones": await plataforma.versiones(pid, p["mapa_inicial"])}
 
 
-@mcp.tool(description="Vuelve el mapa a una versión guardada (objetos y colecciones del mapa). Guarda antes una versión automática de lo actual.", annotations=CAMBIAR)
+@herramienta(description="Vuelve el mapa a una versión guardada (objetos y colecciones del mapa). Guarda antes una versión automática de lo actual.", annotations=CAMBIAR)
 async def restaurar_version(proyecto: str, version: str) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     await plataforma.guardar_version(pid, p["mapa_inicial"], "Antes de restaurar (MCP)", u, auto=True)
@@ -445,7 +520,7 @@ async def restaurar_version(proyecto: str, version: str) -> dict:
 
 # ───────────── exportar / importar ─────────────
 
-@mcp.tool(description="Exporta un proyecto entero (documentos y archivos) en JSON «map-creator-proyecto», para copia de seguridad o para importarlo "
+@herramienta(description="Exporta un proyecto entero (documentos y archivos) en JSON «map-creator-proyecto», para copia de seguridad o para importarlo "
                       "en otro servidor. Si pasa de ~1 MB devuelve solo el resumen y la URL de descarga (GET con el mismo token). "
                       "Las exportaciones 3D (GLB, Unity, Godot) se hacen desde el menú Exportar del editor.", annotations=LEER)
 async def exportar_proyecto(proyecto: str, incluir_archivos: bool = False) -> dict:
@@ -457,7 +532,7 @@ async def exportar_proyecto(proyecto: str, incluir_archivos: bool = False) -> di
     return dict(resumen, exportacion=d) if len(crudo) <= 1_000_000 else resumen
 
 
-@mcp.tool(description="Crea un proyecto nuevo a partir de una exportación «map-creator-proyecto» (el JSON en texto).", annotations=CREAR)
+@herramienta(description="Crea un proyecto nuevo a partir de una exportación «map-creator-proyecto» (el JSON en texto).", annotations=CREAR)
 async def importar_proyecto(exportacion_json: str, nombre: str | None = None) -> dict:
     u = await _usuario()
     try:
@@ -472,7 +547,7 @@ async def importar_proyecto(exportacion_json: str, nombre: str | None = None) ->
 # ───────────── biblioteca ─────────────
 # ───────────── piezas reutilizables (app/piezas.py) ─────────────
 
-@mcp.tool(description="Busca piezas reutilizables (selecciones guardadas: una ventana con marco, una torre, una escalera con baranda…): las tuyas y "
+@herramienta(description="Busca piezas reutilizables (selecciones guardadas: una ventana con marco, una torre, una escalera con baranda…): las tuyas y "
                       "las publicadas. texto busca en nombre, categoría y etiquetas; de: 'todas'|'mias'|'publicadas'. Úsala antes de construir "
                       "algo que se repite: insertar una pieza es más rápido y queda enlazado a la original.", annotations=LEER)
 async def buscar_piezas(texto: str = "", categoria: str = "", de: Literal["todas", "mias", "publicadas"] = "todas", limite: int = 30) -> dict:
@@ -483,7 +558,7 @@ async def buscar_piezas(texto: str = "", categoria: str = "", de: Literal["todas
     return {"piezas": lista, "uso": "insertar_pieza(proyecto, pieza, x, z, giro). Las piezas de origen 'modelo' van en un asset (creador) o como modelo desde el editor."}
 
 
-@mcp.tool(description="Inserta una pieza (de buscar_piezas) en el mapa del proyecto: crea sus objetos con el origen (centro de su base) en x, z; "
+@herramienta(description="Inserta una pieza (de buscar_piezas) en el mapa del proyecto: crea sus objetos con el origen (centro de su base) en x, z; "
                       "y opcional (sin ella, sobre el terreno); giro en grados. Los objetos quedan enlazados a la pieza (se actualizan desde el editor).", annotations=CREAR)
 async def insertar_pieza(proyecto: str, pieza: str, x: float, z: float, y: float | None = None, giro: float = 0) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
@@ -491,7 +566,7 @@ async def insertar_pieza(proyecto: str, pieza: str, x: float, z: float, y: float
     return dict(r, revision=await _revision(pid, p, r["ids"]))
 
 
-@mcp.tool(description="Guarda como pieza reutilizable los objetos del mapa con esos ids (de listar_objetos o de lo que acabas de crear): nombre, "
+@herramienta(description="Guarda como pieza reutilizable los objetos del mapa con esos ids (de listar_objetos o de lo que acabas de crear): nombre, "
                       "categoria (ventanas, puertas, escaleras, torres, muros, techos, muebles, decoracion, iluminacion, vegetacion, estructuras, "
                       "exteriores o general) y etiquetas. Queda privada; publicarla lo hace la persona desde el panel.", annotations=CREAR)
 async def guardar_pieza(proyecto: str, ids: list[str], nombre: str, categoria: str = "general", etiquetas: list[str] | None = None, descripcion: str = "") -> dict:
@@ -504,7 +579,7 @@ async def guardar_pieza(proyecto: str, ids: list[str], nombre: str, categoria: s
 
 NO_PUBLICAR = "Nada se publica desde el asistente: queda guardado y privado. Para compartirlo, la persona usa Publicar en «Mis assets» (ve antes cómo lo verán los demás)."
 
-@mcp.tool(description="Busca en la biblioteca: tipo 'assets' o 'mapas' (plantillas para crear proyectos). En assets, biblioteca '' = tu catálogo "
+@herramienta(description="Busca en la biblioteca: tipo 'assets' o 'mapas' (plantillas para crear proyectos). En assets, biblioteca '' = tu catálogo "
                       "(base + lo tuyo + lo que añadiste), 'comunidad' = lo publicado por otras personas con cuenta, 'base' = los del sistema.", annotations=LEER)
 async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: str = "", categoria: str = "", solo_mios: bool = False, limite: int = 30,
                             biblioteca: Literal["", "base", "comunidad", "mio"] = "") -> dict:
@@ -522,7 +597,7 @@ async def buscar_biblioteca(tipo: Literal["assets", "mapas"] = "assets", texto: 
     return {"assets": assets, "uso": "anadir_asset_a_proyecto(asset, proyecto) y luego colocar_objetos con tipo 'modelo:<id>'"}
 
 
-@mcp.tool(description="Sube un modelo .glb a tu biblioteca (privado). Pasa url (descarga pública https) o glb_base64.", annotations=CREAR)
+@herramienta(description="Sube un modelo .glb a tu biblioteca (privado). Pasa url (descarga pública https) o glb_base64.", annotations=CREAR)
 async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | None = None, descripcion: str = "", categoria: str = "general",
                       etiquetas: list[str] | None = None, publicar: bool = False) -> dict:
     import base64
@@ -549,7 +624,7 @@ async def subir_asset(nombre: str, url: str | None = None, glb_base64: str | Non
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Crea un modelo 3D (asset) con piezas y lo guarda, privado, en tu catálogo (listo para usar en los mapas). Propón la ficha: "
+@herramienta(description="Crea un modelo 3D (asset) con piezas y lo guarda, privado, en tu catálogo (listo para usar en los mapas). Propón la ficha: "
                       "categoria, subcategoria, uso (puerta, ventana, baranda, mueble, decoracion, iluminacion, vegetacion, vehiculo, estructura…), "
                       "apoyo (suelo, pared, techo, mesa, agua), estilo y materiales; la persona la corrige después. " + INSTRUCCIONES_MODELO, annotations=CREAR)
 async def crear_modelo(nombre: str, piezas: list[dict[str, Any]], descripcion: str = "", categoria: str = "general",
@@ -578,7 +653,7 @@ def _enlaces_asset(aid: str) -> dict:
             "editar": "%s/creador?id=%s&volver=%%2Fapp%%23assets%%3Fa%%3D%s" % (base_enlaces(), aid, aid)}
 
 
-@mcp.tool(description="Lee las piezas de un modelo tuyo hecho con piezas (crear_modelo o el creador), para cambiarlo con cambiar_modelo. "
+@herramienta(description="Lee las piezas de un modelo tuyo hecho con piezas (crear_modelo o el creador), para cambiarlo con cambiar_modelo. "
                       "Búscalo antes con buscar_biblioteca(solo_mios=true).", annotations=LEER)
 async def leer_modelo(asset: str) -> dict:
     u = await _usuario()
@@ -587,7 +662,7 @@ async def leer_modelo(asset: str) -> dict:
     return {"id": m["id"], "nombre": m["nombre"], "mio": m["mio"], "version": h[0]["version"] if h else None, "piezas": m["piezas"]}
 
 
-@mcp.tool(description="Cambia un modelo tuyo que ya existe («mejora el Mustang», «ponle ruedas más grandes»): guarda las piezas nuevas como una "
+@herramienta(description="Cambia un modelo tuyo que ya existe («mejora el Mustang», «ponle ruedas más grandes»): guarda las piezas nuevas como una "
                       "VERSIÓN NUEVA del mismo asset (con historial, se puede volver atrás) y los mapas que ya lo usan conservan su copia. Usa esto, "
                       "no crear_modelo, cuando el pedido es sobre algo que ya existe; crea uno nuevo solo si la persona lo pide. Pasa TODAS las "
                       "piezas (las que no cambian también: lee las de ahora con leer_modelo) y una nota corta de qué cambió. " + INSTRUCCIONES_MODELO,
@@ -603,27 +678,27 @@ async def cambiar_modelo(asset: str, piezas: list[dict[str, Any]], nota: str, no
     return out
 
 
-@mcp.tool(description="Historial de versiones de un modelo tuyo (cada guardado del creador o del asistente), del más nuevo al más viejo.", annotations=LEER)
+@herramienta(description="Historial de versiones de un modelo tuyo (cada guardado del creador o del asistente), del más nuevo al más viejo.", annotations=LEER)
 async def historial_modelo(asset: str) -> dict:
     u = await _usuario()
     h = await _llamar(BIB.historial_trabajo, asset, u)
     return {"versiones": [{k: v[k] for k in ("version", "nombre", "origen", "nota", "piezas", "creado", "actual")} for v in h]}
 
 
-@mcp.tool(description="Deja un modelo tuyo como estaba en una versión de su historial. No borra nada: queda como una versión nueva.", annotations=CAMBIAR)
+@herramienta(description="Deja un modelo tuyo como estaba en una versión de su historial. No borra nada: queda como una versión nueva.", annotations=CAMBIAR)
 async def volver_a_version(asset: str, version: int) -> dict:
     u = await _usuario()
     r = await _llamar(BIB.volver_a, asset, version, u, "asistente")
     return {"asset": {"id": r["asset"]["id"], "nombre": r["asset"]["nombre"], "version": r["version"], **_enlaces_asset(r["asset"]["id"])}}
 
 
-@mcp.tool(description="Añade un asset de la biblioteca a un proyecto. Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos.", annotations=CREAR)
+@herramienta(description="Añade un asset de la biblioteca a un proyecto. Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos.", annotations=CREAR)
 async def anadir_asset_a_proyecto(asset: str, proyecto: str) -> dict:
     u = await _usuario()
     return await _llamar(BIB.a_proyecto, asset, proyecto, u)
 
 
-@mcp.tool(description="Cambia la ficha de un asset tuyo (nombre, descripción, categoría, subcategoría, uso, apoyo, estilo, materiales, etiquetas) o lo "
+@herramienta(description="Cambia la ficha de un asset tuyo (nombre, descripción, categoría, subcategoría, uso, apoyo, estilo, materiales, etiquetas) o lo "
                       "despublica (publicar=false). Publicar no se puede desde aquí.", annotations=CAMBIAR)
 async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | None = None, descripcion: str | None = None,
                        categoria: str | None = None, etiquetas: list[str] | None = None, subcategoria: str | None = None, uso: str | None = None,
@@ -637,7 +712,7 @@ async def editar_asset(asset: str, publicar: bool | None = None, nombre: str | N
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Publica en la biblioteca un modelo importado en un proyecto (su id de modelos_importados en ver_proyecto, sin 'modelo:').", annotations=CREAR)
+@herramienta(description="Publica en la biblioteca un modelo importado en un proyecto (su id de modelos_importados en ver_proyecto, sin 'modelo:').", annotations=CREAR)
 async def publicar_asset_de_proyecto(proyecto: str, asset: str, nombre: str | None = None, descripcion: str = "", categoria: str = "general", publicar: bool = False) -> dict:
     u = await _usuario()
     if publicar:
@@ -646,7 +721,7 @@ async def publicar_asset_de_proyecto(proyecto: str, asset: str, nombre: str | No
     return _sin_internos(dict(a, url=base_enlaces() + a["url"], mini=None))
 
 
-@mcp.tool(description="Guarda el mapa de un proyecto como plantilla privada en tu biblioteca de mapas (Lo mío). Publicarla para las personas con "
+@herramienta(description="Guarda el mapa de un proyecto como plantilla privada en tu biblioteca de mapas (Lo mío). Publicarla para las personas con "
                       "cuenta lo hace la persona con el botón Publicar; desde aquí solo se acepta visibilidad 'privada'.", annotations=CREAR)
 async def publicar_mapa(proyecto: str, nombre: str, descripcion: str = "", visibilidad: Literal["publica", "privada"] = "privada") -> dict:
     from .rutas import plantillas as PL
@@ -697,7 +772,7 @@ def _personaje_corto(d: dict) -> dict:
             "publicado": d.get("publicado"), "modelo_armado": d.get("con_glb"), **_enlaces_personaje(d["id"])}
 
 
-@mcp.tool(description="Crea un personaje (persona realista con esqueleto y animaciones) y lo guarda, privado, en tus Personajes. " + INSTRUCCIONES_PERSONAJE
+@herramienta(description="Crea un personaje (persona realista con esqueleto y animaciones) y lo guarda, privado, en tus Personajes. " + INSTRUCCIONES_PERSONAJE
                       + " Su modelo 3D se arma al abrirlo en la página Personajes (enlace «editar»); después se puede llevar a un mapa.", annotations=CREAR)
 async def crear_personaje(nombre: str, parametros: dict[str, Any], descripcion: str = "", publicar: bool = False) -> dict:
     u = await _usuario_personajes("editar")
@@ -707,7 +782,7 @@ async def crear_personaje(nombre: str, parametros: dict[str, Any], descripcion: 
     return {"personaje": _personaje_corto(d), "parametros": d["parametros"]}
 
 
-@mcp.tool(description="Busca personajes: los tuyos y los de la base (biblioteca=''), solo los tuyos ('mio'), los de la base ('base') o los publicados "
+@herramienta(description="Busca personajes: los tuyos y los de la base (biblioteca=''), solo los tuyos ('mio'), los de la base ('base') o los publicados "
                       "por otras personas ('comunidad').", annotations=LEER)
 async def buscar_personajes(texto: str = "", biblioteca: Literal["", "mio", "base", "comunidad"] = "") -> dict:
     u = await _usuario_personajes("ver")
@@ -715,7 +790,7 @@ async def buscar_personajes(texto: str = "", biblioteca: Literal["", "mio", "bas
     return {"personajes": [_personaje_corto(d) for d in lista]}
 
 
-@mcp.tool(description="Lee los parámetros de un personaje (para cambiarlo con cambiar_personaje o usarlo de base).", annotations=LEER)
+@herramienta(description="Lee los parámetros de un personaje (para cambiarlo con cambiar_personaje o usarlo de base).", annotations=LEER)
 async def leer_personaje(personaje: str) -> dict:
     u = await _usuario_personajes("ver")
     d = await _llamar(PJ.obtener, personaje, u)
@@ -723,7 +798,7 @@ async def leer_personaje(personaje: str) -> dict:
     return {"personaje": _personaje_corto(d), "parametros": d["parametros"], "version": h[0]["version"] if h else None}
 
 
-@mcp.tool(description="Cambia un personaje tuyo que ya existe («ponle barba», «que lleve casco y chaleco»): guarda los parámetros nuevos como una versión "
+@herramienta(description="Cambia un personaje tuyo que ya existe («ponle barba», «que lleve casco y chaleco»): guarda los parámetros nuevos como una versión "
                       "nueva del mismo personaje (con historial, se puede volver atrás). Pasa TODOS los parámetros (lee los de ahora con leer_personaje) y "
                       "una nota corta de qué cambió. Para uno de la base o de otra persona, créalo con crear_personaje partiendo de sus parámetros. "
                       + INSTRUCCIONES_PERSONAJE, annotations=CAMBIAR)
@@ -733,20 +808,20 @@ async def cambiar_personaje(personaje: str, parametros: dict[str, Any], nota: st
     return {"personaje": _personaje_corto(d), "parametros": d["parametros"], "version": d.get("version_historial")}
 
 
-@mcp.tool(description="Historial de un personaje tuyo (cada guardado), del más nuevo al más viejo.", annotations=LEER)
+@herramienta(description="Historial de un personaje tuyo (cada guardado), del más nuevo al más viejo.", annotations=LEER)
 async def historial_personaje(personaje: str) -> dict:
     u = await _usuario_personajes("ver")
     return {"versiones": [{k: v for k, v in h.items() if k != "mini"} for h in await _llamar(PJ.historial, personaje, u)]}
 
 
-@mcp.tool(description="Deja un personaje tuyo como estaba en una versión de su historial (queda como una versión nueva; no borra nada).", annotations=CAMBIAR)
+@herramienta(description="Deja un personaje tuyo como estaba en una versión de su historial (queda como una versión nueva; no borra nada).", annotations=CAMBIAR)
 async def volver_personaje(personaje: str, version: int) -> dict:
     u = await _usuario_personajes("editar")
     d = await _llamar(PJ.volver_a, personaje, version, u)
     return {"personaje": _personaje_corto(d), "parametros": d["parametros"]}
 
 
-@mcp.tool(description="Lleva un personaje a un mapa (con su esqueleto y animaciones). Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos. "
+@herramienta(description="Lleva un personaje a un mapa (con su esqueleto y animaciones). Devuelve el tipo 'modelo:<id>' para colocarlo con colocar_objetos. "
                       "Hace falta que su modelo esté armado (se arma al abrirlo en Personajes).", annotations=CREAR)
 async def personaje_a_proyecto(personaje: str, proyecto: str) -> dict:
     u = await _usuario_personajes("ver")
@@ -784,7 +859,7 @@ def _juego_para_ia(d: dict) -> dict:
             "avisos": ["El nivel %d no tiene objetivo." % m["nivel"] for m in d["mapas"] if not m["objetivo"]]}
 
 
-@mcp.tool(description="Tus juegos. Sin argumentos, la lista (id, título, cuántos niveles). Con juego (id) o proyecto (un nivel), el detalle: "
+@herramienta(description="Tus juegos. Sin argumentos, la lista (id, título, cuántos niveles). Con juego (id) o proyecto (un nivel), el detalle: "
                       "título, subtítulo, de qué trata, reglas, niveles en orden con su objetivo, recursos (assets) y personajes. Úsalo para "
                       "mantener la coherencia y reutilizar lo del juego antes de crear algo nuevo.", annotations=LEER)
 async def ver_juego(juego: str = "", proyecto: str = "") -> dict:
@@ -800,7 +875,7 @@ async def ver_juego(juego: str = "", proyecto: str = "") -> dict:
         raise ToolError(_msg(e))
 
 
-@mcp.tool(description="Crea un juego que agrupa mapas como niveles en orden. proyectos: ids de tus mapas, en el orden de los niveles (cada mapa "
+@herramienta(description="Crea un juego que agrupa mapas como niveles en orden. proyectos: ids de tus mapas, en el orden de los niveles (cada mapa "
                       "está en un solo juego). Se puede dar título, subtítulo, descripción (de qué trata) e instrucciones (reglas, estilo, escala).",
           annotations=CREAR)
 async def crear_juego(titulo: str, subtitulo: str = "", descripcion: str = "", instrucciones: str = "", proyectos: list[str] | None = None) -> dict:
@@ -814,7 +889,7 @@ async def crear_juego(titulo: str, subtitulo: str = "", descripcion: str = "", i
     return dict(_juego_para_ia(d), panel="%s/app#juegos?id=%s" % (base_enlaces(), d["id"]))
 
 
-@mcp.tool(description="Cambia un juego: título, subtítulo, descripción, instrucciones; añade niveles (anadir_niveles: ids de tus mapas, van al final), "
+@herramienta(description="Cambia un juego: título, subtítulo, descripción, instrucciones; añade niveles (anadir_niveles: ids de tus mapas, van al final), "
                       "los reordena (orden: ids de proyecto en el orden nuevo) o cambia los textos de cada nivel (niveles: [{proyecto, nombre?, "
                       "subtitulo?, descripcion?, objetivo?}]). No borra mapas ni publica nada.", annotations=CAMBIAR)
 async def cambiar_juego(juego: str, titulo: str | None = None, subtitulo: str | None = None, descripcion: str | None = None,
@@ -839,7 +914,7 @@ async def cambiar_juego(juego: str, titulo: str | None = None, subtitulo: str | 
         raise ToolError(_msg(e))
 
 
-@mcp.tool(description="Añade assets (ids de la biblioteca: tuyos o publicados) a los recursos de un juego, p. ej. un modelo que acabas de crear "
+@herramienta(description="Añade assets (ids de la biblioteca: tuyos o publicados) a los recursos de un juego, p. ej. un modelo que acabas de crear "
                       "para un nivel. Los personajes son assets de categoría «personaje».", annotations=CREAR)
 async def anadir_al_juego(juego: str, assets: list[str]) -> dict:
     from . import juegos as J
