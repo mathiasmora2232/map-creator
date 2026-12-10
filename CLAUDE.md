@@ -169,7 +169,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   - Entrar a un grupo con doble clic. Esto se mete en `colocarPivote`, `clicSeleccion` y `asas.ts` (`tomaGizmo`, `grupoAbierto`, `tapaAsas`).
   - Los grupos entran en Deshacer con `A.guardarColPaso` (no uses `guardarCol('grupos', …)` directo). Las copias de pieza llevan una
     firma (`props.pieza.f`, `rf`): con cambios locales, «Actualizar copias» no las pisa; en su panel hay «Revertir» y «Aplicar al original».
-  - Prueba: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]`.
+  - Asas de la caja y de los puntos: capa SVG encima de la vista (`.oo-asa-escala`): tamaño fijo en pantalla, borde oscuro, resaltado,
+    cursor de redimensionar y medida en vivo junto al asa. En Escalar, arrastrar el cuerpo de lo elegido escala desde el asa más cercana
+    (nunca mueve: antes, fallar el asa por un píxel movía el objeto).
+  - Pruebas: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]` y `prueba_escalar_nav.mjs <url> [capturas]` (ratón y teclado de
+    verdad con `N.arrastrar`/`N.teclear` de `navegador.mjs`; cada tipo: cubo, objeto, muro, suelo, losa, plataforma, modelo, pieza, grupo,
+    selección múltiple y planta).
 - Puntos de pared (Tab con una pared elegida): `construccion/paredes_puntos.ts` (`OOParedesPuntos`). La pared y las unidas por los
   extremos se editan como una línea: mover puntos, doble clic parte la pared (también curva), cubo verde para curvar, Supr quita un punto.
   Las cuentas son puras en `paredes_calc.ts` (`OOParedesCalc.calcular({calc: 'pared_…'})`, mismo contrato que `nucleo/src/operaciones`,
