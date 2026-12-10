@@ -201,6 +201,8 @@ async def usuario_opcional(request: Request):
     usuario = None
     request.state.con_token = False
     acceso, renovar = request.cookies.get(config.COOKIE_ACCESO), request.cookies.get(config.COOKIE_RENOVAR)
+    if request.scope["path"].startswith("/mcp/"):
+        acceso = renovar = None      # el MCP solo entra con token: los permisos se miran del dueño del token, no de la cookie
     if acceso or renovar:
         async with db.pool.acquire() as con:
             if acceso:
