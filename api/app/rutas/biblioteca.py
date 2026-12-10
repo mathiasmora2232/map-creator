@@ -171,8 +171,8 @@ async def sincronizar_sistema() -> int:
 # ───────────── operaciones (las usan las rutas y el MCP) ─────────────
 
 async def buscar(usuario, texto: str = "", categoria: str = "", solo_mios: bool = False, limite: int = 60, biblioteca: str = "",
-                 estado: str = "", uso: str = "") -> list[dict]:
-    """biblioteca: '' = mi catálogo (base + lo mío guardado + lo que añadí), 'base', 'comunidad' (publicado por todos), 'mio' (todo lo mío,
+                 estado: str = "", uso: str = "", desde: int = 0) -> list[dict]:
+    """desde: cuántos saltar (paginado). biblioteca: '' = mi catálogo (base + lo mío guardado + lo que añadí), 'base', 'comunidad' (publicado por todos), 'mio' (todo lo mío,
     filtrable por estado). Lo privado de otros nunca sale."""
     args = [usuario["id"]]
     visible = "(a.autor_id IS NULL OR a.autor_id = $1 OR (a.visibilidad = 'publica' AND NOT a.retirado AND a.estado <> 'papelera') OR c.usuario_id IS NOT NULL)"
@@ -203,8 +203,8 @@ async def buscar(usuario, texto: str = "", categoria: str = "", solo_mios: bool 
     args.append(max(1, min(200, limite)))
     async with db.pool.acquire() as con:
         filas = await con.fetch("SELECT %s, c.version AS en_catalogo FROM biblioteca_assets a LEFT JOIN usuarios u ON u.id = a.autor_id "
-                                "LEFT JOIN catalogo_usuario c ON c.asset_id = a.id AND c.usuario_id = $1 WHERE %s ORDER BY a.usos DESC, a.creado DESC LIMIT $%d"
-                                % (CAMPOS, " AND ".join(cond), len(args)), *args)
+                                "LEFT JOIN catalogo_usuario c ON c.asset_id = a.id AND c.usuario_id = $1 WHERE %s ORDER BY a.usos DESC, a.creado DESC, a.id LIMIT $%d OFFSET %d"
+                                % (CAMPOS, " AND ".join(cond), len(args), max(0, int(desde or 0))), *args)
     return [_fila(f, usuario["id"]) for f in filas]
 
 

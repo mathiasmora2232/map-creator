@@ -391,7 +391,7 @@ async def bloque_contexto(con, c, uid, proyecto_id=None, usuario=None) -> str:
             lineas.append("Personajes:\n" + "\n".join(fmt(a) for a in pers))
     if c["es_juego"]:
         lineas.append("Mantén la coherencia con el juego (estilo, escala y reglas). Antes de crear algo, busca en los recursos del juego y "
-                      "reutilízalo; si creas un asset nuevo para el juego, añádelo con anadir_al_juego. Si algo que te piden no encaja con el "
+                      "reutilízalo; si creas un asset nuevo para el juego, añádelo con editar_juego (anadir_recursos). Si algo que te piden no encaja con el "
                       "juego, dilo y ofrece opciones. El detalle completo está en ver_juego.")
     etiqueta = "juego" if c["es_juego"] else "carpeta"
     attr = 'titulo="%s"' % _attr(c["nombre"]) if c["es_juego"] else 'nombre="%s"' % _attr(c["nombre"])

@@ -30,17 +30,27 @@ Los tokens se revocan en la misma pestaña y dejan de funcionar al momento. El m
 
 ## Herramientas
 
+Catálogo aprobado en `docs/mcp/catalogo.md` (fase 2). El mapa se pasa siempre como `mapa` (su id); `submapa` elige un mapa interno (casi
+nunca hace falta). Las escrituras de objetos van por el motor de operaciones en Rust: todo o nada, quedan como un lote del historial
+(`ver_historial`, `deshacer`), lo borrado va a la papelera (`restaurar_papelera`), `dry_run=true` dice qué cambiaría sin tocar nada y
+`si_version` ({id: v}, la `v` de `listar_objetos`/`ver_objeto`) no pisa cambios de otra persona.
+
 | Grupo | Herramientas |
 |---|---|
-| Cuenta | `quien_soy` |
-| Proyectos | `listar_proyectos`, `crear_proyecto` (en blanco con relieve, desde plantilla o desde un mapa de la biblioteca), `ver_proyecto`, `renombrar_proyecto`, `duplicar_proyecto`, `mover_a_papelera` |
-| Mapa | `buscar_catalogo`, `listar_objetos`, `colocar_objetos`, `crear_paredes`, `editar_objetos`, `borrar_objetos`, `generar_terreno` |
-| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `alinear_objetos`, `revisar_mapa`, `analizar_mapa` (exactas, calculadas en el servidor; `analizar_mapa` da los datos para proponer mejoras) |
-| Versiones | `guardar_version`, `listar_versiones`, `restaurar_version` (guarda antes una automática) |
-| Personajes | `crear_personaje`, `leer_personaje`, `cambiar_personaje` (versión nueva, con historial), `buscar_personajes`, `historial_personaje`, `volver_personaje`, `personaje_a_proyecto` (pide el modelo armado). Solo parámetros; nunca publican. Permisos de la sección «personajes» |
-| Intercambio | `exportar_proyecto` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_proyecto` |
-| Juegos | `ver_juego` (lista o detalle: niveles en orden con su objetivo, recursos y personajes), `crear_juego` (agrupa mapas como niveles), `cambiar_juego` (textos, añadir y reordenar niveles, textos de cada nivel), `anadir_al_juego` (assets como recursos). Ninguna publica. |
-| Biblioteca | `buscar_biblioteca` (assets o mapas), `crear_modelo` (diseña un modelo 3D con piezas; GLB y miniatura en el servidor), `subir_asset` (GLB por URL https o base64), `anadir_asset_a_proyecto`, `editar_asset` (publicar, nombre…), `publicar_asset_de_proyecto`, `publicar_mapa` |
+| Cuenta | `quien_soy` (con el nivel en cada sección) |
+| Mapas | `listar_mapas` (texto, compartidos, juego, papelera; paginado), `crear_mapa` (en blanco con relieve o desde plantilla), `ver_mapa` (capas, grupos, límites, terreno, juego; `detalle=completo`), `editar_mapa` (nombre, descripción, tamaño del suelo), `duplicar_mapa`, `borrar_mapa`, `restaurar_papelera` (mapas, objetos por id o lote, assets), `listar_plantillas`, `guardar_plantilla` (privada) |
+| Leer objetos | `buscar_catalogo`, `listar_objetos` (tipo, capa, grupo, pieza, zona; paginado), `ver_objeto` (datos, huella, vértices en el mundo, enlace a pieza y cambios locales), `renderizar_mapa` (PNG en planta) |
+| Escribir objetos | `colocar_asset` (catálogo, modelo de la biblioteca o pieza enlazada), `crear_objeto` (suelo, techo o plataforma por puntos o forma: rectángulo, N lados, estrella, triángulo, redondeada; pared por extremos), `construir` (paredes, pisos, techos, escaleras, puertas, ventanas, trampillas, balcones), `editar_objetos` (absoluto o «+n», tamaño por lado con ancla, giro con pivote, capa, material), `editar_vertices`, `alinear_objetos`, `duplicar_objetos`, `borrar_objetos`, `agrupar`, `desagrupar`, `crear_capa`, `editar_capa`, `borrar_capa`, `generar_terreno` |
+| Motor | `listar_operaciones`, `aplicar_operaciones` (lista atómica de operaciones del registro), `deshacer` |
+| Medidas | `medir_objetos`, `medir_distancias`, `altura_terreno`, `buscar_espacio_libre`, `revisar_mapa` (por defecto solo informa; `dry_run=false` apoya lo del asistente), `analizar_mapa` |
+| Versiones | `guardar_version`, `ver_historial` (lotes y versiones del mapa, o historial de un asset), `restaurar_version` (mapa o asset) |
+| Assets y piezas | `listar_assets` (modelos y piezas; paginado), `ver_asset`, `renderizar_asset` (PNG), `crear_asset` (con piezas o un GLB por URL/base64), `crear_asset_desde_seleccion` (objetos → pieza, o modelo importado → asset), `editar_asset` (ficha, piezas como versión nueva, objetos de una pieza y `actualizar_copias`), `aplicar_override_a_prefab`, `revertir_instancia`, `desvincular_instancia`. Ninguna publica |
+| Personajes | `crear_personaje`, `leer_personaje`, `cambiar_personaje` (versión nueva, con historial), `buscar_personajes`, `historial_personaje`, `volver_personaje`, `personaje_a_proyecto(personaje, mapa)` (pide el modelo armado). Solo parámetros; nunca publican. Permisos de la sección «personajes» |
+| Intercambio | `exportar_mapa` (JSON «map-creator-proyecto»; si es grande, URL de descarga), `importar_mapa` |
+| Juegos | `ver_juego` (lista o detalle: niveles en orden con su objetivo, recursos y personajes), `crear_juego` (agrupa mapas como niveles), `editar_juego` (textos, añadir y reordenar niveles, textos de cada nivel, `anadir_recursos`). Ninguna publica |
+
+Los nombres viejos (`crear_proyecto`, `colocar_objetos`, `crear_modelo`…) se quitaron sin alias; los chats del editor y del creador
+tienen su propio juego de herramientas y conservan los suyos.
 
 Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en grados alrededor de Y.
 
@@ -48,7 +58,7 @@ Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en 
 
 `api/app/espacio.py` mide y revisa sin llamar a Claude, así que no cuesta nada:
 
-- `colocar_objetos`, `crear_paredes`, `editar_objetos` y `alinear_objetos` devuelven `revision`: lo que flota o está hundido, lo que se mete
+- `colocar_asset`, `crear_objeto`, `construir`, `editar_objetos`, `duplicar_objetos` y `alinear_objetos` devuelven `revision`: lo que flota o está hundido, lo que se mete
   en otra cosa (con un sitio libre propuesto), lo que está fuera del mapa y los tamaños irreales.
 - Cuando el asistente termina un encargo, se revisa lo que creó. Se arregla solo lo seguro: apoyar lo que debe estar apoyado, en 3 vueltas
   como máximo. El resto se avisa. En el panel lo aplica el servidor; en el editor, el navegador (se deshace con Ctrl+Z).
@@ -58,7 +68,7 @@ Coordenadas en metros: X hacia el este, Z hacia el sur, Y es la altura; giro en 
 
 ### Proponer mejoras
 
-«Mejora este mapa» (o «¿qué le falta?») no cambia nada al azar: el asistente revisa (`analizar_mapa` + `revisar_mapa`, o `leer_modelo` /
+«Mejora este mapa» (o «¿qué le falta?») no cambia nada al azar: el asistente revisa (`analizar_mapa` + `revisar_mapa`, o `ver_asset` /
 `ver_modelo` si es un asset) y llama a `proponer_mejoras` con una lista priorizada (realismo, detalles, colocación, iluminación,
 jugabilidad, rendimiento). Esa herramienta no la ejecuta nadie: el encargo termina y el chat la pinta como tarjeta (`sitio/src/mejoras.ts`;
 el editor la recibe empaquetada en `editor/js/lib/mejoras.js`) con casillas, «Ver» (resalta los ids o la zona en el editor; en el creador
@@ -93,8 +103,8 @@ El terreno procedural y las exportaciones 3D (GLB, Unity, Godot) los calcula el 
 
 ## Asistente del panel
 
-El panel tiene un chat (**Asistente IA**, `#asistente`) que usa estas mismas herramientas (menos `exportar_proyecto`, `importar_proyecto`
-y `subir_asset`) con la sesión del usuario: `POST /api/asistente` (en `api/app/rutas/asistente.py`) hace una vuelta (Claude + herramientas
+El panel tiene un chat (**Asistente IA**, `#asistente`) que usa estas mismas herramientas (menos `exportar_mapa`, `importar_mapa`
+y las que devuelven imagen: `renderizar_mapa`, `renderizar_asset`) con la sesión del usuario: `POST /api/asistente` (en `api/app/rutas/asistente.py`) hace una vuelta (Claude + herramientas
 ejecutadas en el servidor) y el navegador repite mientras haga falta. Las conversaciones se guardan en la base (`docs/ARQUITECTURA.md`). Los enlaces
 son rutas relativas en el chat; en el MCP salen de `OO_URL_PUBLICA` o, si falta, del dominio de la petición. Necesita `CLAUDE_API`/`ANTHROPIC_API_KEY`, como el asistente del editor,
 que también tiene `crear_modelo` (por `POST /api/biblioteca/modelos`).
@@ -102,7 +112,7 @@ que también tiene `crear_modelo` (por `POST /api/biblioteca/modelos`).
 ## Creador de assets
 
 `/creador` (panel → **Crear assets**, Biblioteca → **Crear asset**, editor → Importados → **Crear objeto nuevo**) es un editor sencillo de
-modelos con las mismas piezas que `crear_modelo`: plantillas para empezar, formas con un clic, flechas para mover/girar/escalar, colores y
+modelos con las mismas piezas que `crear_asset`: plantillas para empezar, formas con un clic, flechas para mover/girar/escalar, colores y
 acabados (mate, satinado, brillante, metal, vidrio, luz), deshacer, borrador automático por cuenta y una barra de IA que crea o cambia el
 modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con esbuild); las formas de `formas.ts` son las de `api/app/modelos.py`.
 
@@ -116,11 +126,11 @@ modelo con palabras. Código en `sitio/src/creador/` (three.js empaquetado con e
 
 ## Biblioteca
 
-- **Mapas**: las plantillas (del sistema y las publicadas). `publicar_mapa` publica el mapa de un proyecto; `crear_proyecto(plantilla=<id>)` crea uno desde él.
-- **Assets**: modelos GLB, siempre privados al crearlos. **Nada publica solo, tampoco la IA**: `subir_asset`, `crear_modelo`, `editar_asset` y `publicar_mapa` se niegan a publicar. Publicar lo hace la persona (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`), que antes ve cómo lo verán los demás. `anadir_asset_a_proyecto` los copia al proyecto (catálogo del editor → Importados → Biblioteca) y devuelve el tipo `modelo:<id>` para `colocar_objetos`.
+- **Mapas**: las plantillas (del sistema y las publicadas). `guardar_plantilla` guarda un mapa como plantilla privada (publicarla es cosa de la persona); `crear_mapa(plantilla=<id>)` crea uno desde ella.
+- **Assets**: modelos GLB, siempre privados al crearlos. **Nada publica solo, tampoco la IA**: `crear_asset`, `editar_asset` y `guardar_plantilla` nunca publican. Publicar lo hace la persona (Mis assets o el creador → Publicar, `POST /api/biblioteca/assets/{id}/publicar`), que antes ve cómo lo verán los demás. `colocar_asset(asset=<id>)` lo copia al mapa la primera vez (catálogo del editor → Importados → Biblioteca) y lo coloca.
 - **Publicar** = compartir dentro del sitio: lo ven solo las personas con cuenta (todas las rutas de la biblioteca, miniaturas y archivos piden sesión; `/robots.txt` y `X-Robots-Tag` cierran el paso a los buscadores). Vale para assets y mapas.
 - **Versiones fijas**: publicar guarda una copia (`asset_versiones`). Quien añade un asset de otro a su catálogo (`catalogo_usuario`) se queda con esa versión y ve «hay versión nueva»; nunca cambia sola. Despublicar o borrar no rompe nada: los mapas guardan su copia.
-- **Bibliotecas**: assets y mapas, cada una con Base (lo del sistema), Comunidad (lo publicado por otros) y Lo mío. `buscar_biblioteca(biblioteca=…)`; `GET /api/biblioteca/assets?biblioteca=base|comunidad|mio` y `GET /api/biblioteca/mapas/{base|comunidad|mio}`.
+- **Bibliotecas**: assets y mapas, cada una con Base (lo del sistema), Comunidad (lo publicado por otros) y Lo mío. `listar_assets(de=…)`; `GET /api/biblioteca/assets?biblioteca=base|comunidad|mio` y `GET /api/biblioteca/mapas/{base|comunidad|mio}`.
 - **Ficha**: categoría, subcategoría, uso (puerta, ventana, baranda, mueble…), apoyo (suelo, pared, techo, mesa, agua), estilo, materiales, licencia y versión. El servidor propone la ficha sin IA (`POST /api/biblioteca/ficha-propuesta`, por palabras y materiales) y la persona la corrige. Los assets con uso puerta o ventana salen en Construir → Mis assets y se ponen en una pared como las de siempre.
 - **Estados**: borrador, guardado, archivado y papelera (borrar manda a la papelera; de ahí se borra del todo si nadie lo tiene en su catálogo). Duplicar respeta la licencia y deja crédito al autor. Reportes y retirada por un administrador.
 - **Assets del sistema**: cada `.glb` de `api/biblioteca/` (o `OO_DIR_BIBLIOTECA`) se publica al arrancar. Para hacer crecer la biblioteca, añade modelos ahí (con un `.json` opcional de metadatos, ver `api/biblioteca/LEEME.md`) y reinicia.
@@ -141,4 +151,6 @@ Una pieza puede llevar `textura: {id, escala, giro, mover, tinte, brillo}`; en u
 - `api/app/rutas/biblioteca.py`, `tokens.py`, `intercambio.py`: biblioteca, tokens y exportar/importar por REST.
 - `api/migraciones/007_mcp_biblioteca.sql`: tablas `tokens_api` y `biblioteca_assets`.
 - El catálogo lo extrae `scripts/catalogo.mjs` en el build (`editor/js/catalogo_items.json`).
-- Prueba: `api/pruebas/prueba_mcp.py` (42 comprobaciones con el cliente MCP oficial; ver su cabecera para lanzarla).
+- `api/app/vista_planta.py`: la imagen en planta de `renderizar_mapa` (Pillow, sin navegador).
+- Pruebas: `api/pruebas/prueba_mcp.py` (con el cliente MCP oficial; ver su cabecera), `prueba_operaciones.py` (motor, historial y las
+  herramientas que escriben con él) y `prueba_mcp_permisos.py`.

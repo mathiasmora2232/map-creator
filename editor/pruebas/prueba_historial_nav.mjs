@@ -38,7 +38,7 @@ const par = await js(`const reg = await __mcp('listar_operaciones', {}); const l
 ok(par.mismos && par.n1 === par.n2, 'el registro del servidor y el del WASM son el mismo', par);
 ok(par.r.ok && par.r.objetos[0].despues.datos.sx === 22, 'el WASM aplica la misma operación (+20 a la derecha)', par.r);
 
-const r = await js(`return await __mcp('aplicar_operaciones', {proyecto: ${JSON.stringify(pid)}, operaciones: [{op:'mover', ids:[${JSON.stringify(id)}], dx: 5}]})`);
+const r = await js(`return await __mcp('aplicar_operaciones', {mapa: ${JSON.stringify(pid)}, operaciones: [{op:'mover', ids:[${JSON.stringify(id)}], dx: 5}]})`);
 ok(r && r.lote, 'mover por el MCP: un lote', r);
 let x = null;
 for (let i = 0; i < 40 && x !== 6; i++) { await dormir(250); x = await js(`return OOEditor.nuevos().get(${JSON.stringify(id)})?.datos.x`); }
@@ -55,7 +55,7 @@ ok(x === 1, 'Deshacer desde el Historial lo vuelve atrás en el editor', x);
 ok(await js(`return !document.querySelector('[data-pr="srv-deshacer"]') && /deshecho/.test(document.querySelector('[data-pr-srv]').textContent)`), '…y el lote queda como deshecho');
 
 // otro cambio por el MCP, luego se toca a mano en el editor: deshacer avisa y no lo pisa
-await js(`return await __mcp('aplicar_operaciones', {proyecto: ${JSON.stringify(pid)}, operaciones: [{op:'mover', ids:[${JSON.stringify(id)}], dz: 3}]})`);
+await js(`return await __mcp('aplicar_operaciones', {mapa: ${JSON.stringify(pid)}, operaciones: [{op:'mover', ids:[${JSON.stringify(id)}], dz: 3}]})`);
 for (let i = 0; i < 40; i++) { await dormir(250); if (await js(`return OOEditor.nuevos().get(${JSON.stringify(id)})?.datos.z`) === 4) break; }
 await js(`const A=OOEditor.api, o=OOEditor.nuevos().get(${JSON.stringify(id)}); A.guardar([A.docActualizado(o, {datos: Object.assign({}, o.datos, {x: 9})})]); return 1`);
 await dormir(1500);

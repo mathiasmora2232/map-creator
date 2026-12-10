@@ -81,6 +81,7 @@ def objeto(id_: str, doc: dict) -> dict | None:
             P = [(float(p[0]), float(p[1])) if isinstance(p, (list, tuple)) else (float(p["x"]), float(p["z"])) for p in puntos]
         except (TypeError, ValueError, KeyError, IndexError):
             return None
+        P = puntos_mundo(d, P)
         o["contorno"] = P
         o["huella"] = _envolvente(P)
         o["y0"], o["y1"] = y, y + (sy if sy > 0.011 else 0.2)
@@ -111,6 +112,20 @@ def objeto(id_: str, doc: dict) -> dict | None:
             o["huella"].reverse()
         o["y0"], o["y1"] = cy - sy / 2, cy + sy / 2
     return o if len(o["huella"]) >= 3 else None
+
+
+def puntos_mundo(d: dict, P: list) -> list:
+    """Puntos locales de un suelo, techo o plataforma → mundo. Misma cuenta que `geo::locales` + `geo::a_mundo` del motor: una plataforma
+    con forma 'poligono' escala sus puntos a su caja (sx, sz); después gira con giroY y se mueve a (x, z)."""
+    if d.get("forma") == "poligono" and len(P) >= 3:
+        x0, x1 = min(p[0] for p in P), max(p[0] for p in P)
+        z0, z1 = min(p[1] for p in P), max(p[1] for p in P)
+        kx = _n(d.get("sx"), x1 - x0) / ((x1 - x0) or 1)
+        kz = _n(d.get("sz"), z1 - z0) / ((z1 - z0) or 1)
+        P = [(a * kx, b * kz) for a, b in P]
+    x, z, g = _n(d.get("x")), _n(d.get("z")), math.radians(_n(d.get("giroY")))
+    c, s_ = math.cos(g), math.sin(g)
+    return [(x + a * c + b * s_, z - a * s_ + b * c) for a, b in P]
 
 
 def _area(P):

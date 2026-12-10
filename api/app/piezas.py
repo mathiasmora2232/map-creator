@@ -373,7 +373,8 @@ async def glb(usuario, pieza_id: str) -> tuple[bytes, str]:
 
 # ───────────── insertar en un mapa (servidor: MCP y asistente del panel) ─────────────
 
-async def insertar_en_mapa(usuario, pid, mapa: str, pieza_id: str, x: float, z: float, y: float | None = None, giro: float = 0) -> dict:
+async def insertar_en_mapa(usuario, pid, mapa: str, pieza_id: str, x: float, z: float, y: float | None = None, giro: float = 0,
+                           via: str = "mcp", herramienta: str = "insertar_pieza") -> dict:
     u = await _exigir(usuario, "ver")
     f = await _leer(pieza_id, u["id"])
     c = json.loads(f["contenido"])
@@ -386,7 +387,7 @@ async def insertar_en_mapa(usuario, pid, mapa: str, pieza_id: str, x: float, z: 
     # las cuentas de la copia son del motor en Rust (las mismas que usa el editor por WASM): queda como un lote del historial
     from . import operaciones
     r = await operaciones.aplicar(pid, mapa, [{"op": "insertar_pieza", "pieza": str(f["id"]), "x": float(x), "y": float(y), "z": float(z),
-                                               "giro": float(giro or 0)}], u, via="mcp", herramienta="insertar_pieza")
+                                               "giro": float(giro or 0)}], u, via=via, herramienta=herramienta)
     await usada(pieza_id)
     ids = r["resultados"][0]["ids"]
     return {"insertados": len(ids), "ids": ids, "pieza": f["nombre"], "version": f["version"], "lote": r["lote"]}
