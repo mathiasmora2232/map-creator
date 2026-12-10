@@ -50,18 +50,19 @@ export function fechaRel(iso: string): string {
 
 /** Miniatura de plano: subdivide un rectángulo en cuartos con una semilla (el id del proyecto), así cada mapa tiene la suya y
     siempre la misma. Paredes claras sobre azul plano, una puerta con barrido y la cota de abajo, como el Plano 2D del editor. */
-export function miniatura(semilla: string, opciones: { ancho?: number; alto?: number; acento?: boolean } = {}): string {
-  const o = { ancho: 320, alto: 180, acento: false, ...opciones };
+export function miniatura(semilla: string, opciones: { ancho?: number; alto?: number; acento?: boolean; banda?: boolean; cota?: boolean } = {}): string {
+  /* banda: deja libre una franja arriba para la etiqueta de la tarjeta (no pisa el dibujo); cota: false en las miniaturas pequeñas */
+  const o = { ancho: 320, alto: 180, acento: false, banda: false, cota: true, ...opciones };
   let h = 2166136261; for (const c of String(semilla)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
   const rnd = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; };
-  const W = o.ancho, H = o.alto, m = 22, cuartos: [number, number, number, number][] = [];
+  const W = o.ancho, H = o.alto, m = 22, mt = o.banda ? 38 : m, cuartos: [number, number, number, number][] = [];
   const partir = (x: number, y: number, w: number, hh: number, n: number): void => {
     if (n === 0 || (w < 70 && hh < 50)) { cuartos.push([x, y, w, hh]); return; }
     const vert = w / hh > 1.2 ? true : w / hh < .8 ? false : rnd() > .5, f = .35 + rnd() * .3;
     if (vert) { const a = Math.round(w * f); partir(x, y, a, hh, n - 1); partir(x + a, y, w - a, hh, n - 1); }
     else { const a = Math.round(hh * f); partir(x, y, w, a, n - 1); partir(x, y + a, w, hh - a, n - 1); }
   };
-  partir(m, m, W - 2 * m, H - 2 * m - 8, 3);
+  partir(m, mt, W - 2 * m, H - m - mt - (o.cota ? 10 : 0), 3);
   const lin = 'rgba(214,226,238,.9)', fino = 'rgba(159,179,200,.35)';
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><pattern id="g${h}" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" fill="none" stroke="${fino}" stroke-width=".5"/></pattern></defs>`;
   s += `<rect width="${W}" height="${H}" fill="url(#g${h})"/>`;
@@ -74,9 +75,13 @@ export function miniatura(semilla: string, opciones: { ancho?: number; alto?: nu
       s += `<path d="M${px} ${py} L${px} ${py - r} A${r} ${r} 0 0 1 ${px + r} ${py}" fill="none" stroke="${lin}" stroke-width=".8" stroke-dasharray="2 2"/>`;
     }
   });
-  const yb = H - m + 2;
+  if (!o.cota) return s + '</svg>';
+  const yb = H - m + 6, med = (8 + rnd() * 40).toFixed(1).replace('.', ',') + ' m';
   s += `<g stroke="${lin}" stroke-width=".8"><line x1="${m}" y1="${yb}" x2="${W - m}" y2="${yb}"/><line x1="${m}" y1="${yb - 4}" x2="${m}" y2="${yb + 4}"/><line x1="${W - m}" y1="${yb - 4}" x2="${W - m}" y2="${yb + 4}"/></g>`;
-  s += `<text x="${W / 2}" y="${yb - 4}" fill="${lin}" font-family="IBM Plex Mono,monospace" font-size="8" text-anchor="middle">${(8 + rnd() * 40).toFixed(1).replace('.', ',')} m</text></svg>`;
+  /* la medida con fondo y a un tamaño que se lee en la tarjeta (antes 8 px sobre las líneas) */
+  const aw = med.length * 7.4 + 12;
+  s += `<rect x="${W / 2 - aw / 2}" y="${yb - 9}" width="${aw}" height="18" rx="4" fill="#1d2733"/>`;
+  s += `<text x="${W / 2}" y="${yb + 4}" fill="#e6edf5" font-family="IBM Plex Mono,monospace" font-size="12" font-weight="500" text-anchor="middle">${med}</text></svg>`;
   return s;
 }
 

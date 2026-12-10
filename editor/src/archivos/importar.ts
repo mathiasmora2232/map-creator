@@ -44,7 +44,11 @@
       let m = modelos.get(id); if (m) return m.promesa;
       const d = A.efectivos('assets').get(id); if (!d) return null;
       m = { estado: 'cargando' }; modelos.set(id, m);
-      m.promesa = (async () => { try { const ld = await cargador(); const g = await new Promise<any>((ok?, mal?) => ld.load(d.url || ('/_blob/' + d.archivo), ok, undefined, mal)); const pr = preparar(g.scene); Object.assign(m, { estado: 'listo', escena: g.scene, N: pr.N, size: pr.size }); A.marcar(); if (A.programarMinimapa) A.programarMinimapa();   /* el modelo ya se ve: también en el minimapa */ return m; } catch (e) { console.warn('No se pudo cargar el modelo', d.nombre, e); m.estado = 'error'; return null; } })();
+      m.promesa = (async () => { try { const ld = await cargador(); const g = await new Promise<any>((ok?, mal?) => ld.load(d.url || ('/_blob/' + d.archivo), ok, undefined, mal));
+        /* con piel (personajes): cada copia necesita su propio esqueleto (SkeletonUtils.clone) y se anima con sus clips */
+        let piel = false; g.scene.traverse((x?) => { if (x.isSkinnedMesh) { piel = true; x.frustumCulled = false; } });
+        if (piel) await script(BASE + 'utils/SkeletonUtils.js');
+        const pr = preparar(g.scene); Object.assign(m, { estado: 'listo', escena: g.scene, N: pr.N, size: pr.size, piel, clips: g.animations || [], animacion: d.animacion || '' }); A.marcar(); if (A.programarMinimapa) A.programarMinimapa();   /* el modelo ya se ve: también en el minimapa */ return m; } catch (e) { console.warn('No se pudo cargar el modelo', d.nombre, e); m.estado = 'error'; return null; } })();
       return m.promesa;
     }
     /* un nodo concreto del GLB (escenas importadas: cada nodo es un objeto editable). Se lleva a coordenadas del mundo del GLB. */
@@ -59,6 +63,7 @@
     }
     /* vestir cada objeto «modelo:» con su GLB (como modelos_juego.js con los objetos del juego) */
     const vivos = new Map<any, any>(); let grupo = null;
+    const animados = new Set<any>(), reloj = new T.Clock();
     function sincronizar() {
       requestAnimationFrame(sincronizar);
       if (!grupo) { grupo = new T.Group(); grupo.name = 'modelosImportados'; A.scene.add(grupo); }
@@ -68,10 +73,23 @@
         const m = modelos.get(an.asset); if (!m) { modelo(an.asset); continue; } if (m.estado !== 'listo') continue;
         const fuente = an.nodo ? parteNodo(m, an.nodo) : m; if (!fuente) continue; const clave = an.asset + '#' + (an.nodo || '');
         vistos.add(o.id); let v = vivos.get(o.id);
-        if (!v || v.clave !== clave) { if (v) grupo.remove(v.g); const g = fuente.escena.clone(true); g.matrixAutoUpdate = false; v = { g, clave, m: null }; vivos.set(o.id, v); grupo.add(g); }
+        const anim = m.piel ? String((o.props && o.props.animacion) || m.animacion || 'quieto') : '';
+        if (!v || v.clave !== clave) {
+          if (v) { grupo.remove(v.g); animados.delete(v); }
+          const g = m.piel && !an.nodo && T.SkeletonUtils ? T.SkeletonUtils.clone(fuente.escena) : fuente.escena.clone(true); g.matrixAutoUpdate = false;
+          v = { g, clave, m: null, mezclador: null, anim: '' }; vivos.set(o.id, v); grupo.add(g);
+          if (m.piel && m.clips.length && g !== fuente.escena) v.mezclador = new T.AnimationMixer(g);
+        }
+        if (v.mezclador && v.anim !== anim) {   // la animación del objeto (datos.animacion) o la del asset; la primera si no existe
+          v.anim = anim; v.mezclador.stopAllAction();
+          const c = m.clips.find((x?) => x.name === anim) || m.clips[0]; if (c) v.mezclador.clipAction(c).play();
+        }
+        if (v.mezclador) animados.add(v);
         if (!v.m || !v.m.equals(an.m)) { v.m = an.m.clone(); v.g.matrix.multiplyMatrices(an.m, fuente.N); v.g.matrixWorldNeedsUpdate = true; cambio = true; }
       }
-      for (const [id, v] of vivos) if (!vistos.has(id)) { grupo.remove(v.g); vivos.delete(id); cambio = true; }
+      for (const [id, v] of vivos) if (!vistos.has(id)) { grupo.remove(v.g); vivos.delete(id); animados.delete(v); cambio = true; }
+      const dt = Math.min(0.05, reloj.getDelta());
+      if (animados.size) { for (const v of animados) v.mezclador.update(dt); cambio = true; }   // personajes animados: se redibuja cada cuadro
       if (cambio) A.marcar();
     }
     requestAnimationFrame(sincronizar);

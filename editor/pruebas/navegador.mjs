@@ -1,6 +1,7 @@
 /* Arnés común de las pruebas en el navegador (Firefox sin ventana, WebDriver BiDi; sin dependencias).
    import { abrir } from './navegador.mjs'; const N = await abrir(base, 'mc-algo-'); … await N.fin();
-   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), ir(ruta), fin() } */
+   N: { S (carpeta de capturas), js(cuerpo), hasta(cuerpo, ms), foto(nombre), ok(cond, texto), dormir(ms), cuentaYMapa(nombre), abrirEditor(pid), ir(ruta),
+      vista(ancho, alto, zoom), clic(x, y, boton), fin() } */
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900) {
   const S = fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
@@ -38,7 +39,14 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     const okE = await hasta(`return !!(window.OOEditor&&OOEditor.api&&OOEditor.api.guardar&&window.OOAsistente)`, 40000); await dormir(2500);
     await js(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Saltar')?.click(); return 1`); return okE;
   }
-  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, errs, get mal() { return mal; } };
+  /* tamaño de la ventana en px CSS y zoom (devicePixelRatio 1.25 = zoom 125 % de Windows) */
+  const vista = (w, h, dpr = 1) => cmd('browsingContext.setViewport', { context: ctx, viewport: { width: w, height: h }, devicePixelRatio: dpr });
+  /* clic de verdad (puntero) en x, y de la ventana; boton 2 = derecho */
+  async function clic(x, y, boton = 0) {
+    await cmd('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: boton }, { type: 'pointerUp', button: boton }] }] });
+  }
+  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, errs, get mal() { return mal; } };
 }
 /* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
 export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {

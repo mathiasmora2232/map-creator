@@ -15,7 +15,7 @@
   function limpiar() { while (grupo.children.length) { const m = grupo.children.pop(); if (m.material) m.material.dispose(); } }
   function actualizar() {
     limpiar(); asas = [];
-    if (arr || A.herramienta !== 'sel' || A.vista === 'caminar' || !A.sel.length) { A.marcar(); return; }
+    if (arr || A.herramienta !== 'sel' || A.vista === 'caminar' || !A.sel.length || (window.OOEdicion && OOEdicion.tapaAsas())) { A.marcar(); return; }
     for (const p of proveedores) { try { const l = p(A.sel); if (l) asas.push(...l); } catch (e) { console.warn('asas', e); } }
     for (const a of asas) {
       const mat = new T.MeshBasicMaterial({ color: a.color || 0xffffff, depthTest: false, transparent: true, opacity: 0.95 });
@@ -27,7 +27,7 @@
   function escalar() { for (const a of asas) if (a.malla) { const k = Math.max(0.05, 7 * A.metrosPorPixel(a.malla.position)); if (Math.abs(a.malla.scale.x - k) > k * 0.02) { a.malla.scale.setScalar(k); A.marcar(); } } }
   (function bucle() { if (asas.length) escalar(); requestAnimationFrame(bucle); })();
   function programar() { if (tRefresco) return; tRefresco = setTimeout(() => { tRefresco = 0; actualizar(); }, 0); }
-  ['seleccion', 'recompute', 'herramienta', 'vista'].forEach((ev?) => E.on(ev, programar));
+  ['seleccion', 'recompute', 'herramienta', 'vista', 'gizmo'].forEach((ev?) => E.on(ev, programar));
 
   function asaBajo(e?) {
     const r = A.dom.getBoundingClientRect(); let mejor = null, md = 13;

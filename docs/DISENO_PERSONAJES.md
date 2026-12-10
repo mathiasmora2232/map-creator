@@ -1,6 +1,36 @@
 # Creador de personajes — diseño
 
-Estado: **propuesta para revisar**; todavía no está programado.
+Estado: **hecha la primera versión** (2026-12-09, rama `personajes`). Lo que sigue abajo es la propuesta original; aquí, lo que se hizo
+y en qué se apartó de ella.
+
+## Lo que está hecho
+
+- **Página `/personajes`** (`sitio/personajes.html`, `sitio/src/personajes/`): cuerpo (13 deslizadores), cara (11), colores con paletas,
+  8 peinados, 6 barbas, 24 prendas y accesorios en 11 zonas (una por zona), «Al azar», deshacer/rehacer, las 5 animaciones en el visor,
+  Guardar (GLB + miniatura), Publicar, Historial con «Volver aquí», Exportar **GLB, FBX y .unitypackage** y «Usar en un mapa».
+- **El motor arma el personaje** en un Worker (`trabajador.ts` carga `motor.wasm`; la página no se congela): ~3 s en WebAssembly con el
+  paso fino (0,006 m, ~180 000 triángulos, ~6 MB de GLB, ~2,5 MB por la red con gzip). Mientras se arrastra un deslizador usa un paso
+  grueso (0,011) y al soltar, el fino.
+- **Rust** (`nucleo/src/personaje/`): el cuerpo **no es MakeHuman** sino una forma implícita (SDF) de primitivas suaves, poligonizada con
+  surface nets (cabeza y manos más finas) — sin datos de terceros ni licencias que revisar. Esqueleto de 54 huesos con los nombres del
+  Humanoid de Unity (pose en A, rotaciones nulas en reposo), pesos de piel por distancia (sin cruzar de lado), ropa = el cuerpo inflado y
+  recortado a su zona (por eso sigue la talla sola), pelo, barba, ojos aparte y 5 animaciones propias por fotogramas clave.
+  `parametros.json` es la tabla única (rangos, estilos, prendas); el servidor tiene una copia idéntica en `api/personajes/`.
+- **Exportar**: el FBX lleva huesos `LimbNode`, `Skin`/`Cluster` por hueso, `BindPose` y un `AnimationStack` por animación; el `.meta`
+  del `.unitypackage` pide `animationType: 3` (Humanoid). Comprobado con assimp (GLB → FBX → GLB deforma igual). **Unity y Godot no se
+  han abierto de verdad** (igual que el resto de exportar).
+- **Servidor**: tablas propias `personajes`, `personaje_historial` y `personaje_versiones` (migración 018) en lugar de `biblioteca_assets`:
+  un personaje es parámetros + GLB, no piezas. Lógica en `api/app/personajes.py`, rutas en `api/app/rutas/personajes.py`, sección de
+  permisos `personajes` (ver / editar / publicar; llevar a un mapa pide además editar el mapa). La base son 6 JSON en
+  `api/personajes/base/` con su miniatura.
+- **IA**: `crear_personaje`, `leer_personaje`, `cambiar_personaje` (versión nueva con historial), `buscar_personajes`,
+  `historial_personaje`, `volver_personaje` y `personaje_a_proyecto` en el MCP y en el chat del panel. Nunca publica. El GLB de lo que
+  crea la IA se arma la primera vez que se abre en `/personajes` (y se sube solo).
+- **Mapas**: «Usar en un mapa» copia el GLB al proyecto como asset con `animaciones`; el editor clona cada copia con su propio esqueleto
+  (`SkeletonUtils`) y la anima; la animación de cada copia se elige en Propiedades o con `editar_objetos(animacion=…)`.
+
+Falta: Caminar en tercera persona con un personaje, mezclas de forma de la cara en el GLB, VRM, pelo con tarjetas transparentes y
+probar la importación en Unity y Godot.
 
 ![Boceto del creador de personajes](img/personajes_boceto.png)
 

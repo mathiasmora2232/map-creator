@@ -462,7 +462,8 @@ function matrizPieza(i?, out?) {
 function escribirInst(k?, s?, mat?, color?, key?, cortar?) {
   const m = M[k]; _m3.copy(mat);
   ponerMat(m, s, (!cortar || k === 'sph' || k === 'luz' || cortarMatriz(_m3)) ? _m3 : CERO);
-  if (instOcultas.has(key)) m.mesh.setMatrixAt(s, CERO); /* (editor v2) la dibuja otro módulo (material propio, sombras por objeto); se sigue pudiendo elegir */
+  if (instOcultas.has(key)) { (m.ocultas || (m.ocultas = new Map<number, any>())).set(s, _m3.clone()); m.mesh.setMatrixAt(s, CERO); } /* (editor v2) la dibuja otro módulo (material propio, sombras por objeto); se sigue pudiendo elegir: pickRayo usa la matriz guardada */
+  else if (m.ocultas) m.ocultas.delete(s);
   _c.copy(color); if (selSet.has(key)) _c.lerp(solapeSel ? new THREE.Color('#e53935') : RESALTE, 0.55);
   m.mesh.setColorAt(s, _c); m.owner[s] = key;
 }
@@ -797,6 +798,17 @@ function escribir(lista?) {
   if (!recomputeParcial(lista)) { parcialStats.completo++; recompute(); } actualizarBotonesHistorial();
   for (const { id, data } of lista) encolar('cambios', id, data);
 }
+/* Colecciones (grupos…) con Deshacer: el paso guarda {col, id, antes, despues}; con opt.unir se suma al último paso (p. ej. el grupo
+   que crea insertar una pieza va en el mismo paso que sus objetos). */
+function guardarColPaso(col?, id?, data?, opt?) {
+  const antes = cols[col].ov.has(id) ? cols[col].ov.get(id) : (efectivos(col).get(id) ?? null);
+  const c = { col, id, antes: antes == null ? null : clon(antes), despues: data == null ? null : clon(data) };
+  const ult = deshacer[deshacer.length - 1];
+  if (opt && opt.unir && ult) (ult.cols || (ult.cols = [])).push(c);
+  else { const e: any = []; e.cols = [c]; e.etiqueta = (opt && opt.etiqueta) || 'Grupos'; e.t = Date.now(); deshacer.push(e); if (deshacer.length > 500) deshacer.shift(); }
+  rehacer = []; guardarCol(col, id, data); actualizarBotonesHistorial();
+}
+function aplicarColsPaso(e?, campo?) { if (!e.cols) return; const l = campo === 'antes' ? e.cols.slice().reverse() : e.cols; for (const c of l) guardarCol(c.col, c.id, c[campo]); }
 function guardarCol(col?, id?, data?) { cols[col].ov.set(id, data); cols[col].v++; encolar(col, id, data); trasCol(col); }
 function trasCol(col?) { avisar('col', col); if (col === 'calcos') renderCalcos(); else if (col === 'capas') { renderCapas(); renderTodo(); } else if (col === 'grupos') { recompute(); } else if (col === 'componentes') { if (catActual === 'componentes') renderCatalogo(); } else if (col === 'guias') renderGuias(); }
 function encolar(col?, id?, data?) {
@@ -827,8 +839,8 @@ function pasoHistorial(e?, campo?) {
   for (const x of l) if (x && typeof x.id === 'string') m.set(x.id, x[campo] === undefined ? null : x[campo]);
   return [...m].map(([id, data]) => ({ id, data }));
 }
-function hacerDeshacer() { const e = deshacer.pop(); if (!e) return; rehacer.push(e); escribir(pasoHistorial(e, 'antes')); pista('Deshecho' + (e.etiqueta ? ': ' + e.etiqueta : '') + '.'); }
-function hacerRehacer() { const e = rehacer.pop(); if (!e) return; deshacer.push(e); escribir(pasoHistorial(e, 'despues')); pista('Rehecho' + (e.etiqueta ? ': ' + e.etiqueta : '') + '.'); }
+function hacerDeshacer() { const e = deshacer.pop(); if (!e) return; rehacer.push(e); if (e.length || !e.cols) escribir(pasoHistorial(e, 'antes')); aplicarColsPaso(e, 'antes'); actualizarBotonesHistorial(); pista('Deshecho' + (e.etiqueta ? ': ' + e.etiqueta : '') + '.'); }
+function hacerRehacer() { const e = rehacer.pop(); if (!e) return; deshacer.push(e); if (e.length || !e.cols) escribir(pasoHistorial(e, 'despues')); aplicarColsPaso(e, 'despues'); actualizarBotonesHistorial(); pista('Rehecho' + (e.etiqueta ? ': ' + e.etiqueta : '') + '.'); }
 function actualizarBotonesHistorial() { $('#bDeshacer').disabled = !deshacer.length; $('#bRehacer').disabled = !rehacer.length; $('#bDeshacer').title = 'Deshacer (Ctrl+Z) · ' + deshacer.length + ' pasos'; }
 
 /* datos de piezas originales */
@@ -1041,6 +1053,8 @@ function colocarPivote() {
   else { const c = new V3(); for (const k of sel) c.add(estadoEnt(k).p); c.multiplyScalar(1 / sel.length); pivote.position.copy(c); pivote.quaternion.set(0, 0, 0, 1); }
   pivote.scale.set(1, 1, 1); pivote.updateMatrixWorld();
   const o1 = sel.length === 1 && sel[0][0] === 'n' ? nuevos.get(sel[0].slice(1)) : null; const b1 = o1 ? tipoBase(o1.tipo) : '';
+  /* edicion_pro.ts: en Escalar manda la caja con asas en caras y esquinas (también suelos y techos); en Editar puntos, sus asas */
+  if (window.OOEdicion && OOEdicion.tomaGizmo()) { tc.detach(); OOEdicion.refrescar(); sucio = true; return; }
   const modo = (b1 === 'nota' || ((b1 === 'habitacion' || b1 === 'techo') && gizmoModo === 'scale')) ? 'translate' : gizmoModo;
   tc.setMode(modo); tc.setSpace(sel.length === 1 ? 'local' : 'world');
   const libre = modo !== 'rotate' || sel.every(inclinable); tc.showX = libre; tc.showZ = libre; tc.showY = true;
@@ -1337,7 +1351,7 @@ function pickRayo(r?, opts?) {
   let best = null;
   for (const [t0, k, s] of cands) {
     if (best && t0 > best.t) break;
-    const m = M[k]; m.mesh.getMatrixAt(s, _m2); _ri.copy(_m2).invert();
+    const m = M[k]; const mo = m.ocultas && instOcultas.has(m.owner[s]) ? m.ocultas.get(s) : null; if (mo) _m2.copy(mo); else m.mesh.getMatrixAt(s, _m2); _ri.copy(_m2).invert();
     _ro.copy(o).applyMatrix4(_ri); _rp.copy(o).add(d).applyMatrix4(_ri); _rd.subVectors(_rp, _ro);
     const h = (k === 'sph' || k === 'luz') ? rayoEsferaUnidad(_ro, _rd) : rayoCajaUnidad(_ro, _rd);
     if (!h) continue;
@@ -1716,16 +1730,16 @@ function moverACapa(nombre?) { const lista = []; for (const k of sel) if (k[0] =
 function agrupar() {
   if (sel.length < 2) { pista('Selecciona al menos dos cosas para agrupar.'); return; }
   const id = 'grp-' + mapa + '-' + Date.now().toString(36); const n = [...efectivos('grupos').values()].filter((g?) => g && g.mapa === mapa).length + 1;
-  guardarCol('grupos', id, { mapa, nombre: 'Grupo ' + n, miembros: sel.slice(), capa: capaActiva, creado: ahora(), autor }); pista('Grupo creado: un clic selecciona todo; Ctrl+clic, una sola pieza.');
+  guardarColPaso('grupos', id, { mapa, nombre: 'Grupo ' + n, miembros: sel.slice(), capa: capaActiva, creado: ahora(), autor }, { etiqueta: 'Agrupar' }); pista('Grupo creado: un clic selecciona todo; Ctrl+clic, una sola pieza.');
 }
 function desagrupar() {
   const gids = new Set<any>(sel.map((k?) => grupoDe.get(k)).filter(Boolean));
-  if (gids.size) { for (const g of gids) guardarCol('grupos', g, null); pista('Grupo deshecho.'); return; }
+  if (gids.size) { let k = 0; for (const g of gids) guardarColPaso('grupos', g, null, { unir: k++ > 0, etiqueta: 'Desagrupar' }); if (window.OOEdicion) OOEdicion.salirGrupo(); pista(gids.size === 1 ? 'Desagrupado: cada pieza se elige por separado (Ctrl+Z lo vuelve a juntar).' : gids.size + ' grupos deshechos (Ctrl+Z los vuelve a juntar).'); return; }
   const fs = new Set<any>(sel.map(autoActivo).filter(Boolean).map((g?) => g.firma)); if (!fs.size) { pista('La selección no está en ningún grupo.'); return; }
-  for (const f of fs) guardarCol('grupos', 'sinauto-' + mapa + '-' + f, { mapa, sin_auto: f, creado: ahora(), autor });
+  { let k = 0; for (const f of fs) guardarColPaso('grupos', 'sinauto-' + mapa + '-' + f, { mapa, sin_auto: f, creado: ahora(), autor }, { unir: k++ > 0, etiqueta: 'Desagrupar' }); }
   pista('Objeto desagrupado: ahora cada pieza se selecciona por separado. Para juntarlas otra vez, pulsa «Volver a agrupar».');
 }
-function reagruparAuto() { const fs = new Set<any>(); for (const k of sel) { const a = autoDe.get(k); if (a != null && sinAuto.has(autos[a].firma)) fs.add(autos[a].firma); } for (const f of fs) guardarCol('grupos', 'sinauto-' + mapa + '-' + f, null); if (fs.size) pista('Objeto reagrupado: un clic lo coge entero.'); }
+function reagruparAuto() { const fs = new Set<any>(); for (const k of sel) { const a = autoDe.get(k); if (a != null && sinAuto.has(autos[a].firma)) fs.add(autos[a].firma); } { let k = 0; for (const f of fs) guardarColPaso('grupos', 'sinauto-' + mapa + '-' + f, null, { unir: k++ > 0, etiqueta: 'Volver a agrupar' }); } if (fs.size) pista('Objeto reagrupado: un clic lo coge entero.'); }
 function partesSeleccion(keys?) {
   const mats = []; const cols2 = [];
   for (const k of keys) {
@@ -2001,7 +2015,7 @@ function clicSeleccion(e?, shift?) {
   if (!h) { if (!shift) seleccionar([]); return; }
   let keys = [h.key];
   if (h.key[0] === 't') { const mk = notasMarcas.find((m?) => 't' + m.docId === h.key); keys = mk ? mk.refs.map((r?) => 'p' + r) : []; }
-  if (!(e.ctrlKey || e.metaKey)) keys = expandirGrupos(keys);
+  if (!(e.ctrlKey || e.metaKey) && !(window.OOEdicion && OOEdicion.grupoAbierto)) keys = expandirGrupos(keys); /* dentro de un grupo, un clic elige una pieza */
   if (shift) { const s = new Set<any>(sel); const todos = keys.every((k?) => s.has(k)); for (const k of keys) { if (todos) s.delete(k); else s.add(k); } seleccionar([...s]); }
   else seleccionar(keys);
 }
@@ -2179,7 +2193,7 @@ function abrirMenu(e?) {
   if (ocultos.size) items.push(['Mostrar lo ocultado (' + ocultos.size + ')', '', 'mostrar-ocultos']);
   menuEl.innerHTML = items.map((it?, j?) => it ? `<button role="menuitem" data-a="${esc(it[2])}">${esc(it[0])}${it[1] ? `<kbd>${esc(it[1])}</kbd>` : ''}</button>` : (j && items[j - 1] ? '<hr>' : '')).join('');
   menuEl.hidden = false; menuCtxEvento = { clientX: e.clientX, clientY: e.clientY, altKey: false };
-  const w = menuEl.offsetWidth, hh = menuEl.offsetHeight; menuEl.style.left = Math.min(e.clientX, innerWidth - w - 6) + 'px'; menuEl.style.top = Math.min(e.clientY, innerHeight - hh - 6) + 'px';
+  const w = menuEl.offsetWidth, hh = menuEl.offsetHeight; menuEl.style.left = Math.max(6, Math.min(e.clientX, innerWidth - w - 6)) + 'px'; menuEl.style.top = Math.max(6, Math.min(e.clientY, innerHeight - hh - 6)) + 'px';
   const f = menuEl.querySelector('button'); if (f) f.focus();
 }
 let menuCtxEvento = null;
@@ -2200,7 +2214,7 @@ dom.addEventListener('pointerdown', (e?) => {
   if (herramienta !== 'sel') { herrDown(e); try { dom.setPointerCapture(e.pointerId); } catch (er) { } return; }
   if (e.pointerType === 'mouse') {
     const h = pickSel(e); abajo.hit = h;
-    if (h && (selSet.has(h.key) || e.altKey)) { if (!selSet.has(h.key)) seleccionar(expandirGrupos([h.key]), { sinTab: true }); abajo.modo = 'mover?'; }
+    if (h && (selSet.has(h.key) || e.altKey)) { if (!selSet.has(h.key)) seleccionar(window.OOEdicion && OOEdicion.grupoAbierto ? [h.key] : expandirGrupos([h.key]), { sinTab: true }); abajo.modo = 'mover?'; }
     else abajo.modo = 'rect?';
     try { dom.setPointerCapture(e.pointerId); } catch (er) { }
   }
@@ -2306,7 +2320,7 @@ window.addEventListener('keydown', (e?) => {
 });
 window.addEventListener('keyup', (e?) => { andar.teclas.delete(e.code); teclasCam.delete(e.code); if (e.key === 'Shift') teclasCam.delete('Shift'); });
 window.addEventListener('blur', () => { andar.teclas.clear(); teclasCam.clear(); });
-function ponerGizmo(m?) { gizmoModo = m; if (herramienta !== 'sel') ponerHerramienta('sel'); colocarPivote(); $$('[data-a="gz"]').forEach((b?) => b.classList.toggle('on', b.dataset.v === m)); }
+function ponerGizmo(m?) { gizmoModo = m; if (herramienta !== 'sel') ponerHerramienta('sel'); colocarPivote(); avisar('gizmo', m); $$('[data-a="gz"]').forEach((b?) => b.classList.toggle('on', b.dataset.v === m)); }
 
 /* ====================== acciones de edición ====================== */
 async function borrarSel() {
@@ -2314,7 +2328,12 @@ async function borrarSel() {
   const n = sel.length;
   const ok = await confirmar(n === 1 ? '¿Borrar este objeto?' : '¿Borrar estos ' + n + ' objetos?', 'Se puede deshacer con Ctrl+Z o revirtiendo el cambio en la lista.', 'Borrar');
   if (!ok) return;
-  const refs = sel.filter((k?) => k[0] === 'p').map((k?) => +k.slice(1)), ids = sel.filter((k?) => k[0] === 'n').map((k?) => k.slice(1));
+  const lista = docsBorrar(sel);
+  seleccionar([]); guardar(lista);
+}
+/** documentos que borran estas entidades (piezas del mapa original y objetos nuevos); sin guardar */
+function docsBorrar(keys?) {
+  const refs = keys.filter((k?) => k[0] === 'p').map((k?) => +k.slice(1)), ids = keys.filter((k?) => k[0] === 'n').map((k?) => k.slice(1));
   const lista = [], ef = efectivos();
   if (refs.length) {
     const id = 'm-' + mapa + '-' + claveOrig(refs), prev = ef.get(id), c = centroDe(refs, true), t = ahora(), tipoB = tipoOrig(refs);
@@ -2325,12 +2344,12 @@ async function borrarSel() {
     lista.push({ id, data });
   }
   for (const id of ids) { const o = nuevos.get(id); if (o) lista.push({ id: o.docId, data: null }); }
-  seleccionar([]); guardar(lista);
+  return lista;
 }
 function cambiarCampoSel(k?, v?) {
   if (!sel.length) return;
   /* (editor v2) propiedades, escala por factor y giro de varias cosas a la vez */
-  if (k.startsWith('p_')) { const m = { p_nombre: 'nombre', p_etiqueta: 'etiqueta', p_colision: 'colision', p_recibe: 'recibe_sombras', p_proyecta: 'proyecta_sombras' }[k]; if (m) guardarProps({ [m]: typeof v === 'string' ? v.trim() : v }); return; }
+  if (k.startsWith('p_')) { const m = { p_nombre: 'nombre', p_etiqueta: 'etiqueta', p_colision: 'colision', p_recibe: 'recibe_sombras', p_proyecta: 'proyecta_sombras', p_animacion: 'animacion' }[k]; if (m) guardarProps({ [m]: typeof v === 'string' ? v.trim() : v }); return; }
   if (k === 'escX' || k === 'escY' || k === 'escZ') {
     const act = escalaActual(); if (!act || !(v > 0.001)) return; const eje = k[3].toLowerCase(), f = v / (act[eje] || 1);
     escalarSel(escUniforme ? new V3(f, f, f) : new V3(eje === 'x' ? f : 1, eje === 'y' ? f : 1, eje === 'z' ? f : 1)); renderPanel(); return;
@@ -2523,8 +2542,16 @@ function htmlProps(defCol?) {
     <span>Etiqueta</span><input type="text" data-k="p_etiqueta" value="${esc(pr.etiqueta || '')}" placeholder="(Opcional)">
     <span>Colisión</span><label class="chk"><input type="checkbox" data-k="p_colision" ${v('colision', defCol) ? 'checked' : ''}></label>
     <span>Recibe sombras</span><label class="chk"><input type="checkbox" data-k="p_recibe" ${v('recibe_sombras', true) ? 'checked' : ''}></label>
-    <span>Proyecta sombras</span><label class="chk"><input type="checkbox" data-k="p_proyecta" ${v('proyecta_sombras', true) ? 'checked' : ''}></label>
+    <span>Proyecta sombras</span><label class="chk"><input type="checkbox" data-k="p_proyecta" ${v('proyecta_sombras', true) ? 'checked' : ''}></label>${htmlAnimacion(obj, pr)}
   </div></details>`;
+}
+/* Personajes (asset con «animaciones»): qué animación hace esta copia (props.animacion; sin ella, la del asset). La dibuja importar.ts. */
+const NOMBRE_ANIM = { quieto: 'Quieto', caminar: 'Caminar', correr: 'Correr', sentarse: 'Sentado', saludar: 'Saludar' };
+function htmlAnimacion(obj?, pr?) {
+  if (!obj || obj.tipo !== 'nuevo' || !String(obj.o.tipo).startsWith('modelo:')) return '';
+  const d = efectivos('assets').get(String(obj.o.tipo).slice(7)); if (!d || !Array.isArray(d.animaciones) || !d.animaciones.length) return '';
+  const actual = pr.animacion || d.animacion || d.animaciones[0];
+  return `<span>Animación</span><select data-k="p_animacion" aria-label="Animación">${d.animaciones.map((a?) => `<option value="${esc(a)}"${a === actual ? ' selected' : ''}>${esc(NOMBRE_ANIM[a] || a)}</option>`).join('')}</select>`;
 }
 function htmlCabecera(icono?, tipoTxt?, capaHtml?) {
   const obj = objetivoProps(), pr = leerProps(obj);
@@ -2726,7 +2753,7 @@ function copiarManual(texto?) {
 function hojaAtajos() {
   const g = (t?, l?) => `<h4>${t}</h4>` + l.map(([a, b]) => `<li><span>${b}</span><kbd>${a}</kbd></li>`).join('');
   abrirModal(`<div class="cab">Atajos de teclado y ratón</div><div class="cont"><ul class="atajos">${g('Cámara', [['Rueda', 'Zoom hacia el cursor'], ['Botón central', 'Desplazar (arrastrar)'], ['Botón derecho', 'Orbitar alrededor del cursor (arrastrar)'], ['Inicio', 'Ver todo el mapa'], ['Flechas / W A S D', 'Mover la cámara'], ['Mayús', 'Más rápido'], ['Q / E', 'Girar alrededor'], ['R / RePág', 'Subir'], ['V / AvPág', 'Bajar'], ['Doble clic', 'Centrar en el objeto'], ['F', 'Encuadrar selección (o todo)'], ['1 2 3 4 5', 'Planta, frente, lateral, iso, 1.ª persona']])}
-  ${g('Selección y edición', [['Clic', 'Seleccionar'], ['Mayús+clic', 'Añadir / quitar'], ['Ctrl+clic', 'Una pieza dentro de un grupo'], ['Arrastrar →', 'Selección por ventana (dentro)'], ['Arrastrar ←', 'Selección por cruce'], ['Arrastrar selección', 'Mover sobre el suelo'], ['Alt+arrastrar', 'Copiar y mover'], ['M / G / K', 'Gizmo: mover, girar, escalar'], ['Supr', 'Borrar'], ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'], ['Ctrl+C / Ctrl+V', 'Copiar / pegar en el ratón'], ['Ctrl+D', 'Duplicar'], ['Ctrl+G / Ctrl+Mayús+G', 'Agrupar / desagrupar'], ['Clic derecho corto', 'Menú contextual'], ['Esc', 'Cancelar'], ['?', 'Esta hoja']])}
+  ${g('Selección y edición', [['Clic', 'Seleccionar'], ['Mayús+clic', 'Añadir / quitar'], ['Ctrl+clic', 'Una pieza dentro de un grupo'], ['Doble clic en un grupo', 'Entrar al grupo (Esc sale)'], ['Tab', 'Editar puntos de un suelo, losa o techo'], ['K + asa de una cara', 'Escalar solo ese lado (Alt: centro, Mayús: proporcional; escribe +20 y Enter)'], ['Arrastrar →', 'Selección por ventana (dentro)'], ['Arrastrar ←', 'Selección por cruce'], ['Arrastrar selección', 'Mover sobre el suelo'], ['Alt+arrastrar', 'Copiar y mover'], ['M / G / K', 'Gizmo: mover, girar, escalar'], ['Supr', 'Borrar'], ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'], ['Ctrl+C / Ctrl+V', 'Copiar / pegar en el ratón'], ['Ctrl+D', 'Duplicar'], ['Ctrl+G / Ctrl+Mayús+G', 'Agrupar / desagrupar'], ['Clic derecho corto', 'Menú contextual'], ['Esc', 'Cancelar'], ['?', 'Esta hoja']])}
   ${g('Herramientas', [['Espacio', 'Seleccionar'], ['L', 'Pared'], ['H', 'Habitación'], ['U', 'Puerta'], ['I', 'Ventana'], ['J', 'Suelo / calle'], ['X', 'Techo'], ['B', 'Pintar (Alt+clic: cuentagotas)'], ['P', 'Empujar / tirar'], ['T', 'Medir / guía'], ['C', 'Catálogo'], ['N', 'Nota'], ['R o rueda', 'Girar al colocar'], ['Enter', 'Terminar pared o polígono']])}</ul></div><div class="pie"><button data-a="m-no" class="prim">Cerrar</button></div>`);
 }
 function abrirAjustes() {
@@ -3305,11 +3332,11 @@ Object.assign(window.OOEditor, {
   filtrosVis, bloqueos, fuentesItems, instOcultas,
   api: {
     get P() { return P; }, get N() { return N; }, get D() { return D; }, get autos() { return autos; }, get sel() { return sel; }, get vista() { return vista; }, get herramienta() { return herramienta; },
-    get cam() { return cam; }, get AJ() { return AJ; }, get capaActiva() { return capaActiva; }, get secOn() { return secOn; }, get secLock() { return secLock; }, get ocultos() { return ocultos; }, get verCol() { return verCol; }, get verLuces() { return verLuces; },
+    get cam() { return cam; }, get gizmoModo() { return gizmoModo; }, get AJ() { return AJ; }, get capaActiva() { return capaActiva; }, get secOn() { return secOn; }, get secLock() { return secLock; }, get ocultos() { return ocultos; }, get verCol() { return verCol; }, get verLuces() { return verLuces; },
     get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
     camP, camO, ctl3, ctlP, scene, renderer, sol, hemi, cielo, cieloMat, grid3, clip, THREE, ICON, CATEGORIAS, ITEMS, OBJ, MATERIALES, MAT_MURO, MAT_SUELO, DEG,
     esc, fmt, fmtInt, r3, clon, ahora, svg, tipoBase, nombreTipo, nombreEntidades, autoActivo, autoDe: (k?) => autoDe.get(k), grupoDe: (k?) => grupoDe.get(k), expandirGrupos,
-    efectivos, guardar, guardarCol, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
+    efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
     seleccionar, ponerHerramienta, pista, renderTodo: () => { if (D) renderTodo(); }, recompute, renderPanel, renderSecciones, renderCapas, renderCatalogo, mostrarTab, encuadrarCaja, cajaEntidades, cajaEntidad, matricesEntidad, partesMundo, estadoEnt, ponerEstado, existe, visible, seleccionable,
     confirmarEdicion, abrirModal, cerrarModal, confirmar, puntoPlano, puntoSuelo, pickEvento, inferir, ocultarInferencia, mostrarPrevia, limpiarPrevia, ponerVista, vistaRapida, todoElMapa, aplicarFondo, aplicarAjustes, guardarAjustes, ponerAjuste,
     propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },

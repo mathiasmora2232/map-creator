@@ -1,0 +1,493 @@
+/* Editor del mapa: edición directa como en un programa de modelado (docs/AUDITORIA_EDICION.md). Tres modos, cada uno marcado en la vista:
+   1. Caja de escalado (modo Escalar del gizmo, K): asas en las 6 caras y en las 4 esquinas de arriba de la selección (en los ejes del objeto
+      si es uno, del mapa si son varios). Al tirar de una cara el lado opuesto queda fijo; Alt desde el centro, Mayús proporcional, Esc
+      cancela. Mientras arrastras ves la medida; escribe «40» (total) o «+20» (sumar) y Enter para la exacta. Panel «Tamaño» en el
+      inspector con ancho, alto y fondo exactos y ancla (izquierda, centro, derecha). Igual con 1 o N objetos. Los suelos, techos y
+      plataformas con polígono escalan sus puntos (también el escalón de un solo lado).
+   2. Editar puntos (Tab, doble clic sobre un suelo, techo o plataforma elegido, o el botón del inspector): mover un vértice o una arista,
+      doble clic en una arista añade un punto, Supr quita el elegido. Imán a la rejilla, a los vértices y bordes de lo demás y a los ejes de
+      los puntos vecinos; medidas de los lados y ángulo en vivo. Formas paramétricas: rectángulo, polígono de N lados, estrella con radio
+      interno y esquinas redondeadas. Una plataforma rectangular pasa a polígono al entrar.
+   3. Dentro de un grupo (doble clic en un grupo o «Entrar al grupo»): un clic elige una pieza del grupo; lo demás queda bloqueado. El grupo
+      no se rompe. Esc o «Salir del grupo».
+   Todo va en un paso de deshacer por acción (A.guardar / A.confirmarEdicion).
+   API: OOEdicion.escalar(F, ancla, opts), exacto(eje, valor, ancla), cajaSel(), entrarPuntos(k), salirPuntos(), puntos(), moverPunto(i, [x, z]),
+        insertarPunto(lado, t), quitarPunto(i), forma(tipo, opts), entrarGrupo(gid), salirGrupo(), modo(). */
+(function () {
+  'use strict';
+  const E = window.OOEditor; if (!E) return;
+  const A = E.api, T = A.THREE, V3 = T.Vector3, DEG = A.DEG, r3 = A.r3, tb = A.tipoBase, clon = A.clon, fmt = A.fmt;
+  const nv = () => E.nuevos();
+  const enInput = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || ({} as any)).tagName || '') || (document.activeElement as any)?.isContentEditable;
+
+  /* ───────────── polígonos de los objetos ───────────── */
+  const POLI = ['habitacion', 'techo', 'fundacion'];
+  const esPoli = (o: any) => !!o && POLI.includes(tb(o.tipo)) && (tb(o.tipo) !== 'fundacion' || o.datos.forma === 'poligono') && Array.isArray(o.datos.puntos) && o.datos.puntos.length >= 3;
+  const puedePuntos = (o: any) => !!o && POLI.includes(tb(o.tipo)) && !(tb(o.tipo) === 'techo' && o.datos.forma && !['plano', 'losa'].includes(o.datos.forma) && o.datos.pendiente);
+  /** puntos locales reales (las plataformas con polígono guardan su caja aparte y escalan los puntos) */
+  function locales(d: any): number[][] {
+    const pts: number[][] = Array.isArray(d.puntos) && d.puntos.length >= 3 ? d.puntos.map((p: any) => [+p[0] || 0, +p[1] || 0]) : [];
+    if (!pts.length) { const hx = Math.max(0.05, +d.sx || 4) / 2, hz = Math.max(0.05, +d.sz || 4) / 2; return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]; }
+    if (d.forma === 'poligono') {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      const kx = (+d.sx || (x1 - x0)) / ((x1 - x0) || 1), kz = (+d.sz || (z1 - z0)) / ((z1 - z0) || 1);
+      return pts.map(([x, z]) => [x * kx, z * kz]);
+    }
+    return pts;
+  }
+  function aMundo(d: any, pts: number[][]): number[][] { const g = (+d.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g); return pts.map(([x, z]) => [(+d.x || 0) + x * c + z * s, (+d.z || 0) - x * s + z * c]); }
+  function aLocal(d: any, w: number[][]): number[][] { const g = (+d.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g); return w.map(([X, Z]) => { const dx = X - (+d.x || 0), dz = Z - (+d.z || 0); return [r3(dx * c - dz * s), r3(dx * s + dz * c)]; }); }
+  const areaPol = (p: number[][]) => { let a = 0; for (let j = 0; j < p.length; j++) { const q = p[(j + 1) % p.length]; a += p[j][0] * q[1] - q[0] * p[j][1]; } return a / 2; };
+  /** pone estos puntos locales en los datos (caja, área y forma según el tipo) */
+  function ponerPuntos(d: any, pts: number[][]): any {
+    const n = Object.assign({}, d); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    n.puntos = pts.map(([x, z]) => [r3(x), r3(z)]); n.sx = r3(Math.max(0.05, x1 - x0)); n.sz = r3(Math.max(0.05, z1 - z0)); n.area = r3(Math.abs(areaPol(pts)));
+    return n;
+  }
+  function datosConPuntos(o: any, ptsLocales: number[][]): any { const n = ponerPuntos(o.datos, ptsLocales); if (tb(o.tipo) === 'fundacion') n.forma = 'poligono'; return n; }
+
+  /* ───────────── asas propias (cubos y bolas que se eligen por distancia en pantalla) ───────────── */
+  const grupo = new T.Group(); grupo.renderOrder = 62; A.scene.add(grupo);
+  const lineas = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xff8a1f, depthTest: false, transparent: true, opacity: 0.9 }));
+  lineas.renderOrder = 62; lineas.frustumCulled = false; lineas.visible = false; A.scene.add(lineas);
+  const geoC = new T.BoxGeometry(1, 1, 1), geoS = new T.SphereGeometry(0.5, 14, 10);
+  let asas: any[] = [];
+  function limpiarAsas() { while (grupo.children.length) { const m: any = grupo.children.pop(); m.material?.dispose(); } asas = []; }
+  function ponerAsa(a: any) {
+    const m = new T.Mesh(a.bola ? geoS : geoC, new T.MeshBasicMaterial({ color: a.color, depthTest: false, transparent: true, opacity: 0.95 }));
+    m.renderOrder = 63; m.position.copy(a.pos); a.malla = m; a.px = a.px || 9; grupo.add(m); asas.push(a); return a;
+  }
+  function escalarAsas() { for (const a of asas) { const k = Math.max(0.03, a.px * A.metrosPorPixel(a.malla.position)); if (Math.abs(a.malla.scale.x - k) > k * 0.03) { a.malla.scale.setScalar(k); A.marcar(); } } }
+  (function bucle() { if (asas.length) escalarAsas(); requestAnimationFrame(bucle); })();
+  function asaBajo(e: any, filtro?: (a: any) => boolean): any {
+    const r = A.dom.getBoundingClientRect(); let mejor = null, md = 14;
+    for (const a of asas) {
+      if (filtro && !filtro(a)) continue; const v = a.malla.position.clone().project(A.cam); if (v.z > 1) continue;
+      const d = Math.hypot(e.clientX - (r.left + (v.x + 1) / 2 * r.width), e.clientY - (r.top + (1 - v.y) / 2 * r.height)); if (d < md) { md = d; mejor = a; }
+    }
+    return mejor;
+  }
+  function pintarLineas(seg: number[][]) { const arr = new Float32Array(seg.length * 3); seg.forEach((p, i) => arr.set(p, i * 3)); lineas.geometry.dispose(); lineas.geometry = new T.BufferGeometry(); lineas.geometry.setAttribute('position', new T.BufferAttribute(arr, 3)); lineas.visible = seg.length > 0; A.marcar(); }
+  /** punto de la recta (p0, u) más cercano al rayo del ratón */
+  function puntoRecta(e: any, p0: any, u: any): number | null {
+    const ray = A.rayDe(e).ray, w0 = p0.clone().sub(ray.origin), b = u.dot(ray.direction), d = u.dot(w0), ee = ray.direction.dot(w0), den = 1 - b * b;
+    if (Math.abs(den) < 1e-6) return null; return (b * ee - d) / den;
+  }
+  /* lo que dibuja otro módulo (materiales con textura) se entera con un límite de 60 ms: tras el último movimiento, un repintado más */
+  let tRep = 0;
+  const repintarLuego = (todo: boolean) => { clearTimeout(tRep); tRep = window.setTimeout(() => { if (todo) A.renderTodo(); else A.marcarActualizado(); }, todo ? 140 : 90); };
+  const etq = (p: any, t: string) => { A.etqVivas = [{ p, t, c: 'vivo' }]; A.marcar(); };
+
+  /* ───────────── modos y aviso arriba ───────────── */
+  const aviso = document.createElement('div'); aviso.className = 'oo-modo-edicion'; aviso.hidden = true; A.vistaEl.appendChild(aviso);
+  const css = document.createElement('style');
+  css.textContent = `.oo-modo-edicion{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);z-index:30;background:#1b1f24ee;color:#fff;border:1px solid #ff8a1f;border-radius:10px;padding:6px 10px;font:13px system-ui;display:flex;gap:10px;align-items:center;box-shadow:0 4px 18px #0006;max-width:92%}
+  .oo-modo-edicion[hidden],.oo-puntos[hidden]{display:none}.oo-modo-edicion b{color:#ffb066}.oo-modo-edicion button{background:#ff8a1f;color:#111;border:0;border-radius:7px;padding:4px 9px;font-weight:600;cursor:pointer}
+  .oo-modo-edicion kbd{background:#333;border-radius:4px;padding:0 4px;font-size:11px}
+  .oo-puntos{position:absolute;right:84px;top:66px;z-index:30;width:236px;max-height:calc(100% - 150px);overflow:auto;background:#1b1f24f2;color:#eee;border:1px solid #444;border-radius:10px;padding:10px;font:12px system-ui;box-shadow:0 6px 20px #0007}
+  .oo-puntos h4{margin:0 0 6px;font-size:13px;color:#ffb066}.oo-puntos .fila{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
+  .oo-puntos input{width:62px;background:#111;color:#fff;border:1px solid #555;border-radius:5px;padding:2px 4px}.oo-puntos label{display:flex;gap:4px;align-items:center}
+  .oo-puntos button{background:#2c333b;color:#fff;border:1px solid #555;border-radius:6px;padding:3px 7px;cursor:pointer}.oo-puntos button:hover{border-color:#ff8a1f}
+  .oo-puntos .ayuda{color:#aaa;margin:4px 0 0;line-height:1.35}`;
+  document.head.appendChild(css);
+  function pintarAviso() {
+    if (pm) aviso.innerHTML = `<span>✎ <b>Editar puntos</b> · ${A.esc(A.nombreEntidades(['n' + pm.id]) || 'forma')} · doble clic en un lado añade · <kbd>Supr</kbd> quita</span><button data-ed="salir-puntos">Listo (Esc)</button>`;
+    else if (gAb) aviso.innerHTML = `<span>⧉ <b>Dentro del grupo</b> «${A.esc(gAb.nombre)}» · un clic elige una pieza · lo de fuera no se toca</span><button data-ed="salir-grupo">Salir del grupo (Esc)</button>`;
+    aviso.hidden = !pm && !gAb;
+  }
+  aviso.addEventListener('click', (e: any) => { const b = e.target.closest('[data-ed]'); if (!b) return; if (b.dataset.ed === 'salir-puntos') salirPuntos(); else if (b.dataset.ed === 'salir-grupo') salirGrupo(); });
+
+  /* ═════════════ 1. caja de escalado ═════════════ */
+  let caja: any = null;     // {O, q, qi, mn, mx, keys}
+  let arr: any = null;      // arrastre en curso
+  let ultima: any = null;   // última asa usada (para escribir la medida)
+  let tecleo = '';
+  const activaCaja = () => !pm && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
+
+  function cajaSel(keys = A.sel): any {
+    if (!keys.length) return null;
+    const uno = keys.length === 1, st0 = A.estadoEnt(keys[0]);
+    const q = uno ? st0.q.clone() : new T.Quaternion(), O = uno ? st0.p.clone() : new V3(), qi = q.clone().invert();
+    const mn = new V3(Infinity, Infinity, Infinity), mx = new V3(-Infinity, -Infinity, -Infinity), v = new V3();
+    const meter = (p: any) => { v.copy(p).sub(O).applyQuaternion(qi); mn.min(v); mx.max(v); };
+    for (const k of keys) {
+      const o = k[0] === 'n' ? nv().get(k.slice(1)) : null;
+      if (o && esPoli(o)) { const bb = A.cajaEntidad(k); for (const [x, z] of aMundo(o.datos, locales(o.datos))) { meter(new V3(x, bb.min.y, z)); meter(new V3(x, bb.max.y, z)); } continue; }
+      for (const m of A.matricesEntidad(k)) for (let c = 0; c < 8; c++) meter(v.set(c & 1 ? 0.5 : -0.5, c & 2 ? 0.5 : -0.5, c & 4 ? 0.5 : -0.5).applyMatrix4(m).clone());
+    }
+    if (!isFinite(mn.x)) return null;
+    return { O, q, qi, mn, mx, keys: keys.slice() };
+  }
+  const aMundoC = (c: any, l: any) => l.clone().applyQuaternion(c.q).add(c.O);
+  const EJES = ['x', 'y', 'z'], COLOR: any = { x: 0xe53935, y: 0x43a047, z: 0x1e88e5 };
+  function pintarCaja() {
+    limpiarAsas(); caja = activaCaja() ? cajaSel() : null; if (!caja) { pintarLineas([]); return; }
+    const { mn, mx } = caja, cen = mn.clone().add(mx).multiplyScalar(0.5);
+    for (const a of EJES) for (const sg of [-1, 1]) {
+      if (a === 'y' && caja.mx.y - caja.mn.y < 0.02) continue;
+      const l = cen.clone(); (l as any)[a] = sg < 0 ? (mn as any)[a] : (mx as any)[a];
+      ponerAsa({ tipo: 'cara', eje: a, sg, pos: aMundoC(caja, l), color: COLOR[a], px: 10 });
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) ponerAsa({ tipo: 'esquina', sx, sz, pos: aMundoC(caja, new V3(sx < 0 ? mn.x : mx.x, mx.y, sz < 0 ? mn.z : mx.z)), color: 0xffffff, px: 8, bola: true });
+    lineasCaja(caja, mn, mx);
+  }
+  function lineasCaja(c: any, mn: any, mx: any) {
+    const c8 = [0, 1, 2, 3, 4, 5, 6, 7].map(i => aMundoC(c, new V3(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z)).toArray());
+    const seg: number[][] = []; for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) seg.push(c8[i], c8[j]);
+    pintarLineas(seg);
+  }
+
+  /* estado inicial de cada entidad, para escalar desde ahí (y cancelar) */
+  function foto(keys: string[]) { return keys.map(k => { const o = k[0] === 'n' ? nv().get(k.slice(1)) : null; return { k, st: A.estadoEnt(k), datos: o ? clon(o.datos) : null }; }); }
+  function restaurar(f: any[]) { for (const x of f) { if (x.datos) { const o = nv().get(x.k.slice(1)); if (o) { o.datos = clon(x.datos); A.renderNuevo(o); } } else A.ponerEstado(x.k, x.st.p, x.st.q, x.st.s); } A.marcarActualizado(); A.actualizarContorno(); }
+  /** aplica factores F (en los ejes de la caja c) con el punto fijo `anc` (local de la caja) a las entidades de `f` */
+  function aplicar(c: any, f: any[], F: any, anc: any) {
+    const mapa = (w: any) => { const l = w.clone().sub(c.O).applyQuaternion(c.qi); l.sub(anc).multiply(F).add(anc); return l.applyQuaternion(c.q).add(c.O); };
+    for (const x of f) {
+      const o = x.datos ? nv().get(x.k.slice(1)) : null;
+      if (o && (esPoli({ tipo: o.tipo, datos: x.datos }) || (tb(o.tipo) === 'habitacion' || tb(o.tipo) === 'techo'))) {
+        const d0 = x.datos, p = mapa(new V3(+d0.x || 0, +d0.y || 0, +d0.z || 0));
+        const w = aMundo(d0, locales(d0)).map(([X, Z]) => { const q = mapa(new V3(X, +d0.y || 0, Z)); return [q.x, q.z]; });
+        const d1 = Object.assign({}, d0, { x: r3(p.x), y: r3(p.y), z: r3(p.z) });
+        let pts = aLocal(d1, w); if (areaPol(pts) * areaPol(locales(d0)) < 0) pts = pts.reverse();
+        const n = datosConPuntos({ tipo: o.tipo, datos: d1 }, pts);
+        const ey = Math.abs(new V3(0, 1, 0).applyQuaternion(c.qi).multiply(F).length());
+        if (tb(o.tipo) === 'fundacion' && Math.abs(ey - 1) > 1e-6) { n.elevacion = r3(Math.max(0.02, (isFinite(+d0.elevacion) ? +d0.elevacion : +d0.sy || 0.5) * ey)); n.sy = r3(Math.max(0.02, (+d0.sy || n.elevacion) * ey)); }
+        if (tb(o.tipo) === 'habitacion' && Math.abs(ey - 1) > 1e-6 && d0.grosor != null) n.grosor = r3(Math.max(0.01, +d0.grosor * ey));
+        o.datos = n; A.renderNuevo(o); continue;
+      }
+      const st = x.st, p = mapa(st.p), s = st.s.clone();
+      for (const [i, a] of EJES.entries()) { const u = new V3(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(st.q).applyQuaternion(c.qi); (s as any)[a] *= u.multiply(F).length(); }
+      if (o) {
+        o.datos = clon(x.datos); A.ponerEstado(x.k, p, st.q, s, true);
+        if (tb(o.tipo) === 'fundacion') { const ky = s.y / (st.s.y || 1); o.datos.elevacion = r3(Math.max(0.02, (isFinite(+x.datos.elevacion) ? +x.datos.elevacion : +x.datos.sy || 0.5) * ky)); }
+        A.renderNuevo(o);
+      } else A.ponerEstado(x.k, p, st.q, s);
+    }
+    A.marcarActualizado(); A.actualizarContorno();
+  }
+  const MIN = 0.05;
+  function nombreEje(a: string) { return a === 'x' ? 'Ancho' : a === 'y' ? 'Alto' : 'Fondo'; }
+
+  /** escala la selección a una medida exacta: eje x|y|z, valor total (o +/− si rel), ancla 'min' | 'centro' | 'max' (lo que queda fijo) */
+  function exacto(eje: string, valor: number, ancla: 'min' | 'centro' | 'max' = 'min', rel = false): boolean {
+    const c = cajaSel(); if (!c || !isFinite(valor)) return false;
+    const L = (c.mx as any)[eje] - (c.mn as any)[eje]; if (L < 1e-4) return false;
+    const L2 = Math.max(MIN, rel ? L + valor : valor), F = new V3(1, 1, 1); (F as any)[eje] = L2 / L;
+    const anc = c.mn.clone().add(c.mx).multiplyScalar(0.5); (anc as any)[eje] = ancla === 'min' ? (c.mn as any)[eje] : ancla === 'max' ? (c.mx as any)[eje] : ((c.mn as any)[eje] + (c.mx as any)[eje]) / 2;
+    aplicar(c, foto(c.keys), F, anc); A.confirmarEdicion(); A.ponerEtiquetaUltima(nombreEje(eje) + ' ' + fmt(L2) + ' m'); A.colocarPivote(); programar();
+    return true;
+  }
+  /** escala con factores F (V3 o [x, y, z]) y el punto fijo en `ancla` ([-1..1] por eje: −1 mínimo, 0 centro, 1 máximo) */
+  function escalar(F: any, ancla: number[] = [0, -1, 0]): boolean {
+    const c = cajaSel(); if (!c) return false; const f = Array.isArray(F) ? new V3(F[0], F[1], F[2]) : F;
+    const anc = new V3(); EJES.forEach((a, i) => { (anc as any)[a] = ((c.mn as any)[a] + (c.mx as any)[a]) / 2 + ancla[i] * ((c.mx as any)[a] - (c.mn as any)[a]) / 2; });
+    aplicar(c, foto(c.keys), f, anc); A.confirmarEdicion(); A.colocarPivote(); programar(); return true;
+  }
+
+  function moverCaja(e: any) {
+    const a = arr, c = a.c, { mn, mx } = c, cen = mn.clone().add(mx).multiplyScalar(0.5), F = new V3(1, 1, 1), anc = cen.clone();
+    let texto = '';
+    if (a.asa.tipo === 'cara') {
+      const eje = a.asa.eje, sg = a.asa.sg, u = new V3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0).applyQuaternion(c.q);
+      let t = puntoRecta(e, a.asa.pos, u); if (t == null) return;
+      // imán: un vértice o borde de otra cosa (inferencias del editor) proyectado sobre el eje
+      if (eje !== 'y') { const inf = A.inferir(e, null, { y: a.asa.pos.y }); if (inf && inf.tipo && inf.tipo !== 'libre') t = inf.p.clone().sub(a.asa.pos).dot(u); else A.ocultarInferencia(); }
+      const L = (mx as any)[eje] - (mn as any)[eje], cara = (sg > 0 ? (mx as any)[eje] : (mn as any)[eje]) + t;
+      let L2: number;
+      if (e.altKey) { L2 = Math.max(MIN, 2 * Math.abs(cara - (cen as any)[eje])); (anc as any)[eje] = (cen as any)[eje]; }
+      else { const fija = sg > 0 ? (mn as any)[eje] : (mx as any)[eje]; L2 = Math.max(MIN, sg * (cara - fija)); (anc as any)[eje] = fija; }
+      if (A.AJ.ajuste && eje !== 'y') { const s = A.AJ.paso || 0.25; L2 = Math.max(MIN, Math.round(L2 / s) * s); }
+      const k = L2 / (L || 1);
+      if (e.shiftKey) { F.setScalar(k); if (!e.altKey) EJES.forEach(x => { if (x !== eje) (anc as any)[x] = x === 'y' ? (mn as any).y : (cen as any)[x]; }); } else (F as any)[eje] = k;
+      const d = L2 - L; texto = `${nombreEje(eje)} ${fmt(L2)} m (${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))})`;
+      a.ultimo = { eje, sg, alt: e.altKey };
+    } else {
+      const y = a.asa.pos.y, opW = aMundoC(c, new V3(a.asa.sx > 0 ? mn.x : mx.x, mx.y, a.asa.sz > 0 ? mn.z : mx.z));
+      const inf = A.inferir(e, e.altKey ? aMundoC(c, cen.clone().setY(mx.y)) : opW, { y }); if (!inf) return;
+      const l = inf.p.clone().sub(c.O).applyQuaternion(c.qi), Lx = mx.x - mn.x, Lz = mx.z - mn.z;
+      let nx: number, nz: number;
+      if (e.altKey) { nx = 2 * Math.abs(l.x - cen.x); nz = 2 * Math.abs(l.z - cen.z); }
+      else { anc.x = a.asa.sx > 0 ? mn.x : mx.x; anc.z = a.asa.sz > 0 ? mn.z : mx.z; nx = a.asa.sx * (l.x - anc.x); nz = a.asa.sz * (l.z - anc.z); }
+      nx = Math.max(MIN, nx); nz = Math.max(MIN, nz);
+      if (e.shiftKey) { const k = Math.max(nx / (Lx || 1), nz / (Lz || 1)); F.setScalar(k); anc.y = mn.y; nx = Lx * k; nz = Lz * k; } else { F.x = nx / (Lx || 1); F.z = nz / (Lz || 1); }
+      texto = `${fmt(nx)} × ${fmt(nz)} m`; a.ultimo = { esquina: true, sx: a.asa.sx, sz: a.asa.sz, alt: e.altKey };
+    }
+    aplicar(c, a.f, F, anc); a.movido = true; repintarLuego(a.f.some((x: any) => x.datos && esPoli({ tipo: nv().get(x.k.slice(1))?.tipo || '', datos: x.datos })));
+    // la caja y las asas siguen al tamaño nuevo mientras se arrastra
+    const n = (l: any) => l.clone().sub(anc).multiply(F).add(anc), mn2 = n(mn), mx2 = n(mx), lo = mn2.clone().min(mx2), hi = mn2.clone().max(mx2);
+    lineasCaja(c, lo, hi);
+    for (const h of asas) { if (h === a.asa) continue; const l = h.pos.clone().sub(c.O).applyQuaternion(c.qi); h.malla.position.copy(aMundoC(c, n(l))); }
+    etq(a.asa.pos.clone().add(new V3(0, 0.6, 0)), texto + (tecleo ? ' · ' + tecleo + '▌' : ' · escribe la medida y Enter'));
+  }
+
+  /* ═════════════ 2. editar puntos ═════════════ */
+  let pm: any = null;       // {id, sel: índice elegido}
+  const panel = document.createElement('div'); panel.className = 'oo-puntos'; panel.hidden = true; A.vistaEl.appendChild(panel);
+  const objPm = () => (pm ? nv().get(pm.id) : null);
+  function entrarPuntos(k?: string): boolean {
+    k = k || (A.sel.length === 1 ? A.sel[0] : ''); if (!k || k[0] !== 'n') return false;
+    const o = nv().get(k.slice(1)); if (!puedePuntos(o)) { A.pista('Editar puntos: elige un suelo, una losa, una plataforma o un techo plano.'); return false; }
+    if (gAb && !gAb.miembros.has(k)) salirGrupo();
+    if (tb(o.tipo) === 'fundacion' && o.datos.forma !== 'poligono') {   // un rectángulo pasa a polígono (mismo sitio, mismas medidas)
+      const d = datosConPuntos(o, locales(Object.assign({}, o.datos, { puntos: null })));
+      o.datos = d; A.guardar([A.docActualizado(o)], { etiqueta: 'Convertir en polígono' });
+    }
+    pm = { id: o.id, sel: -1 }; A.tc.detach(); pintarAviso(); pintarPuntos(); pintarPanel(); A.marcar();
+    return true;
+  }
+  function salirPuntos() { if (!pm) return; pm = null; panel.hidden = true; A.etqVivas = []; pintarAviso(); A.colocarPivote(); programar(); }
+  function ptsMundo(o: any) { return aMundo(o.datos, locales(o.datos)); }
+  const yPm = (o: any) => A.cajaEntidad('n' + o.id).max.y + 0.01;
+  function pintarPuntos() {
+    limpiarAsas(); const o = objPm(); if (!o) { salirPuntos(); return; }
+    const w = ptsMundo(o), y = yPm(o), seg: number[][] = [];
+    w.forEach(([x, z], i) => {
+      ponerAsa({ tipo: 'vertice', i, pos: new V3(x, y, z), color: i === pm.sel ? 0xffe14d : 0xff8a1f, px: i === pm.sel ? 12 : 10, bola: true });
+      const [x2, z2] = w[(i + 1) % w.length]; seg.push([x, y, z], [x2, y, z2]);
+      ponerAsa({ tipo: 'arista', i, pos: new V3((x + x2) / 2, y, (z + z2) / 2), color: 0xffffff, px: 7 });
+    });
+    pintarLineas(seg);
+  }
+  /** guarda los puntos (mundo) en el objeto; sin guardar = solo vista en vivo */
+  function ponerMundo(o: any, w: number[][], guardar: string | null) {
+    const pts = aLocal(o.datos, w);
+    o.datos = datosConPuntos(o, pts); A.renderNuevo(o); A.marcarActualizado(); A.actualizarContorno();
+    if (guardar) { const d = A.docActualizado(o); if (d) A.guardar([d], { etiqueta: guardar }); }
+  }
+  /* imán de los puntos: vértices de otros polígonos y extremos (inferencias), ejes de los vecinos, rejilla */
+  function imanPunto(e: any, o: any, i: number, w: number[][]): number[] | null {
+    const y = yPm(o), raw = A.puntoPlano(e, y); if (!raw) return null; const R = 10 * A.metrosPorPixel(raw);
+    let best: number[] | null = null, bd = R;
+    for (const ob of nv().values() as any) { if (!esPoli(ob)) continue; ptsMundo(ob).forEach(([x, z], j) => { if (ob.id === o.id && j === i) return; const d = Math.hypot(x - raw.x, z - raw.z); if (d < bd) { bd = d; best = [x, z]; } }); }
+    if (best) { const b: number[] = best; etq(new V3(b[0], y + 0.5, b[1]), 'en un vértice'); return b; }
+    const inf = A.inferir(e, null, { y }); if (inf && inf.tipo && inf.tipo !== 'libre' && inf.tipo !== 'guia') return [inf.p.x, inf.p.z];
+    A.ocultarInferencia();
+    let x = raw.x, z = raw.z; const n = w.length, vec = [w[(i + n - 1) % n], w[(i + 1) % n]];
+    let ax = false, az = false;
+    for (const v of vec) { if (!ax && Math.abs(x - v[0]) < R) { x = v[0]; ax = true; } if (!az && Math.abs(z - v[1]) < R) { z = v[1]; az = true; } }
+    if (A.AJ.ajuste) { const s = A.AJ.paso || 0.25; if (!ax) x = Math.round(x / s) * s; if (!az) z = Math.round(z / s) * s; }
+    return [x, z];
+  }
+  function textoLados(w: number[][], i: number): string {
+    const n = w.length, a = w[(i + n - 1) % n], b = w[i], c = w[(i + 1) % n];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    const ang = Math.abs(Math.atan2((a[0] - b[0]) * (c[1] - b[1]) - (a[1] - b[1]) * (c[0] - b[0]), (a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1])) / DEG);
+    return `${fmt(l1)} m · ${fmt(l2)} m · ${fmt(ang, 0)}°`;
+  }
+  function moverPunto(i: number, p: number[], etiqueta = 'Mover un punto'): boolean {
+    const o = objPm() || (A.sel.length === 1 ? nv().get(A.sel[0].slice(1)) : null); if (!o || !esPoli(o) && !puedePuntos(o)) return false;
+    const w = ptsMundo(o); if (!w[i]) return false;
+    if (tb(o.tipo) === 'habitacion' && !o.datos.suelo && window.OOCuartos) return !!OOCuartos.moverEsquina(o.id, i, p);   // las paredes lo siguen
+    w[i] = [p[0], p[1]]; ponerMundo(o, w, etiqueta); if (pm) pintarPuntos(); return true;
+  }
+  function insertarPunto(lado: number, t = 0.5, p?: number[]): number {
+    const o = objPm(); if (!o) return -1; const w = ptsMundo(o), a = w[lado], b = w[(lado + 1) % w.length]; if (!a) return -1;
+    w.splice(lado + 1, 0, p || [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); ponerMundo(o, w, 'Añadir un punto'); pm.sel = lado + 1; pintarPuntos(); pintarPanel(); return lado + 1;
+  }
+  function quitarPunto(i: number): boolean {
+    const o = objPm(); if (!o) return false; const w = ptsMundo(o); if (w.length <= 3) { A.pista('Una forma necesita al menos 3 puntos.'); return false; }
+    w.splice(i, 1); ponerMundo(o, w, 'Quitar un punto'); pm.sel = -1; pintarPuntos(); pintarPanel(); return true;
+  }
+  /** formas paramétricas, del tamaño y en el centro de la forma actual */
+  function forma(tipo: string, op: any = {}): boolean {
+    const o = objPm(); if (!o) return false; const pts = locales(o.datos);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(0.1, Math.max(x1 - x0, z1 - z0) / 2);
+    let nuevo: number[][] = [];
+    if (tipo === 'rectangulo') { const w = Math.max(0.1, +op.ancho || (x1 - x0)) / 2, d = Math.max(0.1, +op.fondo || (z1 - z0)) / 2; nuevo = [[cx - w, cz - d], [cx + w, cz - d], [cx + w, cz + d], [cx - w, cz + d]]; }
+    else if (tipo === 'poligono') { const n = Math.max(3, Math.min(64, Math.round(+op.lados || 6))); for (let k = 0; k < n; k++) { const g = -Math.PI / 2 + k * 2 * Math.PI / n; nuevo.push([cx + R * Math.cos(g), cz + R * Math.sin(g)]); } }
+    else if (tipo === 'estrella') { const n = Math.max(3, Math.min(32, Math.round(+op.puntas || 5))), ri = Math.max(0.05, Math.min(0.95, (+op.interno || 45) / 100)); for (let k = 0; k < 2 * n; k++) { const g = -Math.PI / 2 + k * Math.PI / n, r = k % 2 ? R * ri : R; nuevo.push([cx + r * Math.cos(g), cz + r * Math.sin(g)]); } }
+    else if (tipo === 'triangulo') { for (let k = 0; k < 3; k++) { const g = -Math.PI / 2 + k * 2 * Math.PI / 3; nuevo.push([cx + R * Math.cos(g), cz + R * Math.sin(g)]); } }
+    else if (tipo === 'redondear') {
+      const r = Math.max(0.01, +op.radio || 0.5), seg = Math.max(2, Math.min(12, Math.round(+op.segmentos || 4))), n = pts.length;
+      for (let k = 0; k < n; k++) {
+        const a = pts[(k + n - 1) % n], b = pts[k], c = pts[(k + 1) % n], la = Math.hypot(a[0] - b[0], a[1] - b[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+        const rr = Math.min(r, la * 0.45, lc * 0.45), p1 = [b[0] + (a[0] - b[0]) / la * rr, b[1] + (a[1] - b[1]) / la * rr], p2 = [b[0] + (c[0] - b[0]) / lc * rr, b[1] + (c[1] - b[1]) / lc * rr];
+        for (let s = 0; s <= seg; s++) { const t = s / seg, u = 1 - t; nuevo.push([u * u * p1[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p1[1] + 2 * u * t * b[1] + t * t * p2[1]]); }
+      }
+    } else return false;
+    if (areaPol(nuevo) < 0 !== areaPol(pts) < 0) nuevo.reverse();
+    o.datos = datosConPuntos(o, nuevo); A.renderNuevo(o); const d = A.docActualizado(o); if (d) A.guardar([d], { etiqueta: 'Forma: ' + tipo });
+    pm.sel = -1; pintarPuntos(); pintarPanel(); return true;
+  }
+  function pintarPanel() {
+    const o = objPm(); if (!o) { panel.hidden = true; return; }
+    const w = ptsMundo(o), i = pm.sel, p = w[i];
+    panel.innerHTML = `<h4>Puntos (${w.length}) · ${fmt(Math.abs(areaPol(w)), 1)} m²</h4>
+      ${p ? `<div class="fila"><b>Punto ${i + 1}</b><label>X <input type="number" step="0.05" data-pt="x" value="${r3(p[0])}"></label><label>Z <input type="number" step="0.05" data-pt="z" value="${r3(p[1])}"></label></div>
+        <div class="fila">${A.esc(textoLados(w, i))}<button data-edf="quitar">Quitar (Supr)</button></div>` : '<p class="ayuda">Clic en un punto para elegirlo y escribir su posición.</p>'}
+      <div class="fila"><button data-edf="rectangulo">Rectángulo</button><label>Ancho <input type="number" step="0.5" data-edp="ancho" placeholder="igual"></label><label>Fondo <input type="number" step="0.5" data-edp="fondo" placeholder="igual"></label></div>
+      <div class="fila"><button data-edf="poligono">Polígono</button><label>lados <input type="number" min="3" max="64" data-edp="lados" value="6"></label><button data-edf="triangulo">Triángulo</button></div>
+      <div class="fila"><button data-edf="estrella">Estrella</button><label>puntas <input type="number" min="3" max="32" data-edp="puntas" value="5"></label><label>interno % <input type="number" min="5" max="95" data-edp="interno" value="45"></label></div>
+      <div class="fila"><button data-edf="redondear">Redondear esquinas</button><label>radio <input type="number" step="0.1" data-edp="radio" value="0.5"></label></div>
+      <p class="ayuda">Arrastra un punto, o la marca blanca de un lado para moverlo entero. Imán: rejilla, vértices y ejes de los vecinos.</p>`;
+    panel.hidden = false;
+  }
+  panel.addEventListener('change', (e: any) => {
+    const k = e.target.dataset.pt; if (!k || !pm) return; const o = objPm(); const w = ptsMundo(o), p = w[pm.sel]; if (!p) return;
+    const v = parseFloat(e.target.value); if (!isFinite(v)) return; moverPunto(pm.sel, k === 'x' ? [v, p[1]] : [p[0], v]); pintarPanel();
+  });
+  panel.addEventListener('click', (e: any) => {
+    const b = e.target.closest('[data-edf]'); if (!b || !pm) return; const val = (k: string) => (panel.querySelector(`[data-edp="${k}"]`) as HTMLInputElement)?.value;
+    if (b.dataset.edf === 'quitar') quitarPunto(pm.sel);
+    else forma(b.dataset.edf, { ancho: val('ancho'), fondo: val('fondo'), lados: val('lados'), puntas: val('puntas'), interno: val('interno'), radio: val('radio') });
+  });
+
+  /** cualquier caja (objeto o pieza del mapa original) pasa a plataforma con puntos editables: misma huella, alto, giro y color */
+  const convertible = (k: string) => { if (!k) return false; if (k[0] === 'p') { const z = A.P[+k.slice(1)]; return !!z && z.t === 0; } const o = nv().get(k.slice(1)); return !!o && !POLI.includes(tb(o.tipo)) && !['muro', 'puerta', 'ventana', 'hueco', 'escalera', 'rampa', 'baranda', 'nota', 'luz'].includes(tb(o.tipo)) && Array.isArray(o.partes) && o.partes.length === 1 && o.partes[0].f === 'b'; };   // una sola caja
+  function convertir(k?: string): string | null {
+    k = k || A.sel[0]; if (!k || !convertible(k)) { A.pista('Convertir en polígono: elige una caja (una losa, un bloque o una pieza del mapa).'); return null; }
+    const c = cajaSel([k]); if (!c) return null; const st = A.estadoEnt(k), giro = (Math.atan2(2 * (st.q.w * st.q.y + st.q.x * st.q.z), 1 - 2 * (st.q.y * st.q.y + st.q.x * st.q.x)) / DEG);
+    const cen = aMundoC(c, new V3((c.mn.x + c.mx.x) / 2, c.mn.y, (c.mn.z + c.mx.z) / 2)), w = c.mx.x - c.mn.x, dz = c.mx.z - c.mn.z, alto = Math.max(0.02, c.mx.y - c.mn.y);
+    const color = k[0] === 'p' ? '#' + A.P[+k.slice(1)].c.getHexString() : (nv().get(k.slice(1)).datos.color || '#b9b4aa');
+    const it = A.itemPorId('est_fundacion'), id = A.nuevoId();
+    const datos = Object.assign({}, it ? it.datos : {}, { x: r3(cen.x), y: r3(cen.y), z: r3(cen.z), giroY: r3(giro), forma: 'poligono', puntos: [[-w / 2, -dz / 2], [w / 2, -dz / 2], [w / 2, dz / 2], [-w / 2, dz / 2]].map(p => p.map(r3)),
+      sx: r3(w), sz: r3(dz), sy: r3(alto), elevacion: r3(alto), espesor: r3(Math.min(alto, 0.2)), color, colorSup: color, colorLat: color });
+    A.guardar(A.docsBorrar([k]).concat([{ id, data: A.docNuevo(id, 'fundacion', datos) }]), { etiqueta: 'Convertir en polígono' });
+    A.seleccionar(['n' + id]); entrarPuntos('n' + id); return 'n' + id;
+  }
+
+  /* ═════════════ 3. dentro de un grupo ═════════════ */
+  let gAb: any = null;    // {gid, nombre, miembros}
+  E.bloqueos.push((k: string) => !!gAb && !gAb.miembros.has(k));
+  function entrarGrupo(gid?: string): boolean {
+    gid = gid || A.sel.map((k: string) => A.grupoDe(k)).find(Boolean); const g = gid && A.efectivos('grupos').get(gid); if (!g || !Array.isArray(g.miembros)) { A.pista('La selección no es un grupo.'); return false; }
+    gAb = { gid, nombre: g.nombre || 'Grupo', miembros: new Set<string>(g.miembros) }; salirPuntos(); A.seleccionar([]); pintarAviso(); A.renderTodo();
+    A.pista('Dentro del grupo: un clic elige una pieza. El grupo y las copias no se rompen.'); return true;
+  }
+  function salirGrupo() { if (!gAb) return; const m = [...gAb.miembros].filter((k: string) => A.existe(k)); gAb = null; pintarAviso(); A.renderTodo(); if (m.length) A.seleccionar(m); }
+  E.on('col', (col: string) => { if (col === 'grupos' && gAb) { const g = A.efectivos('grupos').get(gAb.gid); if (!g) { gAb = null; pintarAviso(); } else gAb.miembros = new Set<string>(g.miembros); } });
+
+  /* ───────────── ratón y teclado ───────────── */
+  A.vistaEl.addEventListener('pointerdown', (e: any) => {
+    if (e.button !== 0 || e.target !== A.dom || !asas.length || A.herramienta !== 'sel') return;
+    const a = asaBajo(e); if (!a) return;
+    e.stopImmediatePropagation(); e.preventDefault(); A.dom.style.cursor = 'grabbing';
+    if (pm) { const o = objPm(); arr = { asa: a, pm: true, w0: ptsMundo(o), d0: clon(o.datos), x: e.clientX, y: e.clientY }; if (a.tipo === 'vertice') { pm.sel = a.i; pintarPanel(); } return; }
+    const c = cajaSel(); if (!c) return; tecleo = '';
+    arr = { asa: a, c, f: foto(c.keys), movido: false }; ultima = null;
+  }, true);
+  window.addEventListener('pointermove', (e: any) => {
+    if (!arr) { if (asas.length && e.target === A.dom && A.herramienta === 'sel') { const a = asaBajo(e); A.dom.style.cursor = a ? (a.tipo === 'cara' || a.tipo === 'esquina' ? 'nwse-resize' : 'grab') : ''; } return; }
+    if (!arr.pm) { moverCaja(e); return; }
+    const o = objPm(); if (!o) return; const w = arr.w0.map((p: number[]) => p.slice()), n = w.length;
+    if (Math.hypot(e.clientX - arr.x, e.clientY - arr.y) < 3 && !arr.movido) return; arr.movido = true;
+    repintarLuego(true);
+    if (arr.asa.tipo === 'vertice') { const p = imanPunto(e, o, arr.asa.i, w); if (!p) return; w[arr.asa.i] = p; ponerMundo(o, w, null); etq(new V3(p[0], yPm(o) + 0.6, p[1]), textoLados(w, arr.asa.i)); }
+    else {   // arista entera: los dos extremos se mueven igual
+      const y = yPm(o), raw = A.puntoPlano(e, y); if (!raw) return; const i = arr.asa.i, j = (i + 1) % n, m0 = arr.asa.pos;
+      let dx = raw.x - m0.x, dz = raw.z - m0.z; if (A.AJ.ajuste) { const s = A.AJ.paso || 0.25; dx = Math.round(dx / s) * s; dz = Math.round(dz / s) * s; }
+      w[i] = [arr.w0[i][0] + dx, arr.w0[i][1] + dz]; w[j] = [arr.w0[j][0] + dx, arr.w0[j][1] + dz]; ponerMundo(o, w, null);
+      etq(new V3(raw.x, y + 0.6, raw.z), `lado ${fmt(Math.hypot(w[j][0] - w[i][0], w[j][1] - w[i][1]))} m · movido ${fmt(Math.hypot(dx, dz))} m`);
+    }
+    for (const a of asas) { if (a.tipo === 'vertice' && w[a.i]) a.malla.position.set(w[a.i][0], a.malla.position.y, w[a.i][1]); else if (a.tipo === 'arista') { const p = w[a.i], q = w[(a.i + 1) % n]; a.malla.position.set((p[0] + q[0]) / 2, a.malla.position.y, (p[1] + q[1]) / 2); } }
+    const y = yPm(o), seg: number[][] = []; w.forEach((p: number[], i: number) => { const q = w[(i + 1) % n]; seg.push([p[0], y, p[1]], [q[0], y, q[1]]); }); pintarLineas(seg);
+  }, true);
+  window.addEventListener('pointerup', (e: any) => {
+    if (!arr) return; const a = arr; arr = null; A.dom.style.cursor = ''; A.ocultarInferencia(); e.stopImmediatePropagation();
+    if (a.pm) {
+      const o = objPm(); if (!o) return;
+      if (a.movido) {
+        const w = ptsMundo(o);
+        if (a.asa.tipo === 'vertice' && tb(o.tipo) === 'habitacion' && !o.datos.suelo && window.OOCuartos) { o.datos = a.d0; A.renderNuevo(o); OOCuartos.moverEsquina(o.id, a.asa.i, w[a.asa.i]); }
+        else { o.datos = a.d0; ponerMundo(o, w, a.asa.tipo === 'vertice' ? 'Mover un punto' : 'Mover un lado'); }
+      }
+      A.etqVivas = []; pintarPuntos(); pintarPanel(); return;
+    }
+    if (a.movido) { A.confirmarEdicion(); ultima = a.ultimo; A.colocarPivote(); }
+    else A.etqVivas = [];
+    programar();
+  }, true);
+  A.vistaEl.addEventListener('dblclick', (e: any) => {
+    if (e.target !== A.dom || A.herramienta !== 'sel' || A.vista === 'caminar') return;
+    if (pm) {   // doble clic en un lado: punto nuevo ahí
+      const o = objPm(); const y = yPm(o), p = A.puntoPlano(e, y); if (!p) return; const w = ptsMundo(o); let best = -1, bd = 12 * A.metrosPorPixel(p), bt = 0.5;
+      w.forEach((a, i) => { const b = w[(i + 1) % w.length], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / L2)); const d = Math.hypot(a[0] + dx * t - p.x, a[1] + dz * t - p.z); if (d < bd) { bd = d; best = i; bt = t; } });
+      e.stopImmediatePropagation(); if (best >= 0) { const a = w[best], b = w[(best + 1) % w.length]; insertarPunto(best, bt, [a[0] + (b[0] - a[0]) * bt, a[1] + (b[1] - a[1]) * bt]); } return;
+    }
+    const h = A.pickEvento(e); if (!h) return;
+    const gid = A.grupoDe(h.key);
+    if (gid && !gAb) { e.stopImmediatePropagation(); entrarGrupo(gid); return; }
+    if (h.key[0] === 'n' && A.sel.length <= 1) { const o = nv().get(h.key.slice(1)); if (puedePuntos(o)) { e.stopImmediatePropagation(); A.seleccionar([h.key]); entrarPuntos(h.key); } }
+  }, true);
+  window.addEventListener('keydown', (e: any) => {
+    if (enInput()) return;
+    if (e.key === 'Escape') {
+      if (arr) { const a = arr; arr = null; A.dom.style.cursor = ''; if (a.pm) { const o = objPm(); if (o) { o.datos = a.d0; A.renderNuevo(o); pintarPuntos(); } } else restaurar(a.f); A.etqVivas = []; tecleo = ''; e.stopImmediatePropagation(); programar(); return; }
+      if (tecleo) { tecleo = ''; A.etqVivas = []; A.marcar(); e.stopImmediatePropagation(); return; }
+      if (pm) { salirPuntos(); e.stopImmediatePropagation(); return; }
+      if (gAb) { salirGrupo(); e.stopImmediatePropagation(); return; }
+      return;
+    }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && A.herramienta === 'sel' && A.vista !== 'caminar') {
+      if (pm) { salirPuntos(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (A.sel.length === 1 && A.sel[0][0] === 'n' && puedePuntos(nv().get(A.sel[0].slice(1)))) { e.preventDefault(); e.stopImmediatePropagation(); entrarPuntos(); return; }
+    }
+    if (pm && (e.key === 'Delete' || e.key === 'Backspace') && pm.sel >= 0) { e.preventDefault(); e.stopImmediatePropagation(); quitarPunto(pm.sel); return; }
+    if (pm && e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); salirPuntos(); return; }
+    // medida exacta tras tirar de un asa de la caja: «40», «+20», «-1,5»; con una esquina «12x8»
+    if (ultima && activaCaja()) {
+      if (/^[0-9.,+\-x×]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { tecleo += e.key; e.preventDefault(); e.stopImmediatePropagation(); mostrarTecleo(); return; }
+      if (e.key === 'Backspace' && tecleo) { tecleo = tecleo.slice(0, -1); e.preventDefault(); e.stopImmediatePropagation(); mostrarTecleo(); return; }
+      if (e.key === 'Enter' && tecleo) { e.preventDefault(); e.stopImmediatePropagation(); aplicarTecleo(); return; }
+    }
+  }, true);
+  function mostrarTecleo() { const c = cajaSel(); if (!c) return; etq(aMundoC(c, c.mx.clone()).add(new V3(0, 0.6, 0)), 'Medida: ' + tecleo + '▌ (Enter)'); }
+  function aplicarTecleo() {
+    const u = ultima, t = tecleo.replace(/,/g, '.'); tecleo = ''; A.etqVivas = []; if (!u) return;
+    const ancla = (sg: number, alt: boolean): 'min' | 'centro' | 'max' => alt ? 'centro' : sg > 0 ? 'min' : 'max';
+    if (u.esquina) { const [a, b] = t.split(/[x×]/).map(parseFloat); if (isFinite(a)) exacto('x', a, ancla(u.sx, u.alt), /^[+-]/.test(t)); if (isFinite(b)) exacto('z', b, ancla(u.sz, u.alt), /^[+-]/.test(t.split(/[x×]/)[1] || '')); }
+    else { const v = parseFloat(t); if (isFinite(v)) exacto(u.eje, v, ancla(u.sg, u.alt), /^[+-]/.test(t)); }
+  }
+
+  /* ───────────── inspector: «Tamaño» (escala por lado) y botones de los modos ───────────── */
+  const anclas: any = { x: 'min', y: 'min', z: 'min' };
+  E.on('panel', () => {
+    const c = document.querySelector('#objCuerpo [data-scope="sel"]') || document.querySelector('#objCuerpo'); if (!c || !A.sel.length) return;
+    const cj = cajaSel(); if (!cj) return; const L = cj.mx.clone().sub(cj.mn);
+    const o1 = A.sel.length === 1 && A.sel[0][0] === 'n' ? nv().get(A.sel[0].slice(1)) : null, g = A.sel.map((k: string) => A.grupoDe(k)).find(Boolean);
+    const sel = (a: string) => `<select data-edan="${a}" aria-label="Ancla">${[['min', a === 'y' ? 'abajo' : a === 'x' ? 'izq.' : 'atrás'], ['centro', 'centro'], ['max', a === 'y' ? 'arriba' : a === 'x' ? 'der.' : 'delante']].map(([k, n]) => `<option value="${k}"${anclas[a] === k ? ' selected' : ''}>fijo ${n}</option>`).join('')}</select>`;
+    const campo = (a: string) => `<label class="campo"><span>${nombreEje(a)} (m)</span><input type="text" inputmode="decimal" data-edt="${a}" value="${fmt((L as any)[a])}" title="Escribe la medida (40) o súmale (+20)">${sel(a)}</label>`;
+    let html = `<details class="sec" open data-sec="tamano-lado"><summary>Tamaño por lado</summary><p class="ayuda">${A.sel.length > 1 ? A.sel.length + ' cosas a la vez. ' : ''}Escribe la medida o «+20»: el lado marcado como fijo no se mueve. En la vista, modo Escalar (K): asas en caras y esquinas (Alt: desde el centro, Mayús: proporcional).</p>
+      <div class="campos">${campo('x')}${campo('y')}${campo('z')}</div><div class="fila">`;
+    if (puedePuntos(o1)) html += `<button data-edb="puntos" title="Tab">Editar puntos (Tab)</button>`;
+    else if (A.sel.length === 1 && convertible(A.sel[0])) html += `<button data-edb="convertir" title="Pasa a una plataforma con puntos: mover esquinas, añadir puntos, estrella…">Convertir en polígono</button>`;
+    if (g && !gAb) html += `<button data-edb="entrar" title="Doble clic">Entrar al grupo</button><button data-a="ctx-desagrupar">Desagrupar</button>`;
+    if (gAb) html += `<button data-edb="salir-grupo">Salir del grupo</button>`;
+    html += `</div></details>`;
+    const div = document.createElement('div'); div.innerHTML = html; c.insertBefore(div.firstElementChild!, c.firstChild);
+  });
+  document.addEventListener('change', (e: any) => {
+    const el = e.target; if (!el?.dataset) return;
+    if (el.dataset.edan) { anclas[el.dataset.edan] = el.value; return; }
+    const a = el.dataset.edt; if (!a) return; const t = String(el.value).trim().replace(',', '.'), v = parseFloat(t); if (!isFinite(v)) return;
+    exacto(a, v, anclas[a], /^[+-]/.test(t)); A.renderPanel();
+  });
+  document.addEventListener('click', (e: any) => {
+    const b = e.target.closest && e.target.closest('[data-edb]'); if (!b) return;
+    if (b.dataset.edb === 'puntos') entrarPuntos(); else if (b.dataset.edb === 'convertir') convertir(); else if (b.dataset.edb === 'entrar') entrarGrupo(); else if (b.dataset.edb === 'salir-grupo') salirGrupo();
+  });
+
+  /* ───────────── refresco ───────────── */
+  let tRef = 0;
+  function programar() { if (tRef) return; tRef = window.setTimeout(() => { tRef = 0; refrescar(); }, 0); }
+  function refrescar() {
+    if (arr) return;
+    if (pm) { const o = objPm(); if (!o || A.sel.length !== 1 || A.sel[0] !== 'n' + pm.id || A.herramienta !== 'sel') { salirPuntos(); return; } pintarPuntos(); return; }
+    pintarCaja();
+  }
+  ['seleccion', 'recompute', 'herramienta', 'vista', 'gizmo'].forEach(ev => E.on(ev, programar));
+
+  window.OOEdicion = {
+    escalar, exacto, /** caja de la selección: mn y mx en sus ejes (los del objeto si es uno) y, para comparar entre cambios, mundo = mn/mx + origen si no está girado */
+    cajaSel: () => { const c = cajaSel(); if (!c) return null; const g = Math.abs(c.q.w) > 0.99999; return { mn: c.mn.toArray().map(r3), mx: c.mx.toArray().map(r3), o: c.O.toArray().map(r3), mundo: g ? { mn: c.mn.clone().add(c.O).toArray().map(r3), mx: c.mx.clone().add(c.O).toArray().map(r3) } : null }; }, refrescar: programar,
+    /** el gizmo de escalar lo lleva la caja (editor.ts no engancha el suyo) */
+    tomaGizmo: () => activaCaja() || !!pm, tapaAsas: () => !!pm || activaCaja(),
+    convertir, convertible, entrarPuntos, salirPuntos, puntos: () => { const o = objPm(); return o ? ptsMundo(o).map(p => p.map(r3)) : null; }, moverPunto, insertarPunto, quitarPunto, forma,
+    elegirPunto: (i: number) => { if (pm) { pm.sel = i; pintarPuntos(); pintarPanel(); } },
+    entrarGrupo, salirGrupo, get grupoAbierto() { return gAb ? gAb.gid : null; }, dentroDeGrupo: (k: string) => !!gAb && gAb.miembros.has(k),
+    modo: () => (pm ? 'puntos' : gAb ? 'grupo' : caja ? 'escalar' : ''), asas: () => asas.map(a => ({ tipo: a.tipo, eje: a.eje, sg: a.sg, sx: a.sx, sz: a.sz, i: a.i, pos: a.pos.toArray().map(r3) })),
+  };
+})();

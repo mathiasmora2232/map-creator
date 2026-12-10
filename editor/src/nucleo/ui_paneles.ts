@@ -178,7 +178,10 @@
     const yaAbierto = !m.hidden; cerrarMenus(); if (yaAbierto && !opts.siempre) return;
     if (id === 'menuPaneles') pintarMenuPaneles();
     m.hidden = false; menuAbierto = m;
-    const r = ancla.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    const r = ancla.getBoundingClientRect();
+    /* alto máximo = lo que queda bajo el botón (o la ventana entera si abre al lado): el resto se ve con scroll dentro del menú */
+    m.style.maxHeight = Math.max(160, Math.floor(opts.lado === 'derecha' ? innerHeight - 12 : innerHeight - r.bottom - 12)) + 'px';
+    const w = m.offsetWidth, h = m.offsetHeight;
     let x, y;
     if (opts.lado === 'derecha') { x = r.right + 6; y = r.top; } else { x = opts.izq ? r.left : r.right - w; y = r.bottom + 6; }
     x = Math.max(6, Math.min(innerWidth - w - 6, x)); y = Math.max(6, Math.min(innerHeight - h - 6, y));

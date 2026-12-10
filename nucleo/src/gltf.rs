@@ -16,6 +16,37 @@ pub struct Nodo {
     pub malla: Option<usize>,
     /// `extras` del nodo tal cual, en JSON (comportamientos y propiedades del editor), o vacío.
     pub extras: String,
+    /// Piel (índice en `Escena::pieles`) si la malla se deforma con un esqueleto.
+    pub piel: Option<usize>,
+}
+
+/// Piel de un personaje: los huesos (índices en `Escena::nodos`) y su matriz inversa del enlace.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Piel {
+    pub juntas: Vec<usize>,
+    pub inversas: Vec<M4>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ruta {
+    Traslacion,
+    Rotacion,
+    Escala,
+}
+
+/// Un canal de animación: un nodo, qué cambia y sus fotogramas (`valores` de 3 o 4 en 4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Canal {
+    pub nodo: usize,
+    pub ruta: Ruta,
+    pub tiempos: Vec<f32>,
+    pub valores: Vec<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Animacion {
+    pub nombre: String,
+    pub canales: Vec<Canal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -29,6 +60,9 @@ pub struct Primitiva {
     /// Triángulos (de tres en tres).
     pub ind: Vec<u32>,
     pub material: Option<usize>,
+    /// Huesos (índices en `Piel::juntas`) y pesos de cada vértice, si tiene piel.
+    pub juntas: Vec<[u16; 4]>,
+    pub pesos: Vec<[f32; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -90,6 +124,8 @@ pub struct Escena {
     pub mallas: Vec<Malla>,
     pub materiales: Vec<Material>,
     pub imagenes: Vec<Imagen>,
+    pub pieles: Vec<Piel>,
+    pub animaciones: Vec<Animacion>,
     /// Lo que se saltó (para avisar).
     pub avisos: Vec<String>,
 }
@@ -282,6 +318,31 @@ impl<'a> Lector<'a> {
             }
         }
         Ok((out, comps))
+    }
+
+    /// Accessor de matrices 4×4 (MAT4, f32).
+    fn accessor_mat4(&self, i: usize) -> Result<(Vec<f64>, usize), ErrorGlb> {
+        let a = self.j.de("accessors").en(i);
+        if a.de("type").texto() != Some("MAT4") || a.de("componentType").indice() != Some(5126) {
+            return Err(ErrorGlb::Indice("inverseBindMatrices"));
+        }
+        let cuenta = a.de("count").indice().ok_or(ErrorGlb::Indice("count"))?;
+        if cuenta.saturating_mul(16) > MAX_ELEMENTOS {
+            return Err(ErrorGlb::Enorme);
+        }
+        let vi = a
+            .de("bufferView")
+            .indice()
+            .ok_or(ErrorGlb::Indice("bufferView"))?;
+        let (datos, _) = self.vista(vi)?;
+        let off = a.de("byteOffset").indice().unwrap_or(0);
+        let mut out = Vec::with_capacity(cuenta * 16);
+        for k in 0..cuenta * 16 {
+            let p = off + k * 4;
+            let s = datos.get(p..p + 4).ok_or(ErrorGlb::Cortado)?;
+            out.push(f32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64);
+        }
+        Ok((out, 16))
     }
 
     fn matriz(n: &Valor) -> M4 {
@@ -513,6 +574,21 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
                         .collect();
                 }
             }
+            if let (Some(ij), Some(iw)) = (at.de("JOINTS_0").indice(), at.de("WEIGHTS_0").indice())
+            {
+                let (j, _) = l.accessor(ij, &[4])?;
+                let (w, _) = l.accessor(iw, &[4])?;
+                if j.len() == n * 4 && w.len() == n * 4 {
+                    pr.juntas = j
+                        .chunks(4)
+                        .map(|c| [c[0] as u16, c[1] as u16, c[2] as u16, c[3] as u16])
+                        .collect();
+                    pr.pesos = w
+                        .chunks(4)
+                        .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32])
+                        .collect();
+                }
+            }
             pr.ind = match p.de("indices").indice() {
                 Some(ii) => {
                     let (v, _) = l.accessor(ii, &[1])?;
@@ -550,6 +626,8 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             .collect()
     };
     let mut visto = vec![false; nodos.len()];
+    let mut mapa: Vec<Option<usize>> = vec![None; nodos.len()];
+    let mut piel_de: Vec<(usize, usize)> = Vec::new();
     let mut pila: Vec<(usize, Option<usize>)> =
         raices.into_iter().rev().map(|i| (i, None)).collect();
     while let Some((i, padre)) = pila.pop() {
@@ -562,6 +640,9 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             continue;
         }
         visto[i] = true;
+        if let Some(sk) = n.de("skin").indice() {
+            piel_de.push((e.nodos.len(), sk));
+        }
         let mut extras = String::new();
         if !n.de("extras").es_nulo() {
             a_json(n.de("extras"), &mut extras);
@@ -576,7 +657,9 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             local: Lector::matriz(n),
             malla: n.de("mesh").indice().filter(|m| *m < e.mallas.len()),
             extras,
+            piel: None,
         });
+        mapa[i] = Some(yo);
         for h in n
             .de("children")
             .lista()
@@ -585,6 +668,87 @@ pub fn leer(b: &[u8]) -> Result<Escena, ErrorGlb> {
             .filter_map(Valor::indice)
         {
             pila.push((h, Some(yo)));
+        }
+    }
+    // pieles (solo las que usan nodos de la escena)
+    let mut piel_mapa: Vec<Option<usize>> = Vec::new();
+    for sk in j.de("skins").lista() {
+        let juntas: Option<Vec<usize>> = sk
+            .de("joints")
+            .lista()
+            .iter()
+            .map(|x| x.indice().and_then(|i| mapa.get(i).copied().flatten()))
+            .collect();
+        let Some(juntas) = juntas.filter(|v| !v.is_empty()) else {
+            e.avisos
+                .push("piel con huesos fuera de la escena, se salta".into());
+            piel_mapa.push(None);
+            continue;
+        };
+        let mut inversas = vec![mat::IDENTIDAD; juntas.len()];
+        if let Some(ia) = sk.de("inverseBindMatrices").indice() {
+            let (v, _) = l.accessor_mat4(ia)?;
+            for (k, m) in v.chunks(16).take(juntas.len()).enumerate() {
+                let mut x = [0.0; 16];
+                x.copy_from_slice(m);
+                inversas[k] = x;
+            }
+        }
+        piel_mapa.push(Some(e.pieles.len()));
+        e.pieles.push(Piel { juntas, inversas });
+    }
+    for (nodo, sk) in piel_de {
+        e.nodos[nodo].piel = piel_mapa.get(sk).copied().flatten();
+    }
+    // animaciones
+    for (ai, an) in j.de("animations").lista().iter().enumerate() {
+        let mut a = Animacion {
+            nombre: an
+                .de("name")
+                .texto()
+                .map_or_else(|| format!("Animacion_{ai}"), str::to_string),
+            canales: Vec::new(),
+        };
+        let muestras = an.de("samplers").lista();
+        for c in an.de("channels").lista() {
+            let t = c.de("target");
+            let Some(nodo) = t
+                .de("node")
+                .indice()
+                .and_then(|i| mapa.get(i).copied().flatten())
+            else {
+                continue;
+            };
+            let ruta = match t.de("path").texto() {
+                Some("translation") => Ruta::Traslacion,
+                Some("rotation") => Ruta::Rotacion,
+                Some("scale") => Ruta::Escala,
+                _ => continue,
+            };
+            let Some(m) = c.de("sampler").indice().and_then(|i| muestras.get(i)) else {
+                continue;
+            };
+            let (Some(ii), Some(io)) = (m.de("input").indice(), m.de("output").indice()) else {
+                continue;
+            };
+            let (tiempos, _) = l.accessor(ii, &[1])?;
+            let comps = if ruta == Ruta::Rotacion { 4 } else { 3 };
+            let (valores, _) = l.accessor(io, &[comps])?;
+            if valores.len() != tiempos.len() * comps {
+                e.avisos.push(format!(
+                    "animación {ai}: canal con fotogramas que no cuadran, se salta"
+                ));
+                continue;
+            }
+            a.canales.push(Canal {
+                nodo,
+                ruta,
+                tiempos: tiempos.iter().map(|x| *x as f32).collect(),
+                valores: valores.iter().map(|x| *x as f32).collect(),
+            });
+        }
+        if !a.canales.is_empty() {
+            e.animaciones.push(a);
         }
     }
     Ok(e)

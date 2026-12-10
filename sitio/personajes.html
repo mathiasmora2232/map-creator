@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personajes · Map Creator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/sitio/css/sitio.css">
+<link rel="stylesheet" href="/sitio/css/creador.css">
+<link rel="stylesheet" href="/sitio/css/personajes.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e2690b'/%3E%3Ccircle cx='16' cy='10' r='4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3Cpath d='M9 26c0-5 3-8 7-8s7 3 7 8' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body class="creador personajes">
+<header class="cr-barra">
+  <a class="btn fantasma" id="pjSalir" href="/app#personajes" title="Volver al panel">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span class="solo-ancho">Panel</span></a>
+  <div class="cr-titulo">
+    <span class="cr-marca">Personajes</span>
+    <input type="text" id="pjNombre" value="Personaje" maxlength="80" aria-label="Nombre del personaje" spellcheck="false">
+    <span class="cr-estado" id="pjEstado"></span>
+  </div>
+  <div class="cr-acciones">
+    <button class="btn icono fantasma" data-a="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button class="btn icono fantasma" data-a="rehacer" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+    <button class="btn fantasma" data-a="azar" title="Un personaje al azar">Al azar</button>
+    <button class="btn fantasma" data-a="historial" id="pjHistorialBtn" hidden title="Versiones guardadas">Historial</button>
+    <div class="pj-menu-exportar">
+      <button class="btn fantasma" data-a="exportar" title="Descargar con esqueleto y animaciones">Exportar</button>
+      <div class="pj-exportar" id="pjExportar" hidden>
+        <button data-formato="glb">GLB <small>Godot, Blender, web</small></button>
+        <button data-formato="fbx">FBX <small>Unity, Unreal, Maya</small></button>
+        <button data-formato="unitypackage">Unity <small>.unitypackage, humanoide</small></button>
+      </div>
+    </div>
+    <button class="btn" data-a="publicar" id="pjPublicarBtn" hidden title="Compartirlo con las personas que tienen cuenta">Publicar</button>
+    <button class="btn prim" data-a="guardar" id="pjGuardarBtn">Guardar</button>
+  </div>
+</header>
+
+<div class="cr-cuerpo pj-cuerpo">
+  <aside class="cr-izq pj-izq" aria-label="Cómo es el personaje">
+    <div class="pj-pestanas" role="tablist">
+      <button role="tab" class="activa" data-pestana="cuerpo" aria-selected="true">Cuerpo</button>
+      <button role="tab" data-pestana="cara" aria-selected="false">Cara</button>
+      <button role="tab" data-pestana="pelo" aria-selected="false">Pelo</button>
+      <button role="tab" data-pestana="ropa" aria-selected="false">Ropa</button>
+    </div>
+    <section data-panel="cuerpo"><div id="pjCuerpo"></div></section>
+    <section data-panel="cara" hidden><div id="pjCara"></div></section>
+    <section data-panel="pelo" hidden><div id="pjPelo"></div></section>
+    <section data-panel="ropa" hidden><p class="cr-ayuda">Una prenda por zona. Toca una para ponerla o quitarla y elige su color.</p><div id="pjRopa"></div></section>
+  </aside>
+
+  <main class="cr-vista pj-vista" id="pjVista">
+    <div class="cr-herr" role="toolbar" aria-label="Vista">
+      <div class="cr-grupo" role="group" aria-label="Animación" id="pjAnims"></div>
+      <div class="cr-grupo" role="group" aria-label="Cámara">
+        <button data-vista="cuerpo" title="Todo el cuerpo">Cuerpo</button>
+        <button data-vista="cara" title="Acercar a la cara">Cara</button>
+        <button data-a="girar" title="Girar solo">Girar</button>
+      </div>
+    </div>
+    <div class="pj-cargando" id="pjCargando" hidden><span class="pj-rueda"></span><span id="pjCargandoTxt">Armando el personaje…</span></div>
+    <div class="pj-info mono" id="pjInfo"></div>
+  </main>
+
+  <aside class="cr-der pj-der" aria-label="Colores y datos">
+    <h2>Colores</h2>
+    <div id="pjColores" class="pj-colores"></div>
+    <h3 class="cr-sub">Descripción</h3>
+    <textarea id="pjDescripcion" rows="3" maxlength="500" placeholder="Para qué es, quién es…"></textarea>
+    <h3 class="cr-sub">Resumen</h3>
+    <p class="cr-ayuda" id="pjResumen"></p>
+    <h3 class="cr-sub">Usar en un mapa</h3>
+    <div class="pj-mapa"><select id="pjMapa" aria-label="Mapa"><option value="">Elige un mapa…</option></select><button class="btn peq" data-a="a-mapa">Añadir</button></div>
+    <p class="cr-ayuda pj-nota">Esqueleto humanoide con los nombres de Unity (Hips, Spine, LeftUpperArm…) y animaciones quieto, caminar, correr, sentarse y saludar.</p>
+  </aside>
+</div>
+
+<dialog id="pjDlgHistorial" aria-labelledby="tPjHist">
+  <form method="dialog">
+    <div class="dlg-cab"><h2 id="tPjHist">Historial</h2><button class="btn icono fantasma" aria-label="Cerrar">✕</button></div>
+    <div class="dlg-cuerpo">
+      <p class="cr-ayuda">Cada guardado (tuyo o del asistente). Volver a una versión la guarda como una nueva: no se pierde nada.</p>
+      <ol class="pj-historial" id="pjHistorial"></ol>
+    </div>
+  </form>
+</dialog>
+
+<script src="/sitio/js/personajes.js"></script>
+</body>
+</html>

@@ -131,7 +131,7 @@
         const doc = A.docActualizado(o, { props: Object.assign({}, o.props || {}, { pieza: { id: p.id, v: p.version, ins, o: [r3(s.centro[0]), r3(s.centro[1]), r3(s.centro[2]), 0] } }) });
         if (doc) { docs.push(doc); miembros.push(k); }
       }
-      if (docs.length) A.guardar(docs, { etiqueta: 'Guardar como pieza' });
+      if (docs.length) { A.guardar(docs, { etiqueta: 'Guardar como pieza' }); sellar(ins); }
       A.pista('Pieza «' + p.nombre + '» guardada. Está en Construir → Piezas.');
       refrescar();
       return p;
@@ -151,7 +151,8 @@
     if (!pz.contenido?.objetos?.length) return insertarModelo(pz, x, y, z, g);
     const filas = colocar(pz, x, y, z, g);
     A.guardar(filas.map(f => ({ id: f.id, data: A.docNuevo(f.id, f.tipo, f.datos, { props: f.props }) })), { etiqueta: 'Insertar pieza «' + pz.nombre + '»' });
-    if (filas.length > 1) A.guardarCol('grupos', 'grp-' + filas[0].props.pieza.ins, { mapa: A.mapa, nombre: pz.nombre, miembros: filas.map(f => 'n' + f.id), capa: A.capaActiva || 'General', creado: new Date().toISOString(), pieza: pz.id });
+    if (filas.length > 1) A.guardarColPaso('grupos', 'grp-' + filas[0].props.pieza.ins, { mapa: A.mapa, nombre: pz.nombre, miembros: filas.map(f => 'n' + f.id), capa: A.capaActiva || 'General', creado: new Date().toISOString(), pieza: pz.id }, { unir: true });
+    sellar(filas[0].props.pieza.ins);
     pedir('/api/piezas/' + encodeURIComponent(pz.id) + '/usada', 'POST').catch(() => undefined);
     return filas.map(f => f.id);
   }
@@ -164,7 +165,9 @@
     const t = r.tamano || pz.tamano || [1, 1, 1];
     const tipo = it ? it.tipo : 'modelo:' + r.asset_proyecto, datos = Object.assign({}, it ? it.datos : { sx: t[0], sy: t[1], sz: t[2], color: '#ffffff' }, { x: r3(x), y: r3(y), z: r3(z), giroY: r3(g), origen: 'base' });
     const id = A.nuevoId();
-    A.guardar([{ id, data: A.docNuevo(id, tipo, datos, { props: { nombre: pz.nombre, pieza: { id: pz.id, v: r.version, ins: ins || 'i' + Math.random().toString(36).slice(2, 10), o: [r3(x), r3(y), r3(z), r3(g)] } } }) }], { etiqueta: 'Insertar pieza «' + pz.nombre + '»' });
+    const insId = ins || 'i' + Math.random().toString(36).slice(2, 10);
+    A.guardar([{ id, data: A.docNuevo(id, tipo, datos, { props: { nombre: pz.nombre, pieza: { id: pz.id, v: r.version, ins: insId, o: [r3(x), r3(y), r3(z), r3(g)] } } }) }], { etiqueta: 'Insertar pieza «' + pz.nombre + '»' });
+    sellar(insId);
     return [id];
   }
 
@@ -175,18 +178,56 @@
     return ins.size === 1 ? [...ins][0] : null;
   }
   const objetosDe = (ins: string) => [...nv().values()].filter((o: any) => enlace(o)?.ins === ins);
+  /* Cambios locales de una copia: firma de su forma que no cambia al mover o girar la copia entera (posiciones y giros relativos al
+     primer objeto, ids internos por su orden, números a 2 decimales). Se sella (props.pieza.f) al insertar, actualizar o guardar; si la
+     firma de ahora no coincide, la copia tiene cambios locales y «Actualizar copias» no la pisa. */
+  const NO_FIRMA = new Set(['x', 'y', 'z', 'giroY', 'x1', 'z1', 'x2', 'z2', 'puntos_mundo', 'area']);
+  function firma(objs: any[]): string {
+    const l = objs.slice().sort((a: any, b: any) => String(a.id).localeCompare(String(b.id))); if (!l.length) return '';
+    const ids = new Map<string, string>(l.map((o: any, j: number) => [o.id, '#' + j])), ref = l[0].datos, g0 = +ref.giroY || 0;
+    const red = (v: any): any => typeof v === 'number' ? Math.round(v * 100) / 100 : Array.isArray(v) ? v.map(red) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, red(v[k])])) : v;
+    const filas = l.map((o: any) => {
+      const d = o.datos, [dx, dz] = girar((+d.x || 0) - (+ref.x || 0), (+d.z || 0) - (+ref.z || 0), -g0), resto: any = {};
+      for (const k of Object.keys(d)) if (!NO_FIRMA.has(k)) resto[k] = d[k];
+      return [o.tipo, red(dx), red(dz), red((+d.y || 0) - (+ref.y || 0)), red((((+d.giroY || 0) - g0) % 360 + 540) % 360 - 180), red(cambiarIds(resto, ids))];
+    });
+    const t = JSON.stringify(filas); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+    return h.toString(36) + '.' + l.length;
+  }
+  /** guarda la firma de ahora en cada objeto de la copia (en el mismo paso de deshacer que lo que la cambió) */
+  function sellar(ins: string): void {
+    const objs = objetosDe(ins); if (!objs.length) return; const f = firma(objs), rf = refDe(objs);
+    const docs = objs.filter((o: any) => enlace(o).f !== f || JSON.stringify(enlace(o).rf) !== JSON.stringify(rf)).map((o: any) => A.docActualizado(o, { props: Object.assign({}, o.props, { pieza: Object.assign({}, enlace(o), { f, rf }) }) })).filter(Boolean);
+    if (docs.length) A.guardar(docs, { unir: true });
+  }
+  /** primer objeto de la copia (el de la firma): x, y, z y giro, para saber cuánto se movió la copia entera después */
+  function refDe(objs: any[]): number[] { const d = objs.slice().sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)))[0].datos; return [r3(+d.x || 0), r3(+d.y || 0), r3(+d.z || 0), r3(+d.giroY || 0)]; }
+  /** dónde está ahora el origen de la copia (si se movió o giró entera después de sellarla) */
+  function origenActual(objs: any[]): number[] {
+    const e = enlace(objs[0]), o = e.o || [objs[0].datos.x, objs[0].datos.y, objs[0].datos.z, 0]; if (!e.rf) return o;
+    const ahora = refDe(objs), dg = ahora[3] - e.rf[3], [rx, rz] = girar(o[0] - e.rf[0], o[2] - e.rf[2], dg);
+    return [r3(ahora[0] + rx), r3(o[1] + ahora[1] - e.rf[1]), r3(ahora[2] + rz), r3((((o[3] || 0) + dg) % 360 + 540) % 360 - 180)];
+  }
+  /** ¿la copia se cambió a mano desde que salió de la pieza? (las copias viejas sin firma cuentan como sin cambios) */
+  function conCambios(ins: string): boolean { const objs = objetosDe(ins); const e = objs.length ? enlace(objs[0]) : null; return !!(e && e.f) && firma(objs) !== e.f; }
+  let saltadas = 0;
 
   /** borra las copias de esa pieza con versión vieja (o solo una inserción) y pone la versión de ahora en su sitio */
-  async function actualizar(id: string, soloIns?: string): Promise<number> {
+  /** pone la versión de ahora de la pieza en sus copias. Las que tienen cambios locales no se tocan (salen en `saltadas`) salvo con
+      forzar (= «Revertir a la pieza», que también vale si ya tiene la última versión). */
+  async function actualizar(id: string, soloIns?: string, forzar = false): Promise<number> {
     const pz = await completa(id, true), porIns = new Map<string, any[]>();
-    for (const o of nv().values() as any) { const e = enlace(o); if (e && e.id === id && e.v < pz.version && (!soloIns || e.ins === soloIns)) { if (!porIns.has(e.ins)) porIns.set(e.ins, []); porIns.get(e.ins)!.push(o); } }
+    for (const o of nv().values() as any) { const e = enlace(o); if (e && e.id === id && (e.v < pz.version || forzar) && (!soloIns || e.ins === soloIns)) { if (!porIns.has(e.ins)) porIns.set(e.ins, []); porIns.get(e.ins)!.push(o); } }
+    saltadas = 0;
+    for (const [ins, objs] of [...porIns]) if (!forzar && conCambios(ins)) { porIns.delete(ins); saltadas++; }
     for (const [ins, objs] of porIns) {
-      const o = enlace(objs[0]).o || [objs[0].datos.x, objs[0].datos.y, objs[0].datos.z, 0];
+      const o = origenActual(objs);
       const borrar = objs.map((x: any) => ({ id: x.docId, data: null }));
       if (pz.contenido?.objetos?.length) {
         const filas = colocar(pz, o[0], o[1], o[2], o[3] || 0, ins);
         A.guardar(borrar.concat(filas.map(f => ({ id: f.id, data: A.docNuevo(f.id, f.tipo, f.datos, { props: f.props }) }))), { etiqueta: 'Actualizar «' + pz.nombre + '»' });
-        A.guardarCol('grupos', 'grp-' + ins, filas.length > 1 ? { mapa: A.mapa, nombre: pz.nombre, miembros: filas.map(f => 'n' + f.id), capa: A.capaActiva || 'General', creado: new Date().toISOString(), pieza: pz.id } : null);
+        A.guardarColPaso('grupos', 'grp-' + ins, filas.length > 1 ? { mapa: A.mapa, nombre: pz.nombre, miembros: filas.map(f => 'n' + f.id), capa: A.capaActiva || 'General', creado: new Date().toISOString(), pieza: pz.id } : null, { unir: true });
+        sellar(ins);
       } else { A.guardar(borrar, { etiqueta: 'Actualizar «' + pz.nombre + '»' }); await insertarModelo(pz, o[0], o[1], o[2], o[3] || 0, ins); }
     }
     return porIns.size;
@@ -194,7 +235,7 @@
 
   async function guardarCambios(): Promise<any> {
     const ins = copiaDeSeleccion(); if (!ins) return null;
-    const objs = objetosDe(ins), e = enlace(objs[0]), o = e.o || [0, 0, 0, 0];
+    const objs = objetosDe(ins), e = enlace(objs[0]), o = origenActual(objs);
     const pz = await completa(e.id, true);
     if (!pz.mia) { A.pista('Esa pieza es de otra persona: guarda la selección como pieza nueva.'); return null; }
     if (!pz.contenido?.objetos?.length) { A.pista('Esta copia es un modelo del creador: cámbialo en el creador de assets.'); return null; }
@@ -213,7 +254,8 @@
     try {
       const nueva = await pedir('/api/piezas/' + encodeURIComponent(pz.id), 'PATCH', { contenido: { objetos, partes: rel ? rel.partes : [] }, miniatura: rel ? miniatura(rel.partes) : undefined });
       cache.set(nueva.id, nueva);
-      A.guardar(objs.map((x: any) => A.docActualizado(x, { props: Object.assign({}, x.props, { pieza: Object.assign({}, e, { v: nueva.version }) }) })).filter(Boolean), { etiqueta: 'Guardar cambios en la pieza' });
+      A.guardar(objs.map((x: any) => A.docActualizado(x, { props: Object.assign({}, x.props, { pieza: Object.assign({}, enlace(x), { v: nueva.version, o }) }) })).filter(Boolean), { etiqueta: 'Aplicar al original' });
+      sellar(ins);
       A.pista('Guardada la versión ' + nueva.version + ' de «' + nueva.nombre + '».');
       setTimeout(revisar, 300);
       return nueva;
@@ -223,8 +265,10 @@
     const ins = copiaDeSeleccion(); if (!ins) return;
     const objs = objetosDe(ins);
     A.guardar(objs.map((x: any) => { const p = Object.assign({}, x.props); delete p.pieza; return A.docActualizado(x, { props: p }); }).filter(Boolean), { etiqueta: 'Desenlazar copia' });
-    A.guardarCol('grupos', 'grp-' + ins, null);
-    A.pista('Copia desenlazada: ya no se actualiza con la pieza.');
+    // sigue siendo un grupo (se mueve junto), pero ya no es una copia de la pieza
+    const g = A.efectivos('grupos').get('grp-' + ins);
+    if (g) { const g2 = Object.assign({}, g); delete g2.pieza; A.guardarColPaso('grupos', 'grp-' + ins, g2, { unir: true }); }
+    A.pista('Copia desvinculada: sigue agrupada, pero ya no se actualiza con la pieza.');
   }
 
   let avisoEl: HTMLElement | null = null, revisando = false;
@@ -237,12 +281,13 @@
       for (const [id, v] of viejas) { try { const p = await completa(id, true); if (p.version > v) pend.push(p); } catch (e) { /* borrada o sin permiso */ } }
       avisoEl?.remove(); avisoEl = null;
       if (!pend.length) return [];
+      const locales = new Set<string>(); for (const o of nv().values() as any) { const e = enlace(o); if (e && pend.some(p => p.id === e.id) && !locales.has(e.ins) && conCambios(e.ins)) locales.add(e.ins); }
       const el = document.createElement('div'); el.id = 'ooAvisoPiezas'; el.setAttribute('role', 'status');
       el.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:40;display:flex;gap:8px;align-items:center;max-width:min(720px,92vw);padding:8px 12px;border:1px solid var(--acc,#e2690b);border-radius:10px;background:var(--panel,#fff);color:var(--fg,#222);box-shadow:0 6px 24px rgba(0,0,0,.2);font-size:13px';
-      el.innerHTML = `<span style="flex:1">Hay versión nueva de ${pend.map(p => '«' + A.esc(p.nombre) + '» (v' + p.version + ')').join(', ')}. Al actualizar, cada copia se cambia por la pieza nueva en su sitio; lo cambiado a mano en una copia se pierde.</span>
+      el.innerHTML = `<span style="flex:1">Hay versión nueva de ${pend.map(p => '«' + A.esc(p.nombre) + '» (v' + p.version + ')').join(', ')}. Al actualizar, cada copia se cambia por la pieza nueva en su sitio.${locales.size ? ` ${locales.size === 1 ? 'Una copia tiene' : locales.size + ' copias tienen'} cambios locales: esas no se tocan (en su panel: «Revertir a la pieza» o «Aplicar al original»).` : ''}</span>
         <button class="prim" data-pz-act="1">Actualizar copias</button><button data-pz-ign="1">Ahora no</button>`;
       document.body.appendChild(el); avisoEl = el;
-      el.querySelector('[data-pz-act]')!.addEventListener('click', async () => { let n = 0; for (const p of pend) n += await actualizar(p.id); el.remove(); A.pista(n === 1 ? 'Copia actualizada.' : n + ' copias actualizadas.'); });
+      el.querySelector('[data-pz-act]')!.addEventListener('click', async () => { let n = 0, s2 = 0; for (const p of pend) { n += await actualizar(p.id); s2 += saltadas; } el.remove(); A.pista((n === 1 ? 'Copia actualizada.' : n + ' copias actualizadas.') + (s2 ? ' ' + s2 + ' con cambios locales sin tocar.' : '')); });
       el.querySelector('[data-pz-ign]')!.addEventListener('click', () => el.remove());
       return pend;
     } finally { revisando = false; }
@@ -294,6 +339,7 @@
     if (t.closest('[data-pz-cambios]')) { guardarCambios(); return; }
     if (t.closest('[data-pz-desenlazar]')) { desenlazar(); return; }
     if (t.closest('[data-pz-esta]')) { const ins = copiaDeSeleccion(); if (!ins) return; const ee = enlace(objetosDe(ins)[0]); try { const n = await actualizar(ee.id, ins); A.pista(n ? 'Copia actualizada.' : 'Esta copia ya tiene la última versión.'); } catch (ex) { A.pista((ex as Error).message); } return; }
+    if (t.closest('[data-pz-revertir]')) { const ins = copiaDeSeleccion(); if (!ins) return; const ee = enlace(objetosDe(ins)[0]); try { await actualizar(ee.id, ins, true); A.pista('Copia revertida: otra vez igual que la pieza (Ctrl+Z lo deshace).'); } catch (ex) { A.pista((ex as Error).message); } return; }
     if (t.closest('[data-pz-todo]')) { const ins = copiaDeSeleccion() || (A.sel[0] && enlace(nv().get(A.sel[0].slice(1)))?.ins); if (ins) A.seleccionar(objetosDe(ins).map((o: any) => 'n' + o.id)); }
   });
   let tq: any;
@@ -318,8 +364,8 @@
       const info = cache.get(e1.id);
       if (!info) completa(e1.id).then(() => { if (A.renderPanel) A.renderPanel(); }).catch(() => undefined);
       div.innerHTML = `<details class="sec" open data-sec="pieza"><summary>Pieza reutilizable</summary><div class="campos">
-        <p class="ayuda">Copia de ${info ? '«' + A.esc(info.nombre) + '»' : 'una pieza'} · versión ${e1.v}${info && info.version > e1.v ? ` (hay versión ${info.version})` : ''}.</p>
-        <div class="fila" style="flex-wrap:wrap;gap:4px">${ins ? `<button data-pz-cambios="1" title="La copia pasa a ser la pieza (versión nueva)">Guardar cambios en la pieza</button><button data-pz-esta="1">Actualizar esta copia</button><button data-pz-desenlazar="1">Desenlazar</button>` : ''}
+        <p class="ayuda">Copia de ${info ? '«' + A.esc(info.nombre) + '»' : 'una pieza'} · versión ${e1.v}${info && info.version > e1.v ? ` (hay versión ${info.version})` : ''}.${ins && conCambios(ins) ? ' <b data-pz-local="1">Con cambios locales</b>: solo esta copia; las demás no cambian.' : ''}</p>
+        <div class="fila" style="flex-wrap:wrap;gap:4px">${ins ? `<button data-pz-cambios="1" title="Esta copia pasa a ser la pieza (versión nueva); las demás copias podrán actualizarse">Aplicar al original</button>${conCambios(ins) ? '<button data-pz-revertir="1" title="Deshace los cambios locales: vuelve a ser igual que la pieza">Revertir a la pieza</button>' : info && info.version > e1.v ? '<button data-pz-esta="1">Actualizar esta copia</button>' : ''}<button data-pz-desenlazar="1" title="Deja de ser copia: ya no se actualiza (sigue agrupada)">Desvincular</button>` : ''}
         <button data-pz-todo="1">Elegir toda la copia</button></div></div></details>`;
     } else div.innerHTML = `<details class="sec" data-sec="pieza"><summary>Pieza reutilizable</summary><div class="campos"><button data-pz-guardar="1">Guardar como pieza</button></div></details>`;
     cont.appendChild(div.firstElementChild as HTMLElement);
@@ -330,6 +376,6 @@
   E.on('col', (col: string) => { if (revisado || col !== 'cambios') return; revisado = true; setTimeout(revisar, 1500); });
   setTimeout(() => { if (!revisado) { revisado = true; revisar(); } }, 6000);
 
-  window.OOPiezas = { colocar, insertar, guardarSeleccion, desdeSeleccion, actualizar, guardarCambios, desenlazar, revisar, refrescar, completa, miniatura,
+  window.OOPiezas = { firma, conCambios, get saltadas() { return saltadas; }, colocar, insertar, guardarSeleccion, desdeSeleccion, actualizar, guardarCambios, desenlazar, revisar, refrescar, completa, miniatura,
     get actual() { return actual; }, elegir: async (id: string) => { actual = await completa(id); hacerFantasma(actual); return actual; } };
 })();
