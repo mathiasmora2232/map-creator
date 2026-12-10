@@ -9,6 +9,19 @@ const urlMcp = (): string => location.origin + '/mcp';
 /** claude.ai abre «Añadir conector personalizado» con el nombre y la URL ya puestos (enlace de Anthropic; el mismo que usa Saldo Vivo). */
 const enlaceClaude = (url: string): string => `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('Map Creator')}&connectorUrl=${encodeURIComponent(url)}`;
 const cmdClaudeCode = (url: string): string => `claude mcp add --transport http map-creator ${url}`;
+/* Los demás clientes (docs/MCP.md → «Otros clientes»): ChatGPT no deja precargar el conector (se copia la dirección y se abre su página);
+   Codex y Gemini CLI entran con OAuth desde la terminal o con un token personal. */
+const CHATGPT_APPS = 'https://chatgpt.com/plugins';
+const cfgOtros = (url: string): Record<string, string> => ({
+  cmdCodex: `codex mcp add map-creator --url ${url}\ncodex mcp login map-creator`,
+  cmdGemini: `gemini mcp add --transport http map-creator ${url}\n# luego, dentro de Gemini CLI:\n/mcp auth map-creator`,
+});
+const cfgConToken = (url: string, tok: string): Record<string, string> => ({
+  cmdCodexToken: `# ~/.codex/config.toml (lo comparten el CLI y la extensión)\n[mcp_servers.map-creator]\nurl = "${url}"\nbearer_token_env_var = "MAP_CREATOR_TOKEN"\n\n# y en tu terminal (o en tu perfil del shell):\nexport MAP_CREATOR_TOKEN="${tok}"`,
+  cmdGeminiToken: JSON.stringify({ mcpServers: { 'map-creator': { httpUrl: url, headers: { Authorization: 'Bearer ' + tok } } } }, null, 2),
+});
+const bloque = (id: string, titulo: string, nota = ''): string => `<h3 class="sub-h">${titulo}</h3>
+  <div class="cfg-copiar"><pre class="codigo" id="${id}"></pre><button class="btn peq" type="button" data-a="copiar-de" data-id="${id}">Copiar</button></div>${nota ? `<p class="ayuda">${nota}</p>` : ''}`;
 
 export function htmlConexiones(): string {
   if (!puede('mcp', 'editar')) return '<div class="caja"><h2>Conectar un asistente (MCP)</h2><p class="ayuda">Tu cuenta no tiene acceso al MCP ni a los tokens de la API. Pídeselo a quien administra el servidor.</p></div>';
@@ -23,6 +36,17 @@ export function htmlConexiones(): string {
       <h3 class="sub-h">Dirección del servidor</h3>
       <div class="fila-btn"><input type="text" id="urlConector" readonly class="mono" style="flex:1" value="${esc(urlMcp())}"><button class="btn" type="button" data-a="copiar-url-mcp">Copiar</button></div>
       <h3 class="sub-h">Aplicaciones conectadas</h3><div id="listaApps"><div class="cargando">Cargando…</div></div></div>
+    <div class="caja"><h2>ChatGPT, Codex y Gemini</h2>
+      <p class="ayuda">Los tres hablan MCP con la misma dirección. Entran con tu cuenta (OAuth, sin token) y pueden lo mismo que tú, nunca publicar.</p>
+      <h3 class="sub-h">ChatGPT</h3>
+      <div class="fila-btn"><a class="btn prim" id="btnChatgpt" href="${CHATGPT_APPS}" target="_blank" rel="noopener" data-a="conectar-chatgpt">Conectar con ChatGPT</a></div>
+      <ol class="ayuda pasos-conectar"><li>Al pulsar se copia la dirección y se abre ChatGPT. Pulsa <b>+</b> → <b>Add custom MCP server</b> y pégala; autenticación <b>OAuth</b>.</li>
+        <li>Entra aquí con tu cuenta y pulsa <b>Aceptar</b>. ChatGPT te pedirá confirmar lo que cambie algo.</li></ol>
+      <p class="ayuda tenue">Según OpenAI, los servidores MCP propios están en ChatGPT Business, Enterprise y Edu (web). ChatGPT no deja rellenar la dirección desde un enlace.</p>
+      ${bloque('cmdCodex', 'Codex (CLI y extensión del editor)', 'El segundo comando abre el navegador para entrar aquí y aceptar.')}
+      ${bloque('cmdGemini', 'Gemini CLI', 'Al pedir <code>/mcp auth</code> se abre el navegador para entrar aquí y aceptar.')}
+      <h3 class="sub-h">Gemini (web)</h3>
+      <p class="ayuda">gemini.google.com → Settings → Connected Apps → Custom apps → <b>Add a custom app</b>, con la dirección de arriba. Google solo lo ofrece por ahora a cuentas personales en EE. UU. y en inglés.</p></div>
     <div class="caja"><h2>Conectar un asistente con token (MCP)</h2>
       <p class="ayuda">Con un token, Claude Code, Claude Desktop, Cursor o cualquier cliente MCP puede crear y editar tus mapas, colocar objetos,
       pedir terreno, guardar versiones, exportar e importar proyectos y usar la biblioteca, con tus mismos permisos.</p>
@@ -34,6 +58,8 @@ export function htmlConexiones(): string {
         <pre class="codigo" id="cmdClaude"></pre>
         <h3 class="sub-h">Claude Desktop, Cursor y otros (con mcp-remote)</h3>
         <pre class="codigo" id="cmdJson"></pre>
+        ${bloque('cmdCodexToken', 'Codex con el token')}
+        ${bloque('cmdGeminiToken', 'Gemini CLI con el token', 'En <code>~/.gemini/settings.json</code> (o <code>.gemini/settings.json</code> del proyecto). El token va escrito tal cual: Gemini CLI oculta las variables con «TOKEN» en el nombre.')}
       </div></div>
     <div class="caja"><h2>Tus tokens</h2><div id="listaTokens"><div class="cargando">Cargando…</div></div>
       <p class="ayuda">Dirección del servidor MCP: <code>${esc(urlMcp())}</code> · cabecera <code>Authorization: Bearer &lt;token&gt;</code>. El mismo token vale para la API REST.</p></div>`;
@@ -48,11 +74,18 @@ async function pintarApps(): Promise<void> {
       ($('#cmdClaudeCode') as HTMLInputElement).value = cmdClaudeCode(r.url_mcp);
       ($('#btnClaude') as HTMLAnchorElement).href = enlaceClaude(r.url_mcp);
     }
+    pintarOtros(r.url_mcp || urlMcp());
     l.innerHTML = r.conexiones.length ? r.conexiones.map(c => `<div class="sesion"><span class="sesion-ic" aria-hidden="true">🔌</span>
       <span class="datos"><b>${esc(c.app)}</b><small>conectada ${fechaRel(c.creado)} · ${c.ultimo_uso ? 'usada ' + fechaRel(c.ultimo_uso) : 'sin usar'}</small></span>
       <button class="btn fantasma peq peligro" data-a="quitar-app" data-id="${esc(c.id)}">Quitar</button></div>`).join('')
       : `<p class="tenue">${r.url_mcp ? 'Ninguna aplicación conectada.' : 'El servidor no tiene configurada su dirección pública (OO_URL_PUBLICA): conectar con OAuth no está disponible; usa un token.'}</p>`;
   } catch (ex: any) { l.innerHTML = `<p class="error-form">${esc(ex.message)}</p>`; }
+}
+
+let urlActual = '';
+function pintarOtros(url: string): void {
+  urlActual = url;
+  for (const [id, txt] of Object.entries(cfgOtros(url))) { const el = $('#' + id); if (el) el.textContent = txt; }
 }
 
 async function pintarTokens(): Promise<void> {
@@ -67,7 +100,7 @@ async function pintarTokens(): Promise<void> {
 
 export function enlazarConexiones(): void {
   if (!puede('mcp', 'editar')) return;
-  pintarTokens(); pintarApps();
+  pintarOtros(urlMcp()); pintarTokens(); pintarApps();
   const f = $('#formToken'); if (!f) return;
   f.addEventListener('submit', async (e: Event) => {
     e.preventDefault(); const nombre = String(f.nombre.value || '').trim(); if (!nombre) return;
@@ -76,6 +109,7 @@ export function enlazarConexiones(): void {
       const tok = t.token || '';
       ($('#tokenValor') as HTMLInputElement).value = tok;
       $('#cmdClaude').textContent = `claude mcp add --transport http map-creator ${urlMcp()} --header "Authorization: Bearer ${tok}"`;
+      for (const [id, txt] of Object.entries(cfgConToken(urlActual || urlMcp(), tok))) { const el = $('#' + id); if (el) el.textContent = txt; }
       $('#cmdJson').textContent = JSON.stringify({ mcpServers: { 'map-creator': { command: 'npx', args: ['-y', 'mcp-remote', urlMcp(), '--header', 'Authorization: Bearer ' + tok] } } }, null, 2);
       $('#tokenNuevo').hidden = false; f.reset(); pintarTokens();
     } catch (ex: any) { aviso(ex.message, 'err'); }
@@ -85,6 +119,8 @@ export function enlazarConexiones(): void {
 /** Clics de esta pestaña (los reparte index.ts). Devuelve true si era suyo. */
 export function clicConexiones(a: string, id: string): boolean {
   if (a === 'copiar-url-mcp') { copiar(($('#urlConector') as HTMLInputElement).value); return true; }
+  if (a === 'copiar-de') { const el = $('#' + id); if (el) copiar(el.textContent || ''); return true; }
+  if (a === 'conectar-chatgpt') { copiar(($('#urlConector') as HTMLInputElement).value); aviso('Dirección copiada: en ChatGPT pulsa + → Add custom MCP server y pégala.'); return true; }   // el enlace se abre igual (no hay preventDefault)
   if (a === 'copiar-cmd-claude') { copiar(($('#cmdClaudeCode') as HTMLInputElement).value); return true; }
   if (a === 'quitar-app') {
     if (confirm('¿Quitar esta aplicación? Dejará de poder usar tu Map Creator al momento.')) api('/api/cuenta/conexiones/' + id, { method: 'DELETE' }).then(() => { aviso('Aplicación quitada.'); pintarApps(); }).catch(ex => aviso(ex.message, 'err'));
