@@ -61,6 +61,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   se ejecutan sin escribir, el resto solo comprueba) y todo lo que escribe una llamada va a un lote (`operaciones.contexto`). Escenarios
   del encargo: `prueba_mcp_completo.py`; `docs/mcp/herramientas.md` lo genera `gen_herramientas_md.py` (correrlo si cambias herramientas). Las
   operaciones sobre datos van en `api/app/plataforma.py` (mismo formato de documentos que el editor). Detalles en `docs/MCP.md`.
+- Cuenta → Conexiones (`sitio/src/panel/vistas/conexiones.ts`): «Conectar con Claude» abre
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Map%20Creator&connectorUrl=<OO_URL_PUBLICA>/mcp` (el diálogo
+  sale rellenado; mismo enlace que Saldo Vivo) y el comando de Claude Code va sin token (OAuth con `/mcp`). Prueba: `node sitio/pruebas/prueba_conexiones_nav.mjs <url>`.
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
 - Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo, tampoco la IA: las

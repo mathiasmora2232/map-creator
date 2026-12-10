@@ -656,3 +656,4 @@ body.sin-editar [data-a="nuevo"]{display:none}
 .oauth-lista{margin:14px 0 18px;padding-left:20px;display:grid;gap:6px;line-height:1.45}
 .oauth-pag .fila-botones{display:flex;gap:10px;margin-top:18px}
 .oauth-pag .fila-botones .btn{flex:1}
+.pasos-conectar{margin:8px 0 4px;padding-left:20px;line-height:1.5}.pasos-conectar li{margin:2px 0}
