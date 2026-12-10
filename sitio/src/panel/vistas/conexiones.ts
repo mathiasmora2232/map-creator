@@ -6,14 +6,22 @@ import type { Conexiones, TokenApi } from '../../tipos';
 import { copiar, puede } from '../estado';
 
 const urlMcp = (): string => location.origin + '/mcp';
+/** claude.ai abre «Añadir conector personalizado» con el nombre y la URL ya puestos (enlace de Anthropic; el mismo que usa Saldo Vivo). */
+const enlaceClaude = (url: string): string => `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('Map Creator')}&connectorUrl=${encodeURIComponent(url)}`;
+const cmdClaudeCode = (url: string): string => `claude mcp add --transport http map-creator ${url}`;
 
 export function htmlConexiones(): string {
   if (!puede('mcp', 'editar')) return '<div class="caja"><h2>Conectar un asistente (MCP)</h2><p class="ayuda">Tu cuenta no tiene acceso al MCP ni a los tokens de la API. Pídeselo a quien administra el servidor.</p></div>';
-  return `<div class="caja"><h2>Conectar con claude.ai</h2>
-      <p class="ayuda">En claude.ai: Ajustes → Conectores → <b>Añadir conector personalizado</b>, con esta dirección. Al conectar te pedirá entrar
-      aquí y aceptar; no hace falta token. Podrá lo mismo que tú según tus permisos, nunca publicar.</p>
-      <div class="fila-btn"><input type="text" id="urlConector" readonly class="mono" style="flex:1" value="${esc(urlMcp())}"><button class="btn" type="button" data-a="copiar-url-mcp">Copiar</button>
-      <a class="btn prim" href="https://claude.ai/settings/connectors" target="_blank" rel="noopener">Abrir conectores de claude.ai</a></div>
+  return `<div class="caja"><h2>Conectar con Claude</h2>
+      <p class="ayuda">Podrá lo mismo que tú según tus permisos, nunca publicar. No hace falta token: al conectar te pide entrar aquí y aceptar.</p>
+      <div class="fila-btn"><a class="btn prim" id="btnClaude" href="${esc(enlaceClaude(urlMcp()))}" target="_blank" rel="noopener">Conectar con Claude</a></div>
+      <ol class="ayuda pasos-conectar"><li>Se abre claude.ai con <b>Map Creator</b> y la dirección ya puestos: pulsa <b>Añadir</b> y luego <b>Conectar</b>.</li>
+        <li>Entra aquí con tu cuenta y pulsa <b>Aceptar</b>. Listo: ya sale en claude.ai, Claude Desktop y el móvil.</li></ol>
+      <h3 class="sub-h">Claude Code (terminal)</h3>
+      <div class="fila-btn"><input type="text" id="cmdClaudeCode" readonly class="mono" style="flex:1" value="${esc(cmdClaudeCode(urlMcp()))}"><button class="btn" type="button" data-a="copiar-cmd-claude">Copiar</button></div>
+      <p class="ayuda">Pégalo en la terminal y dentro de Claude Code escribe <code>/mcp</code> para entrar (sin token).</p>
+      <h3 class="sub-h">Dirección del servidor</h3>
+      <div class="fila-btn"><input type="text" id="urlConector" readonly class="mono" style="flex:1" value="${esc(urlMcp())}"><button class="btn" type="button" data-a="copiar-url-mcp">Copiar</button></div>
       <h3 class="sub-h">Aplicaciones conectadas</h3><div id="listaApps"><div class="cargando">Cargando…</div></div></div>
     <div class="caja"><h2>Conectar un asistente con token (MCP)</h2>
       <p class="ayuda">Con un token, Claude Code, Claude Desktop, Cursor o cualquier cliente MCP puede crear y editar tus mapas, colocar objetos,
@@ -35,7 +43,11 @@ async function pintarApps(): Promise<void> {
   const l = $('#listaApps'); if (!l) return;
   try {
     const r = await api<Conexiones>('/api/cuenta/conexiones');
-    if (r.url_mcp) ($('#urlConector') as HTMLInputElement).value = r.url_mcp;
+    if (r.url_mcp) {   // la dirección pública (OO_URL_PUBLICA), no la de esta pestaña
+      ($('#urlConector') as HTMLInputElement).value = r.url_mcp;
+      ($('#cmdClaudeCode') as HTMLInputElement).value = cmdClaudeCode(r.url_mcp);
+      ($('#btnClaude') as HTMLAnchorElement).href = enlaceClaude(r.url_mcp);
+    }
     l.innerHTML = r.conexiones.length ? r.conexiones.map(c => `<div class="sesion"><span class="sesion-ic" aria-hidden="true">🔌</span>
       <span class="datos"><b>${esc(c.app)}</b><small>conectada ${fechaRel(c.creado)} · ${c.ultimo_uso ? 'usada ' + fechaRel(c.ultimo_uso) : 'sin usar'}</small></span>
       <button class="btn fantasma peq peligro" data-a="quitar-app" data-id="${esc(c.id)}">Quitar</button></div>`).join('')
@@ -73,6 +85,7 @@ export function enlazarConexiones(): void {
 /** Clics de esta pestaña (los reparte index.ts). Devuelve true si era suyo. */
 export function clicConexiones(a: string, id: string): boolean {
   if (a === 'copiar-url-mcp') { copiar(($('#urlConector') as HTMLInputElement).value); return true; }
+  if (a === 'copiar-cmd-claude') { copiar(($('#cmdClaudeCode') as HTMLInputElement).value); return true; }
   if (a === 'quitar-app') {
     if (confirm('¿Quitar esta aplicación? Dejará de poder usar tu Map Creator al momento.')) api('/api/cuenta/conexiones/' + id, { method: 'DELETE' }).then(() => { aviso('Aplicación quitada.'); pintarApps(); }).catch(ex => aviso(ex.message, 'err'));
     return true;
