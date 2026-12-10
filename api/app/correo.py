@@ -179,3 +179,13 @@ def compartido(invita, proyecto, rol, url):
     asunto = "%s compartió «%s» contigo" % (invita, proyecto)
     return asunto, *_plantilla(asunto, ["<b>%s</b> te dio permiso para %s el mapa <b>%s</b>. Ya lo tienes en «Compartidos conmigo»." % (_e(invita), puede, _e(proyecto))],
                                boton=("Abrir el mapa", url))
+
+
+def aviso_solicitud_acceso(nombre, email, mensaje, url):
+    """A los administradores: alguien pidió acceso desde la portada."""
+    p = ["%s (%s) pidió acceso a Map Creator." % (_e(nombre), _e(email))]
+    if mensaje:
+        p.append("«%s»" % _e(mensaje))
+    return "Solicitud de acceso: " + nombre, *_plantilla(
+        "Nueva solicitud de acceso", p, boton=("Ver solicitudes", url),
+        pie="Te llega porque eres administrador de Map Creator. Para invitarla, crea un enlace de registro en Administración.")

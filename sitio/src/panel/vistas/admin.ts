@@ -2,7 +2,7 @@
    la plataforma (filtrable) y enlaces de registro. La ficha de cada usuario se abre en un diálogo propio (#dlgUsuario). */
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { ls } from '../../dom';
-import type { ActividadUsuario, EventoAuditoria, Invitacion, Nivel, OpcionesAdmin, PaginaAuditoria, ResumenAdmin, RolCuenta as Rol, UsuarioAdmin } from '../../tipos';
+import type { ActividadUsuario, EventoAuditoria, Invitacion, Nivel, OpcionesAdmin, PaginaAuditoria, ResumenAdmin, RolCuenta as Rol, SolicitudAcceso, UsuarioAdmin } from '../../tipos';
 import { tarjetaEnlace } from '../dialogos/compartir';
 import { principal, tamano, yo } from '../estado';
 import { cabecera } from '../piezas';
@@ -22,15 +22,19 @@ let filtros: Record<string, string> = {};
 let eventos: EventoAuditoria[] = [];
 let siguiente: number | null = null;
 let ficha: UsuarioAdmin | null = null;
+let solicitudes: SolicitudAcceso[] = [];
+const ESTADO_SOL: Record<SolicitudAcceso['estado'], string> = { pendiente: 'Pendiente', atendida: 'Atendida', descartada: 'Descartada' };
 
 export async function vistaAdmin(): Promise<void> {
   if (!yo.es_admin) { location.hash = '#inicio'; return; }
   const cab = cabecera('Administración', 'Quién entra, qué puede usar cada persona y qué pasa en la plataforma.', '<button class="btn prim" data-a="nuevo-registro">Invitar (enlace de registro)</button>');
   principal.innerHTML = cab + '<div class="cargando">Cargando…</div>';
-  const [r, enlaces, us, op] = await Promise.all([api<ResumenAdmin>('/api/admin/resumen'), api<Invitacion[]>('/api/invitaciones'), api<UsuarioAdmin[]>('/api/admin/usuarios'),
-    opciones ? Promise.resolve(opciones) : api<OpcionesAdmin>('/api/admin/opciones')]);
-  usuarios = us; opciones = op;
-  const pest = [['usuarios', `Usuarios <span class="mono tenue">${us.length}</span>`], ['registro', 'Registro de actividad'], ['enlaces', `Enlaces de registro <span class="mono tenue">${enlaces.length}</span>`]];
+  if (/pestana=solicitudes/.test(location.hash)) pestana = 'solicitudes';   /* enlace del correo de aviso */
+  const [r, enlaces, us, op, sol] = await Promise.all([api<ResumenAdmin>('/api/admin/resumen'), api<Invitacion[]>('/api/invitaciones'), api<UsuarioAdmin[]>('/api/admin/usuarios'),
+    opciones ? Promise.resolve(opciones) : api<OpcionesAdmin>('/api/admin/opciones'), api<{ pendientes: number; solicitudes: SolicitudAcceso[] }>('/api/admin/solicitudes')]);
+  usuarios = us; opciones = op; solicitudes = sol.solicitudes;
+  const pest = [['usuarios', `Usuarios <span class="mono tenue">${us.length}</span>`], ['solicitudes', `Solicitudes${sol.pendientes ? ` <span class="insignia acc">${sol.pendientes}</span>` : ''}`],
+    ['registro', 'Registro de actividad'], ['enlaces', `Enlaces de registro <span class="mono tenue">${enlaces.length}</span>`]];
   principal.innerHTML = cab + `
     <div class="cifras">${dato(r.usuarios, 'usuarios')}${dato(r.activos_7d, 'activos esta semana')}${r.suspendidos ? dato(r.suspendidos, 'suspendidos') : ''}${dato(r.proyectos, 'mapas')}${r.ia ? dato(usd(r.gasto_ia_mes), `IA este mes · ${r.llamadas_ia_mes} llamadas`) : ''}${dato(tamano(r.bytes_archivos), 'en archivos')}${dato(tamano(r.bytes_base), 'base de datos')}</div>
     <div class="nota-reg ${r.registro_abierto ? 'abierto' : ''}">${r.registro_abierto
@@ -43,12 +47,27 @@ export async function vistaAdmin(): Promise<void> {
   if (pestana === 'enlaces') {
     $c().innerHTML = `<section class="bloque"><p class="ayuda">Cada enlace permite crear una cuenta aunque el registro esté cerrado. La persona entra con el rol «Editor»; cámbialo luego en Usuarios.</p>
       ${enlaces.length ? `<div class="enlaces enlaces-admin">${enlaces.map(i => tarjetaEnlace(i, true)).join('')}</div>` : '<div class="vacio peq"><p>Todavía no hay enlaces de registro.</p></div>'}</section>`;
+  } else if (pestana === 'solicitudes') {
+    pintarSolicitudes();
   } else if (pestana === 'registro') {
     pintarFiltros(); await cargarRegistro(false);
   } else pintarUsuarios();
 }
 
 const $c = (): HTMLElement => document.getElementById('admCuerpo') as HTMLElement;
+
+/* ── solicitudes de acceso (portada → «Pedir acceso») ── */
+function pintarSolicitudes(): void {
+  const btn = (s: SolicitudAcceso, estado: SolicitudAcceso['estado'], txt: string): string => s.estado === estado ? '' : `<button class="btn peq" data-a="adm-solicitud" data-id="${esc(s.id)}" data-e="${estado}">${txt}</button>`;
+  $c().innerHTML = `<section class="bloque"><p class="ayuda">Quien pide acceso desde la portada aparece aquí. Para darle de alta, crea un enlace de registro («Invitar») y envíaselo; luego márcala como atendida.</p>
+    ${solicitudes.length ? `<div class="adm-solicitudes">${solicitudes.map(s => `<article class="adm-sol ${s.estado}">
+      <div class="adm-sol-cab"><b>${esc(s.nombre)}</b> <a class="mono" href="mailto:${esc(s.email)}">${esc(s.email)}</a>
+        <span class="insignia${s.estado === 'pendiente' ? ' acc' : ''}">${ESTADO_SOL[s.estado]}</span><time title="${esc(fecha(s.creado))}">${fechaRel(s.creado)}</time></div>
+      ${s.mensaje ? `<p>${esc(s.mensaje)}</p>` : ''}
+      <div class="fila-btn">${s.estado === 'pendiente' ? '<button class="btn peq prim" data-a="nuevo-registro">Invitar</button>' : ''}${btn(s, 'atendida', 'Marcar atendida')}${btn(s, 'descartada', 'Descartar')}${btn(s, 'pendiente', 'Volver a pendiente')}
+        ${s.atendida_por ? `<span class="tenue peq-t">${ESTADO_SOL[s.estado]} por ${esc(s.atendida_por)}</span>` : ''}</div></article>`).join('')}</div>`
+      : '<div class="vacio peq"><p>Todavía nadie ha pedido acceso.</p></div>'}</section>`;
+}
 
 /* ── usuarios ── */
 function estadoIA(u: UsuarioAdmin): string {
@@ -227,6 +246,9 @@ export function clicAdmin(a: string, id: string, b: HTMLElement): boolean {
     case 'adm-pestana': pestana = b.dataset.t || 'usuarios'; ls('mc-admin-tab', pestana); vistaAdmin(); return true;
     case 'adm-usuario': abrirUsuario(id); return true;
     case 'adm-mas': cargarRegistro(true); return true;
+    case 'adm-solicitud':
+      api(`/api/admin/solicitudes/${id}`, { method: 'PATCH', json: { estado: b.dataset.e } }).then(() => vistaAdmin()).catch(ex => aviso(ex.message, 'err'));
+      return true;
     case 'adm-limpiar': filtros = {}; pintarFiltros(); cargarRegistro(false); return true;
     case 'adm-cerrar-sesiones': {
       if (!confirm('¿Cerrar todas sus sesiones? Tendrá que volver a entrar en todos sus dispositivos.')) return true;

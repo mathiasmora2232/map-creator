@@ -329,7 +329,7 @@
       case 'muro': { const pm = (() => { /* (2.1 pro f3) zócalos y revestimientos por cara: revestimientos.js */
         const L = +e.sx, ext = o.ext || [0, 0];
         /* (2.1) presets (muro exterior, valla, reja…): presets_muro.js dibuja el muro entero con sus franjas y remates */
-        if (+e.curva && window.OOParedes) { const pc = OOParedes.partesCurva(e, col, ext, { B }); if (pc) return pc; } /* (2.1 pro) pared curva: flecha en metros (paredes.js) */
+        if (+e.curva && window.OOParedes) { const pc = OOParedes.partesCurva(e, col, ext, { B, huecos: o.huecos }); if (pc) return pc; } /* (2.1 pro) pared curva: flecha en metros (paredes.js) */
         if (e.preset && window.OOPresetsMuro) { const pz = OOPresetsMuro.partes(e, -L / 2 - ext[0], L / 2 + ext[1], o.huecos, { B, tramos }); if (pz) return pz; }
         return tramos(-L / 2 - ext[0], L / 2 + ext[1], 0, +e.sy, +e.sz, o.huecos, col, e.material === 'vidrio');
       })(); return window.OORevestimientos ? OORevestimientos.muro(e, pm, o) : pm;

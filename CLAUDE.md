@@ -56,7 +56,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `renderizar_mapa` (`api/app/vista_planta.py`, Pillow) y `renderizar_asset` devuelven imagen: están fuera del chat del panel (`FUERA_DEL_PANEL`).
 
 - Servidor MCP en `/mcp` (`api/app/mcp_servidor.py`) con tokens de acceso personales (`tokens_api`, Cuenta → Conexiones) y OAuth 2.1
-  para el conector de claude.ai (`api/app/oauth.py`, migración 020, necesita `OO_URL_PUBLICA`; tokens `mco_` solo valen en `/mcp`;
+  para el conector de claude.ai (`api/app/oauth.py`, migración 022, necesita `OO_URL_PUBLICA`; tokens `mco_` solo valen en `/mcp`;
   prueba `prueba_oauth.py`). Cada herramienta que escribe acepta `dry_run` (el envoltorio `herramienta` lo añade; las de `_ENSAYO_REAL`
   se ejecutan sin escribir, el resto solo comprueba) y todo lo que escribe una llamada va a un lote (`operaciones.contexto`). Escenarios
   del encargo: `prueba_mcp_completo.py`; `docs/mcp/herramientas.md` lo genera `gen_herramientas_md.py` (correrlo si cambias herramientas). Las
@@ -158,6 +158,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   - Los grupos entran en Deshacer con `A.guardarColPaso` (no uses `guardarCol('grupos', …)` directo). Las copias de pieza llevan una
     firma (`props.pieza.f`, `rf`): con cambios locales, «Actualizar copias» no las pisa; en su panel hay «Revertir» y «Aplicar al original».
   - Prueba: `node editor/pruebas/prueba_edicion_nav.mjs <url> [capturas]`.
+- Puntos de pared (Tab con una pared elegida): `construccion/paredes_puntos.ts` (`OOParedesPuntos`). La pared y las unidas por los
+  extremos se editan como una línea: mover puntos, doble clic parte la pared (también curva), cubo verde para curvar, Supr quita un punto.
+  Las cuentas son puras en `paredes_calc.ts` (`OOParedesCalc.calcular({calc: 'pared_…'})`, mismo contrato que `nucleo/src/operaciones`,
+  pensado para pasar a Rust). `anclajes.ts` pega las puertas y ventanas con `OOParedesCalc.pegar`/`reubicar` (también sobre el arco),
+  y `partesCurva` abre sus vanos en las paredes curvas. Pruebas: `node editor/pruebas/prueba_paredes_calc.mjs` (casos de paridad en
+  `casos_paredes_calc.json`; `--grabar` los reescribe) y `node editor/pruebas/prueba_paredes_puntos_nav.mjs <url> [capturas]`.
 - Vista en vivo del asistente en el editor: `nucleo/asistente_vivo.ts` (resaltado, Seguir, pasos y deshacer por paso o por encargo).
 - «Proponer mejoras»: `proponer_mejoras` (en `asistente.py`, para los tres chats) no se ejecuta: el encargo termina y la elección vuelve
   como su resultado (`texto_eleccion` en `encargos.py`). Va sola; tarjeta en `sitio/src/mejoras.ts` (editor: `editor/lib/mejoras.ts`).
@@ -191,6 +197,23 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   no pasa por el middleware, y lo que escribe queda en el registro (`mcp_herramienta`). Prueba: `prueba_mcp_permisos.py`. La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
 - Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
+
+## Portada, miniaturas y pantallas
+
+- Portada (`sitio/index.html`, `sitio/css/landing.css` propia y ligera, `sitio/src/paginas/landing.ts` sin `comun.ts`): capturas y video
+  reales en `sitio/img/landing/` (datos de prueba, nunca de usuarios). «Pedir acceso» → `POST /api/acceso` (`api/app/rutas/acceso.py`,
+  tabla de la migración 020, pestaña Administración → Solicitudes). Los botones dicen siempre «Pedir acceso» (acceso por invitación), aunque el registro esté abierto.
+  Prueba: `node sitio/pruebas/prueba_landing.mjs <url> [carpeta]` (escritorio, laptop 125 %, tableta y móvil, claro y oscuro) y
+  `api/pruebas/prueba_acceso.py`.
+- Miniaturas reales de los mapas: el editor saca una vista 3/4 (`capturaMiniatura` en `editor.ts`: sin corte de planta ni ayudas,
+  encuadra lo construido sin el suelo grande ni la vegetación) y `nucleo/miniatura_mapa.ts` la sube (al abrir un mapa sin miniatura,
+  cuando cambia y se queda quieto, y al salir). Servidor: `/api/proyectos/<id>/miniatura` (WebP con Pillow, migración 019). El panel
+  pone el plano solo si no hay. Vistas de las plantillas del sistema: `sitio/img/plantillas/<id>.webp` (misma captura). Pruebas:
+  `api/pruebas/prueba_miniaturas.py` y `node sitio/pruebas/prueba_miniaturas_nav.mjs <url>`.
+- Pantallas de laptop (1366×768, 1536×864, 1920×1080 y 16", al 100 % y 125 %): `node sitio/pruebas/prueba_responsive.mjs <url> [carpeta]
+  [tamaño]` recorre el panel (todas las vistas y diálogos) y el editor (barra, cada menú, Ajustes, Atajos, asistente, menú contextual)
+  y avisa de textos cortados, montados o fuera de la pantalla. Las barras flotantes de la vista 3D usan container queries sobre `#vista`
+  (lo que cuenta es el espacio de la vista, no la ventana). `prueba_pantallas.mjs` es la rápida del menú Exportar y la barra lateral.
 
 ## Juegos y carpetas
 
@@ -248,7 +271,7 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   desde `api/app/operaciones.py`, `OO_NUCLEO_URL`) y el editor por WASM (`OOMotor.calcular`/`operar` en `edicion_pro.ts` y `piezas.ts`).
   Excepción decidida por el dueño a la regla del respaldo en TypeScript: aquí no hay copia; sin motor, esas herramientas avisan.
   Una operación nueva: `ejecutar` + `registro.rs` + prueba en `nucleo/src/operaciones/pruebas.rs`. El servicio `puerta` arranca siempre.
-- Historial del servidor y papelera de objetos (migración 019, `api/app/operaciones.py`, rutas `rutas/historial.py`): cada llamada que
+- Historial del servidor y papelera de objetos (migración 021, `api/app/operaciones.py`, rutas `rutas/historial.py`): cada llamada que
   escribe con el motor es un lote (`historial_lotes`/`historial_cambios`); deshacer solo si nadie tocó después esos documentos. El editor
   los muestra en Historial → «Cambios del MCP y del asistente». `si_version` (versión corta por objeto) evita pisar cambios ajenos.
   Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).

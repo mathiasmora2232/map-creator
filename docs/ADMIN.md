@@ -29,6 +29,14 @@ Tabla con rol, estado, **último login**, sesiones abiertas, mapas y **consumo d
 - **Borrar la cuenta…**: pide escribir su correo para confirmar. Borra la cuenta, sus mapas y sus archivos. No se puede deshacer.
 - Abajo, sus sesiones abiertas y sus últimos eventos.
 
+## Solicitudes de acceso
+
+La portada (`/`) tiene un formulario «Pedir acceso» (nombre, correo y para qué lo usaría). Cada solicitud aparece en la pestaña
+*Solicitudes* con un contador de pendientes; si el correo está configurado, a los administradores les llega un aviso con el enlace.
+Para dar de alta a alguien, pulsa **Invitar** (crea un enlace de registro), envíaselo y marca la solicitud como *atendida*; o
+*descártala*. No se guardan duplicados (si alguien la repite, se actualiza su mensaje), un campo trampa frena a los robots y la
+respuesta es siempre la misma, aunque el correo ya tenga cuenta.
+
 ## Registro de actividad
 
 Quién hizo qué y cuándo, con IP y navegador. Filtra por **tipo** (Sesiones, Administración, Plataforma), **qué** (p. ej. «Inicio de

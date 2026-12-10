@@ -93,6 +93,8 @@ def limpiar(permisos: dict | None) -> dict:
 # ───────────── reglas: (métodos, ruta, sección, nivel). La primera que encaja manda. ─────────────
 _L, _E = ("GET", "HEAD"), ("POST", "PUT", "PATCH", "DELETE")
 _R = [
+    # «Pedir acceso» desde la portada: pública (sin sesión), con su propio tope por correo y por IP
+    (_E, r"/api/acceso", None, None),
     # libres: lo que hace falta para ver un mapa que usa assets o texturas (archivo, miniatura, ficha) y el análisis del editor
     (_L, r"/api/biblioteca/(assets/[^/]+(/archivo)?|texturas/.*|opciones)", None, None),
     (_E, r"/api/proyectos/[^/]+/espacio", None, None),
@@ -211,6 +213,9 @@ def evento(metodo: str, ruta: str) -> str | None:
 
 # Textos para el registro del panel (los de sesión están en rutas/cuenta.py → EVENTOS_SESION)
 NOMBRES_EVENTOS = {
+    "acceso_pedido": "Pidió acceso desde la portada", "acceso_con_cuenta": "Pidió acceso (ya tenía cuenta)",
+    "solicitud_atendida": "Marcó una solicitud de acceso como atendida", "solicitud_descartada": "Descartó una solicitud de acceso",
+    "solicitud_pendiente": "Volvió a dejar pendiente una solicitud de acceso",
     "usuario_cambiar": "Cambió el usuario", "usuario_cerrar_sesiones": "Cerró sus sesiones", "usuario_borrar": "Borró la cuenta",
     "mapa_crear": "Creó un mapa", "mapa_papelera": "Mandó un mapa a la papelera", "mapa_restaurar": "Restauró un mapa",
     "mapa_duplicar": "Duplicó un mapa", "mapa_compartir": "Compartió un mapa", "mapa_cambiar_acceso": "Cambió el acceso a un mapa",

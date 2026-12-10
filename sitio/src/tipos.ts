@@ -50,6 +50,8 @@ export interface Proyecto {
   n_miembros: number;
   n_cambios: number;
   acceso_expira?: string | null;
+  /** Vista real del mapa que sube el editor (null: vacío o todavía sin abrir; el panel dibuja un plano). */
+  miniatura?: string | null;
   /** Si el mapa es un nivel de un juego (Panel → Juegos). */
   juego?: { id: string; titulo: string; nivel: number; total: number } | null;
 }
@@ -81,6 +83,8 @@ export interface Miembro {
 
 export type EstadoInvitacion = 'activa' | 'caducada' | 'agotada' | 'revocada';
 
+/** «Pedir acceso» desde la portada (Administración → Solicitudes). */
+export interface SolicitudAcceso { id: string; nombre: string; email: string; mensaje: string; estado: 'pendiente' | 'atendida' | 'descartada'; creado: string; atendida: string | null; atendida_por: string | null }
 export interface Invitacion {
   id: string;
   proyecto_id: string | null;

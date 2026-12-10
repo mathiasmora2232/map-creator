@@ -15,7 +15,7 @@ que dice qué podrá hacer la app con tus permisos de ahora. No hace falta token
 
 - Un solo permiso (`mapas`): el conector puede lo mismo que tú según el panel de administración **en cada momento**. Si un administrador te
   quita «Mapas: editar», deja de poder editar sin tocar nada más; una cuenta suspendida corta todo.
-- Cómo está hecho (`api/app/oauth.py`, migración 020): OAuth 2.1 con descubrimiento (`/.well-known/oauth-protected-resource[/mcp]` y
+- Cómo está hecho (`api/app/oauth.py`, migración 022): OAuth 2.1 con descubrimiento (`/.well-known/oauth-protected-resource[/mcp]` y
   `/.well-known/oauth-authorization-server`), registro dinámico (vueltas https o loopback, límite por IP), PKCE S256 obligatorio,
   `resource` atado a este MCP, código de 10 minutos de un solo uso (reusarlo revoca lo que salió de él), acceso de 1 h y refresco de 60
   días que rota (reusar uno ya cambiado revoca la conexión), revocar (RFC 7009). De los tokens solo se guarda el sha256. Los tokens de
