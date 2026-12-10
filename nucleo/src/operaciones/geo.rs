@@ -314,7 +314,19 @@ pub fn forma(tipo: &str, d: &Valor, cual: &str, op: &OpForma) -> Result<Valor, S
         }
         "estrella" => {
             let k = (o(op.puntas, 5.0).round() as i64).clamp(3, 32) as usize;
-            let ri = (o(op.interno, 45.0) / 100.0).clamp(0.05, 0.95);
+            // interno: proporción del radio exterior, en tanto por uno (0.4) o en % (40); las dos escalas valen y se dicen así
+            let v = o(op.interno, 0.45);
+            let ri = match v {
+                v if v > 0.0 && v <= 1.0 => v,
+                v if v > 1.0 && v <= 100.0 => v / 100.0,
+                _ => {
+                    return Err(format!(
+                        "interno = {}: la proporción del radio, de 0.05 a 0.95 (o en %, de 5 a 95)",
+                        v
+                    ))
+                }
+            }
+            .clamp(0.05, 0.95);
             for j in 0..2 * k {
                 let g = -pi / 2.0 + j as f64 * pi / k as f64;
                 let r = if j % 2 == 1 { rr * ri } else { rr };
@@ -421,13 +433,17 @@ impl Ent {
             None => 0.0,
         };
         let c = sumar(self.p, girar_v([0.0, centro_y, 0.0], self.q));
+        let defo = self.datos.as_ref().and_then(deformacion);
         let mut out = Vec::with_capacity(8);
         for k in 0..8 {
-            let l = [
+            let mut l = [
                 if k & 1 == 1 { 0.5 } else { -0.5 } * self.s[0],
                 if k & 2 == 2 { 0.5 } else { -0.5 } * self.s[1],
                 if k & 4 == 4 { 0.5 } else { -0.5 } * self.s[2],
             ];
+            if let Some(dd) = &defo {
+                l = sumar(l, dd[k]);
+            }
             out.push(sumar(c, girar_v(l, self.q)));
         }
         out
@@ -452,6 +468,33 @@ impl Caja {
     }
 }
 
+/// «deformar caja»: los 8 desplazamientos [dx, dy, dz] (m, ejes propios) de las esquinas, índice = x + 2·y + 4·z (0 = lado menor).
+/// Gemelas: `deformacion` de api/app/espacio.py y `OODeformar` del editor.
+pub fn deformacion(d: &Valor) -> Option<[V3; 8]> {
+    let l = d.de("deformar").lista();
+    if l.len() != 8 {
+        return None;
+    }
+    let mut out = [[0.0; 3]; 8];
+    let mut alguno = false;
+    for (k, e) in l.iter().enumerate() {
+        let v = super::valor::lista_num(e).filter(|v| v.len() == 3)?;
+        out[k] = [v[0], v[1], v[2]];
+        alguno |= v.iter().any(|x| x.abs() > 1e-6);
+    }
+    alguno.then_some(out)
+}
+
+/// Esquinas de un objeto en el mundo (con su deformación), en el orden de `deformacion`.
+pub fn esquinas(e: &Ent) -> Vec<V3> {
+    e.esquinas_o_datos()
+}
+
+/// Caja en los ejes del mundo (mínimo y máximo) de una selección.
+pub fn caja_mundo(ents: &[Ent]) -> Option<(V3, V3)> {
+    caja_en(ents, Q_ID, [0.0; 3]).map(|c| (c.mn, c.mx))
+}
+
 pub fn caja(ents: &[Ent]) -> Option<Caja> {
     let primero = ents.first()?;
     let uno = ents.len() == 1;
@@ -460,6 +503,10 @@ pub fn caja(ents: &[Ent]) -> Option<Caja> {
     } else {
         (Q_ID, [0.0; 3])
     };
+    caja_en(ents, q, o)
+}
+
+fn caja_en(ents: &[Ent], q: Q, o: V3) -> Option<Caja> {
     let mut c = Caja {
         o,
         q,

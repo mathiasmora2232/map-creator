@@ -99,6 +99,18 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 
 ## Construcción (editor)
 
+- Clasificar objetos: `espacio.clase` (por tipo; catálogo por su categoría; modelos por el `uso` de su ficha en `biblioteca_assets`), nunca
+  por las palabras del nombre (auditoría 2, `docs/mcp/AUDITORIA_2.md`). Los modelos se nombran por su asset (`Mapa.assets`). El revisor
+  no avisa de uniones de muros con muros, torres o piezas de muralla (`union_valida`), da cada par una vez y calla lo marcado con
+  `marcar_intencional` (`props.revision_ok`). Pruebas: `prueba_espacio.py` y `prueba_mcp_mejoras.py`.
+- Capas y grupos solos: `api/app/ordenar.py` (plan sin escribir → operaciones del motor). `construir` y `colocar_asset` ordenan lo
+  nuevo en el mismo lote; `ordenar_mapa` ordena un mapa entero (sin forzar, solo lo de «General» y lo que no está en un grupo).
+- Deformar caja: `datos.deformar` = 8 desplazamientos [dx, dy, dz] de las esquinas (índice x + 2·y + 4·z, ejes propios). Gemelas:
+  `geo::deformacion` (motor), `espacio.deformacion`/`esquinas` (Python). El motor tiene además espejo, duplicar_circulo, restar,
+  inclinar, seleccionar, alinear y distribuir (`nucleo/src/operaciones/mas.rs`), y `"ids": "$N"` encadena con el resultado de otra.
+- Historial: lo que guarda el editor por `/api/db` (objetos, grupos, capas) también es un lote (`OPS.apuntar_editor`, migración 023):
+  se juntan las escrituras seguidas de una persona (4 s); `X-OO-Via` (asistente) y `X-OO-Paso` (nombre del paso) los pone `local.ts`.
+  Al actualizar una copia de pieza se conservan los ids (`rehacer_copia`, `props.pieza.po`).
 - Huecos de escalera: `abrirHuecos` (`escaleras.ts`) los repasa siempre que se arma el mapa, venga la pieza de donde venga. Las losas se
   recortan con `OORecorte` (`editor/lib/recorte.ts`, empaquetado con `polygon-clipping`): no metas agujeros a mano en la forma.
 - Escalera nueva (`escalera` con `v: 2`, `docs/DISENO_ESCALERAS.md`): cuentas en `construccion/escalera_plan.ts` (presets, tramos ≤ 16,

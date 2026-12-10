@@ -1112,6 +1112,7 @@ MEDIDAS = [
     (r"silla|taburete|chair", "alto", .4, 1.6), (r"mesa|escritorio|table|desk", "alto", .3, 1.4), (r"banco|banca|bench", "alto", .3, 1.6),
     (r"coche|carro|auto|sedan|mustang|car\b|camaro|taxi", "largo", 2.5, 6.5), (r"camion|truck|autobus|bus\b", "largo", 4.5, 20), (r"moto\b|motocicleta|bicicleta|bici\b", "largo", 1.2, 2.8),
     (r"puerta|door", "alto", 1.7, 5), (r"farola|poste|lamp ?post", "alto", 2, 14), (r"arbol|pino|palmera|tree", "alto", 1, 40), (r"persona|personaje|human", "alto", .8, 2.3),
+    (r"brasero|pebetero|antorcha|candelabro|hoguera|fogata", "alto", .2, 3.5),
     (r"casa|house", "alto", 2.3, 18), (r"botella|taza|vaso|lata|bottle", "alto", .04, .6), (r"semaforo", "alto", 1.5, 8), (r"barril", "alto", .4, 1.6), (r"cama\b|bed\b", "largo", 1.2, 2.6),
 ]
 _NO_MEDIR = re.compile(r"juguete|miniatura|maqueta|gigante|llavero|toy|giant|casa (?:de )?(?:muneca|perro|pajaro)|caseta|casita|casa del arbol|parada|garaje|llave|letrero|cartel|senal|lavado|lavadero|taller")
@@ -1132,12 +1133,15 @@ def medida_rara(nombre: str, tam) -> str | None:
     if _NO_MEDIR.search(n):
         return None
     n = re.split(r"\b(?:de|del|con|para|of|with)\b", n)[0]     # lo que es: «teléfono de escritorio» es un teléfono
-    for pal, que, lo, hi in MEDIDAS:
-        if re.search(r"\b(?:%s)(?:s|es)?\b" % pal, n):
-            v = tam[1] if que == "alto" else max(tam[0], tam[2])
-            if v < lo * 0.85 or v > hi * 1.15:
-                return "mide %.2f m de %s y lo normal es entre %g y %g m" % (v, que, lo, hi)
-            return None
+    # manda la palabra que sale primero: «brasero sobre poste» es un brasero, no un poste
+    hallados = [(mt.start(), pal, que, lo, hi) for pal, que, lo, hi in MEDIDAS for mt in [re.search(r"\b(?:%s)(?:s|es)?\b" % pal, n)] if mt]
+    if not hallados:
+        return None
+    _pos, _pal, que, lo, hi = min(hallados, key=lambda h: h[0])
+    v = tam[1] if que == "alto" else max(tam[0], tam[2])
+    # margen amplio: un objeto de juego puede ser algo más grande o más chico que el real sin estar mal
+    if v < lo * 0.6 or v > hi * 1.6:
+        return "mide %.2f m de %s y lo normal es entre %g y %g m" % (v, que, lo, hi)
     return None
 
 

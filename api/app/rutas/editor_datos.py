@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
 from .. import config, db
+from .. import operaciones as OPS
 from ..seguridad import exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(tags=["editor"])
@@ -71,8 +72,28 @@ async def _tras_escribir(con, pid, col):
     await con.execute("UPDATE proyectos SET actualizado = now() WHERE id = $1 AND actualizado < now() - interval '30 seconds'", pid)
 
 
-async def _poner(pid, col, doc, datos, usuario_id):
+def _origen(request: Request | None) -> tuple[str, str]:
+    """(via, paso) del historial: el editor dice si escribe su asistente (X-OO-Via) y qué paso es (X-OO-Paso, el texto de Deshacer)."""
+    if request is None:
+        return "editor", ""
+    from urllib.parse import unquote
+    return (request.headers.get("x-oo-via") or "editor").strip().lower()[:20], unquote(request.headers.get("x-oo-paso") or "")[:80]
+
+
+async def _historial(con, pid, col, doc, despues, usuario_id, request: Request | None, antes=...):
+    """Apunta la escritura en el historial (lotes del editor) si es de un mapa. `antes` ya leído, o se lee aquí."""
+    if col not in OPS.COLECCIONES_HISTORIAL:
+        return
+    if antes is ...:
+        crudo = await con.fetchval("SELECT datos FROM documentos WHERE proyecto_id = $1 AND coleccion = $2 AND doc_id = $3 FOR UPDATE", pid, col, doc)
+        antes = json.loads(crudo) if crudo is not None else None
+    via, paso = _origen(request)
+    await OPS.apuntar_editor(con, pid, usuario_id, col, doc, antes, despues, via, paso)
+
+
+async def _poner(pid, col, doc, datos, usuario_id, request: Request | None = None):
     async with db.pool.acquire() as con, con.transaction():
+        await _historial(con, pid, col, doc, datos, usuario_id, request)
         await con.execute(
             "INSERT INTO documentos (proyecto_id, coleccion, doc_id, datos, actualizado_por) VALUES ($1, $2, $3, $4, $5) "
             "ON CONFLICT (proyecto_id, coleccion, doc_id) DO UPDATE SET datos = excluded.datos, actualizado = now(), "
@@ -107,7 +128,7 @@ async def poner(col: str, doc: str, request: Request, usuario=Depends(usuario_ac
     _validar(col, doc)
     pid = _proyecto(request)
     await exigir_rol(pid, usuario, escritura=True)
-    await _poner(pid, col, doc, await _cuerpo_json(request), usuario["id"])
+    await _poner(pid, col, doc, await _cuerpo_json(request), usuario["id"], request)
     return {"id": doc}
 
 
@@ -123,6 +144,7 @@ async def actualizar(col: str, doc: str, request: Request, usuario=Depends(usuar
         if actual is None:
             raise HTTPException(400, {"error": "no existe", "code": "invalid_argument"})
         nuevo = fusionar(json.loads(actual), cambios)
+        await _historial(con, pid, col, doc, nuevo, usuario["id"], request, json.loads(actual))
         await con.execute("UPDATE documentos SET datos = $4, actualizado = now(), actualizado_por = $5 "
                           "WHERE proyecto_id = $1 AND coleccion = $2 AND doc_id = $3",
                           pid, col, doc, json.dumps(nuevo, ensure_ascii=False), usuario["id"])
@@ -136,6 +158,7 @@ async def borrar(col: str, doc: str, request: Request, usuario=Depends(usuario_a
     pid = _proyecto(request)
     await exigir_rol(pid, usuario, escritura=True)
     async with db.pool.acquire() as con, con.transaction():
+        await _historial(con, pid, col, doc, None, usuario["id"], request)
         hecho = await con.execute("DELETE FROM documentos WHERE proyecto_id = $1 AND coleccion = $2 AND doc_id = $3", pid, col, doc)
         if hecho != "DELETE 0":
             await _tras_escribir(con, pid, col)

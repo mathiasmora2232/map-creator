@@ -290,5 +290,120 @@ o = E.objeto("p", {"tipo": "fundacion", "datos": {"x": 0, "z": 0, "giroY": 90, "
 xs, zs = [p[0] for p in o["contorno"]], [p[1] for p in o["contorno"]]
 ok(abs(max(xs) - min(xs) - 2) < 1e-6 and abs(max(zs) - min(zs) - 8) < 1e-6, "una plataforma polígono escala a su caja y gira 90° (2 × 8 m)", o["contorno"])
 
+# ── mcp-mejoras y auditoría 2 ──
+from app import ordenar as ORD   # noqa: E402
+
+
+def mapa_crudo(docs, assets=None, fichas=None):
+    """docs = {id: (tipo, datos, props)} tal cual (sin catálogo)."""
+    c = {i: {"mapa": "m", "accion": "agregar", "id_objeto": i, "tipo": t, "datos": dict({"y": 0, "giroY": 0}, **d), "props": dict(pr or {})}
+         for i, (t, d, pr) in docs.items()}
+    return E.Mapa("m", c, {}, {"m": {"ancho": 200, "largo": 200}}, assets or {}, fichas or {})
+
+
+# los modelos importados se nombran por su asset, no por su id
+m = mapa_crudo({"b": ("modelo:as-52cd63ebd059", {"x": 0, "z": 0, "sx": 0.6, "sy": 1.34, "sz": 0.6}, {})},
+               {"as-52cd63ebd059": {"tipo": "modelo", "nombre": "Brasero de hierro"}})
+ok(E.nombre(m.objetos["b"]) == "Brasero de hierro" and m.nombre_doc("b") == "Brasero de hierro", "un modelo sale con el nombre de su asset", E.nombre(m.objetos["b"]))
+ok(not [p for p in E.revisar(m)["pendiente"] if p["clase"] == "tamano"], "un brasero de 1,34 m no es irreal")
+ok(M.medida_rara("Brasero sobre poste", [0.5, 1.34, 0.5]) is None, "manda la primera palabra: un brasero sobre poste no se mide como poste")
+ok(M.medida_rara("Silla", [0.5, 3.2, 0.5]) is not None and M.medida_rara("Silla", [0.5, 1.9, 0.5]) is None, "los rangos aguantan un margen, pero no lo absurdo")
+
+# muros que entran en torres o en otros muros: uniones, no choques; y cada par sale una vez
+torre = ("proc:cilindro", {"x": 0, "z": 0, "sx": 4, "sy": 10, "sz": 4}, {"nombre": "Torre norte"})
+docs = {"t": torre, "m1": ("muro", {"x": 4, "z": 0, "sx": 6, "sy": 6, "sz": 1}, {}), "m2": ("muro", {"x": 0, "z": 4, "sx": 6, "sy": 6, "sz": 1, "giroY": 90}, {}),
+        "c1": ("objeto:caja", {"x": 20, "z": 0, "sx": 2, "sy": 1, "sz": 2}, {"nombre": "Caja"}), "c2": ("objeto:caja", {"x": 20.5, "z": 0, "sx": 2, "sy": 1, "sz": 2}, {"nombre": "Caja"})}
+r = E.revisar(mapa_crudo(docs))
+meten = [p for p in r["pendiente"] if p["clase"] == "se_meten"]
+ok(not [p for p in meten if "t" in (p["id"], p.get("con"))], "un muro que entra en una torre no es un choque", meten)
+ok(len(meten) == 1 and {meten[0]["id"], meten[0]["con"]} == {"c1", "c2"}, "dos cajas metidas sí, y una sola vez (no A-B y B-A)", meten)
+
+# marcar como intencional: se calla, se guarda en el objeto y se puede desmarcar
+mm = mapa_crudo(docs)
+marcas = E.marcas_nuevas(mm, [{"clase": "se_meten", "id": "c2", "con": "c1"}])
+ok(marcas == {"c2": ["se_meten:c1"]}, "marcar guarda la marca en props.revision_ok", marcas)
+docs2 = dict(docs, c2=(docs["c2"][0], docs["c2"][1], {"nombre": "Caja", "revision_ok": marcas["c2"]}))
+r2 = E.revisar(mapa_crudo(docs2))
+ok(not [p for p in r2["pendiente"] if p["clase"] == "se_meten"] and r2["intencionales"] == 1, "lo marcado ya no sale (y se cuenta)", r2["pendiente"])
+ok(E.marcas_nuevas(mapa_crudo(docs2), [{"clase": "se_meten", "id": "c1", "con": "c2"}], desmarcar=True) == {"c1": [], "c2": []},
+   "desmarcar lo quita, se haya marcado desde el lado que sea")
+
+# analizar cuenta TODO (los mismos objetos que ver_mapa) y por tipo, no por palabras del nombre
+docs3 = {"m1": ("muro", {"x": 0, "z": 0, "sx": 6, "sy": 3, "sz": 0.2}, {}),
+         **{"v%d" % k: ("ventana", {"x": k, "z": 0, "sx": 1, "sy": 1, "sz": 0.2, "muro": "m1"}, {}) for k in range(3)},
+         "p1": ("puerta", {"x": -2, "z": 0, "sx": 0.9, "sy": 2.1, "sz": 0.2, "muro": "m1"}, {}),
+         "veg": ("vegetacion", {"x": 10, "z": 10, "plantas": [[1, 1], [2, 2]]}, {}),
+         "falsa": ("modelo:as-1", {"x": 5, "z": 5, "sx": 0.5, "sy": 1.3, "sz": 0.5}, {"nombre": "Brasero puerta test"}),
+         "baculo": ("modelo:as-2", {"x": 6, "z": 6, "sx": 0.2, "sy": 1.8, "sz": 0.2}, {"nombre": "Ventana baculo"}),
+         "lampara": ("modelo:as-3", {"x": 7, "z": 7, "sx": 0.3, "sy": 0.5, "sz": 0.3}, {})}
+m3 = mapa_crudo(docs3, {"as-1": {"nombre": "Brasero"}, "as-2": {"nombre": "Báculo"}, "as-3": {"nombre": "Lámpara"}},
+                {"as-1": {"uso": "decoracion", "categoria": "general"}, "as-2": {"uso": "", "categoria": "general"}, "as-3": {"uso": "iluminacion"}})
+a = E.analizar(m3)
+ok(a["objetos"] == len(docs3) == a["medidos"]["con_volumen"] + a["medidos"]["sin_volumen"], "el total de analizar cuadra con todos los objetos (ver_mapa)", a["objetos"])
+c = a["construccion"]
+ok(c["ventanas"] == 3 and c["puertas"] == 1, "puertas y ventanas por su tipo: «Brasero puerta test» y «Ventana baculo» no cuentan", c)
+ok(a["vegetacion"] == 1 and a["plantas_pintadas"] == 2 and a["luces"]["cantidad"] == 1, "la vegetación pintada y una lámpara (por el uso de su ficha) cuentan",
+   (a["vegetacion"], a["luces"]))
+ok(not [p for p in E.revisar(m3)["pendiente"] if p["clase"] == "tamano" and p["id"] == "falsa"],
+   "el tamaño se mide por lo que es (un brasero), no por la etiqueta «puerta»")
+
+# deformar caja: la caja del objeto (choques, apoyos, medidas) cuenta las esquinas movidas, también en altura
+d = {"x": 0, "y": 0, "z": 0, "sx": 6, "sy": 3, "sz": 0.2, "giroY": 0, "deformar": [[0, 0, 0]] * 7 + [[0.5, 1, 0]]}
+o = E.objeto("m", {"tipo": "muro", "datos": d})
+ok(abs(o["y1"] - 4) < 1e-9 and o.get("deformado") and abs(max(p[0] for p in o["huella"]) - 3.5) < 1e-9, "un muro deformado mide hasta donde llega su esquina", (o["y1"], o["huella"]))
+esq = E.esquinas("muro", d)
+ok([round(c, 3) for c in esq[7]] == [3.5, 4, 0.1] and [round(c, 3) for c in esq[0]] == [-3, 0, -0.1], "esquinas en el mismo orden que el motor (x + 2·y + 4·z)", esq)
+ok(E.deformacion({"deformar": [[0, 0, 0]] * 8}) is None, "sin desplazamientos no hay deformación")
+
+# ordenar: capas por tipo y una torre agrupada con lo que tiene encima y dentro
+docs4 = {"t": ("proc:cilindro", {"x": 0, "z": 0, "sx": 6, "sy": 10, "sz": 6}, {"nombre": "Torre norte"}),
+         "tt": ("techo", {"x": 0, "y": 10, "z": 0, "sx": 6, "sz": 6}, {}),
+         "mesa": ("objeto:mesa", {"x": 1, "z": 1, "sx": 1, "sy": 0.8, "sz": 1}, {}),
+         "m1": ("muro", {"x": 10, "z": 0, "sx": 8, "sy": 5, "sz": 1}, {}), "m2": ("muro", {"x": 18, "z": 0, "sx": 8, "sy": 5, "sz": 1}, {}),
+         "pm": ("puerta", {"x": 18, "z": 0, "sx": 1, "sy": 2, "sz": 1, "muro": "m2"}, {}),
+         "luz": ("luz", {"x": 30, "z": 30}, {}), "arbol": ("vegetacion", {"x": 40, "z": 40, "plantas": [[0, 0]]}, {}),
+         "barril": ("objeto:barril", {"x": 30, "z": -30, "sx": 0.6, "sy": 0.9, "sz": 0.6}, {})}
+m4 = mapa_crudo(docs4)
+pl = ORD.plan(m4)
+cap = pl["capas"]
+ok(cap.get("m1") == "Murallas" and cap.get("pm") == "Murallas" and cap.get("luz") == "Luces" and cap.get("arbol") == "Terreno", "capas por tipo", cap)
+ok(cap.get("mesa") == "Interiores" and cap.get("barril") == "Decoración", "lo que está dentro de la torre es interior; lo de fuera, decoración", cap)
+gs = {g["nombre"]: set(g["ids"]) for g in pl["grupos"]}
+ok(gs.get("Torre norte") == {"t", "tt", "mesa"} and gs.get("Muralla") == {"m1", "m2", "pm"}, "la torre se agrupa con su techo y lo de dentro; la muralla con su puerta", gs)
+ops = ORD.operaciones_de(pl, {})
+ok(ops[0]["op"] == "crear_capa" and any(o["op"] == "agrupar" for o in ops), "el plan se escribe como operaciones del motor", ops[:2])
+ok(ORD.plan(m4, agrupados={"t", "tt", "mesa", "m1", "m2", "pm"})["grupos"] == [], "no toca lo que ya está en un grupo")
+docs5 = {k: (t, d, dict(pr, **{})) for k, (t, d, pr) in docs4.items()}
+c5 = {i: {"mapa": "m", "accion": "agregar", "id_objeto": i, "tipo": t, "capa": "Mía", "datos": dict({"y": 0, "giroY": 0}, **d), "props": pr}
+      for i, (t, d, pr) in docs5.items()}
+ok(ORD.plan(E.Mapa("m", c5, {}, {}))["capas"] == {}, "sin forzar no cambia de capa lo que alguien ya ordenó")
+pc = ORD.plan_creacion(m4, ["m1", "m2", "pm"], {})
+ok([g["nombre"] for g in pc["grupos"]] == ["Muralla"] and set(pc["grupos"][0]["ids"]) == {"m1", "m2", "pm"}, "al construir, lo construido va en un grupo", pc["grupos"])
+pc2 = ORD.plan_creacion(m4, ["pm"], {"g1": {"nombre": "Muralla", "miembros": ["nm1", "nm2"]}})
+ok(pc2["grupos"] == [{"nombre": "Muralla", "ids": ["m1", "m2", "pm"]}], "una puerta nueva entra en el grupo de su pared", pc2["grupos"])
+
+# auditoría 2, alto 5: límites por los bordes, no por los centros (plataforma de x = −25 a 5)
+m5 = mapa_crudo({"p": ("fundacion", {"x": -10, "z": 0, "sx": 30, "sy": 0.5, "sz": 4}, {})})
+ok(E.limites(m5)["x"] == [-25, 5], "límites de lo construido por sus bordes (−25 a 5)", E.limites(m5))
+# alto 6: la zona analizada abarca lo construido aunque se salga del suelo base
+c6 = {"a": {"mapa": "m", "accion": "agregar", "id_objeto": "a", "tipo": "objeto:caja", "datos": {"x": 50, "y": 0, "z": 60, "sx": 2, "sy": 1, "sz": 2}, "props": {}}}
+a6 = E.analizar(E.Mapa("m", c6, {}, {"m": {"ancho": 35, "largo": 49}}))
+ok(a6["zona_analizada"]["x"][1] >= 51 and a6["zona_analizada"]["z"][1] >= 61 and a6["area_m2"] > 35 * 49,
+   "analizar mira lo construido, no solo el suelo base", a6["zona_analizada"])
+ok("modelos_unicos" in a6["rendimiento"] and "copias_de_modelos" in a6["rendimiento"], "alto 7: modelos_unicos y copias_de_modelos")
+# alto 9: una estrella no choca con lo que solo toca su envolvente; torreta sobre campanario es una unión
+estrella = [[0, -3], [0.7, -1], [2.9, -0.9], [1.1, 0.4], [1.8, 2.4], [0, 1.2], [-1.8, 2.4], [-1.1, 0.4], [-2.9, -0.9], [-0.7, -1]]
+d9 = {"s": ("fundacion", {"x": 0, "z": 0, "forma": "poligono", "sx": 5.8, "sz": 5.4, "elevacion": 1, "puntos": estrella}, {}),
+      "c": ("objeto:caja", {"x": 1.6, "z": -2.2, "sx": 0.8, "sy": 1, "sz": 0.8}, {"nombre": "Caja"})}
+r9 = E.revisar(mapa_crudo(d9))
+ok(not [p for p in r9["pendiente"] if p["clase"] == "se_meten"], "una caja en el hueco entre dos puntas de una estrella no choca", r9["pendiente"])
+P9 = mapa_crudo(d9).objetos["s"]["contorno"]
+caja = lambda x, z: [(x - .4, z - .4), (x + .4, z - .4), (x + .4, z + .4), (x - .4, z + .4)]  # noqa: E731
+ok(not E._tocan(caja(1.6, -2.2), P9) and E._tocan(caja(0, 0), P9), "solape con la forma real: fuera entre las puntas no, en el centro sí")
+ok(len(P9) == 10, "la huella real de la estrella tiene sus 10 puntos (no el pentágono de la envolvente)")
+d9c = {"cp": ("proc:cilindro", {"x": 0, "z": 0, "sx": 4, "sy": 12, "sz": 4}, {"nombre": "Campanario"}),
+       "tt": ("proc:cilindro", {"x": 0, "y": 10, "z": 0, "sx": 3, "sy": 4, "sz": 3}, {"nombre": "Torreta"})}
+ok(not [p for p in E.revisar(mapa_crudo(d9c))["pendiente"] if p["clase"] == "se_meten"], "una torreta sobre un campanario no es un choque")
+
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)
