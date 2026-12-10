@@ -19,7 +19,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -336,6 +336,53 @@ pub unsafe extern "C" fn personaje(
         core::str::from_utf8(core::slice::from_raw_parts(nombre, nn)).unwrap_or("Personaje")
     };
     match nucleo::personaje::glb_de_json(json, paso_um as f64 / 1e6, nombre) {
+        Ok(v) => {
+            *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = v;
+            0
+        }
+        Err(_) => 4,
+    }
+}
+
+/// Exporta un personaje para juegos desde sus parámetros: reducido a `triangulos` (0 = sin reducir), con LODs si `banderas & 1`,
+/// una malla con submallas, el color horneado en una textura, pies en y = 0, 9 animaciones y sus datos de juego. `formato`: 0 GLB,
+/// 1 FBX (textura dentro), 3 .unitypackage (FBX Humanoid, textura, personaje.json e importador). El archivo queda como el último
+/// convertido. Devuelve 0 si fue bien, 1 si el formato no existe y 4 si el JSON no vale.
+///
+/// # Safety
+/// Los punteros tienen que ser memoria válida del módulo (reservada con `reservar`); solo desde el hilo del editor.
+#[no_mangle]
+pub unsafe extern "C" fn personaje_exportar(
+    p: *const u8,
+    n: usize,
+    nombre: *const u8,
+    nn: usize,
+    formato: u32,
+    triangulos: u32,
+    banderas: u32,
+) -> u32 {
+    use nucleo::personaje::{juego::Opciones, unity};
+    let json = if n == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(p, n)
+    };
+    let nombre = if nn == 0 {
+        ""
+    } else {
+        core::str::from_utf8(core::slice::from_raw_parts(nombre, nn)).unwrap_or("Personaje")
+    };
+    let f = match formato {
+        0 => unity::Formato::Glb,
+        1 => unity::Formato::Fbx,
+        3 => unity::Formato::UnityPackage,
+        _ => return 1,
+    };
+    let o = Opciones {
+        triangulos: triangulos as usize,
+        lods: banderas & 1 != 0,
+    };
+    match unity::desde_json(if json.is_empty() { b"{}" } else { json }, nombre, f, &o) {
         Ok(v) => {
             *core::ptr::addr_of_mut!(ULTIMO_CONVERTIDO) = v;
             0

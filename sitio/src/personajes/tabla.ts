@@ -26,7 +26,14 @@ export const OPCION: Record<string, string> = {
   gafas: 'Gafas', gafas_sol: 'Gafas de sol', guantes: 'Guantes', cinturon: 'Cinturón', bufanda: 'Bufanda', mochila: 'Mochila'
 };
 
-export const ANIMACIONES: Record<string, string> = { quieto: 'Quieto', caminar: 'Caminar', correr: 'Correr', sentarse: 'Sentado', saludar: 'Saludar' };
+export const ANIMACIONES: Record<string, string> = { quieto: 'Quieto', caminar: 'Caminar', correr: 'Correr', sentarse: 'Sentado', saludar: 'Saludar',
+  atacar: 'Atacar', lanzar_hechizo: 'Hechizo', golpeado: 'Golpeado', morir: 'Morir' };
+/** Las que se hacen una vez (en la vista se repiten con una pausa). */
+export const UNA_VEZ = ['atacar', 'lanzar_hechizo', 'golpeado', 'morir'];
+/** Roles de juego (la lista válida sale de parametros.json → juego.roles). */
+export const ROLES: Record<string, string> = { npc: 'NPC', enemigo: 'Enemigo', jefe: 'Jefe', aliado: 'Aliado', jugador: 'Jugador' };
+/** Calidad al exportar: triángulos del LOD0 (0 = sin reducir). */
+export const CALIDADES: [number, string][] = [[30000, 'Alta · 30 000'], [20000, 'Media · 20 000'], [10000, 'Baja · 10 000'], [0, 'Sin reducir']];
 
 /** Zonas de ropa en el orden en que se muestran. */
 export const ZONAS: [string, string][] = [['torso', 'Torso'], ['abrigo', 'Encima'], ['chaleco', 'Chaleco'], ['piernas', 'Piernas'], ['pies', 'Pies'],

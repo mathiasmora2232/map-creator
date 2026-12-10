@@ -32,6 +32,8 @@ const Z: V3 = [0.0, 0.0, 1.0];
 pub struct Clip {
     pub nombre: &'static str,
     pub duracion: f64,
+    /// se repite (quieto, caminar, correr, sentarse, saludar) o se hace una vez (atacar, lanzar_hechizo, golpeado, morir)
+    pub bucle: bool,
     /// por fotograma: rotación local de cada hueso
     pub rot: Vec<Vec<Q>>,
     /// por fotograma: posición local de Hips
@@ -118,8 +120,44 @@ fn muestrear(
     Clip {
         nombre,
         duracion,
+        bucle: true,
         rot,
         hips,
+    }
+}
+
+/// Como [`muestrear`] pero de una vez: `t` va de 0 a 1 incluido y el último fotograma es la pose final (morir termina en el suelo).
+fn una_vez(nombre: &'static str, duracion: f64, e: &Esqueleto, f: impl Fn(f64, &mut Pose)) -> Clip {
+    let n = (duracion * 30.0).round().max(2.0) as usize;
+    let mut rot = Vec::with_capacity(n + 1);
+    let mut hips = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let mut p = Pose::nueva(e);
+        f(i as f64 / n as f64, &mut p);
+        rot.push(p.q);
+        hips.push(p.hips);
+    }
+    Clip {
+        nombre,
+        duracion,
+        bucle: false,
+        rot,
+        hips,
+    }
+}
+
+/// Curva suave de 0 a 1 entre `a` y `b` (0 antes, 1 después).
+fn suave(t: f64, a: f64, b: f64) -> f64 {
+    let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Sube y baja: 0 en `a`, 1 en `pico`, 0 en `b`.
+fn campana(t: f64, a: f64, pico: f64, b: f64) -> f64 {
+    if t <= pico {
+        suave(t, a, pico)
+    } else {
+        1.0 - suave(t, pico, b)
     }
 }
 
@@ -234,6 +272,88 @@ pub fn clips(e: &Esqueleto) -> Vec<Clip> {
         for &h in &PIERNA {
             p.gira(h, X, 2.5);
         }
+    }));
+
+    // atacar: golpe con el brazo derecho (carga atrás, golpea hacia delante y vuelve), con el torso acompañando
+    v.push(una_vez("atacar", 1.0, e, |t, p| {
+        base(e, &x, p, 32.0);
+        let carga = campana(t, 0.0, 0.3, 0.45);
+        let golpe = campana(t, 0.3, 0.48, 0.95);
+        let r = 1;
+        p.gira(BRAZO[r], X, 40.0 * carga - 85.0 * golpe);
+        p.gira(BRAZO[r], Z, -20.0 * golpe);
+        p.gira(ANTEBRAZO[r], x.codo[r], 70.0 * carga - 50.0 * golpe);
+        p.gira(BRAZO[0], X, -25.0 * golpe);
+        p.gira(UPPER_CHEST, Y, 18.0 * carga - 22.0 * golpe);
+        p.gira(SPINE, X, 8.0 * golpe);
+        p.gira(HIPS, Y, 6.0 * carga - 8.0 * golpe);
+        for l in 0..2 {
+            p.gira(MUSLO[l], X, -12.0 * golpe * if l == 0 { 1.0 } else { -0.3 });
+            p.gira(PIERNA[l], X, 14.0 * golpe);
+        }
+        p.hips[1] -= 0.02 * u * golpe;
+    }));
+
+    // lanzar un hechizo: junta las manos delante, las lleva atrás y las empuja hacia delante con las palmas abiertas
+    v.push(una_vez("lanzar_hechizo", 1.4, e, |t, p| {
+        base(e, &x, p, 30.0);
+        let junta = campana(t, 0.0, 0.35, 0.55);
+        let empuja = campana(t, 0.45, 0.62, 1.0);
+        for l in 0..2 {
+            let s = signo(l);
+            p.gira(BRAZO[l], Z, s * 30.0 * (junta + empuja)); // deshace parte del bajar
+            p.gira(BRAZO[l], X, -55.0 * junta - 80.0 * empuja);
+            p.gira(BRAZO[l], Y, -s * 25.0 * junta);
+            p.gira(ANTEBRAZO[l], x.codo[l], 70.0 * junta - 60.0 * empuja);
+            p.gira(MANO[l], x.dedo[l], -30.0 * empuja);
+        }
+        p.gira(SPINE, X, -6.0 * junta + 10.0 * empuja);
+        p.gira(HEAD, X, -4.0 * junta + 6.0 * empuja);
+        p.gira(MUSLO[0], X, -10.0 * empuja);
+        p.gira(PIERNA[0], X, 12.0 * empuja);
+        p.gira(PIERNA[1], X, 8.0 * empuja);
+        p.hips[1] -= 0.015 * u * empuja;
+        p.hips[2] += 0.02 * u * empuja;
+    }));
+
+    // golpeado: el torso y la cabeza se van atrás de golpe, los brazos se abren, y vuelve a la pose de quieto
+    v.push(una_vez("golpeado", 0.6, e, |t, p| {
+        base(e, &x, p, 32.0);
+        let k = campana(t, 0.0, 0.18, 1.0);
+        p.gira(SPINE, X, -10.0 * k);
+        p.gira(CHEST, X, -8.0 * k);
+        p.gira(HEAD, X, -14.0 * k);
+        p.gira(HEAD, Z, 6.0 * k);
+        for l in 0..2 {
+            let s = signo(l);
+            p.gira(BRAZO[l], Z, s * 18.0 * k);
+            p.gira(ANTEBRAZO[l], x.codo[l], 25.0 * k);
+            p.gira(PIERNA[l], X, 10.0 * k);
+        }
+        p.hips[2] -= 0.04 * u * k;
+        p.hips[1] -= 0.015 * u * k;
+    }));
+
+    // morir: se le doblan las rodillas y cae de espaldas; termina tumbado boca arriba (cadera a la altura del grosor del cuerpo)
+    let alto = e.pos[HIPS][1];
+    let suelo = 0.11 * u;
+    v.push(una_vez("morir", 1.8, e, |t, p| {
+        base(e, &x, p, 30.0);
+        let dobla = suave(t, 0.0, 0.35);
+        let cae = suave(t, 0.25, 0.8);
+        let rebote = campana(t, 0.8, 0.86, 0.95);
+        p.gira(HIPS, X, -88.0 * cae);
+        p.gira(SPINE, X, 10.0 * dobla * (1.0 - cae));
+        p.gira(HEAD, X, -18.0 * cae + 6.0 * rebote);
+        for l in 0..2 {
+            let s = signo(l);
+            p.gira(MUSLO[l], X, -40.0 * dobla * (1.0 - cae) - 8.0 * cae);
+            p.gira(PIERNA[l], X, 70.0 * dobla * (1.0 - cae) + 6.0 * cae);
+            p.gira(BRAZO[l], Z, s * (20.0 * dobla + 45.0 * cae));
+            p.gira(ANTEBRAZO[l], x.codo[l], 20.0 * cae);
+        }
+        p.hips[1] = alto - (alto - suelo) * (0.18 * dobla * (1.0 - cae) + cae) + 0.01 * u * rebote;
+        p.hips[2] -= 0.12 * u * cae;
     }));
     v
 }

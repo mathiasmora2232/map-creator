@@ -62,5 +62,6 @@
     ["bufanda", "cuello", "#b23a48", "bufanda"],
     ["mochila", "espalda", "#3c4a3a", "mochila"]
   ],
-  "animaciones": ["quieto", "caminar", "correr", "sentarse", "saludar"]
+  "juego": {"roles": ["npc", "enemigo", "jefe", "aliado", "jugador"], "vida": [1, 100000, 100]},
+  "animaciones": ["quieto", "caminar", "correr", "sentarse", "saludar", "atacar", "lanzar_hechizo", "golpeado", "morir"]
 }
