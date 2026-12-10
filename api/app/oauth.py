@@ -222,7 +222,7 @@ def _volver(q: dict, **params) -> RedirectResponse:
 
 def _pagina(titulo: str, cuerpo: str, status: int = 200, cookie: str | None = None) -> HTMLResponse:
     r = HTMLResponse(f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(titulo)} · Map Creator</title><link rel="stylesheet" href="/sitio/css/sitio.css"><meta name="referrer" content="no-referrer"></head>
+<title>{html.escape(titulo)} · Map Creator</title><link rel="stylesheet" href="/sitio/css/sitio.css"><meta name="referrer" content="same-origin"></head>
 <body><div class="pag-cuenta oauth-pag"><div class="lado-form"><a class="logo" href="/">Map Creator</a><div class="form-caja oauth">{cuerpo}</div></div></div></body></html>""",
                      status, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'",
                                       "X-Robots-Tag": "noindex, nofollow"})
@@ -289,8 +289,12 @@ async def autorizar_respuesta(request: Request):
     form = await request.form()
     q = {k: (str(form.get(k)) if form.get(k) is not None else None) for k in CAMPOS}
     csrf, cookie = str(form.get("csrf") or ""), request.cookies.get(COOKIE_CSRF) or ""
+    # Defensa principal: el token CSRF de la cookie (SameSite=Strict, no viaja desde otra web) igual al del formulario, y la sesión
+    # (SameSite=Lax, tampoco viaja en un POST desde otra web). El Origin solo se mira si dice uno concreto: «null» lo mandan algunos
+    # navegadores según la política de referer o en un contexto privado, y entonces deciden la cookie y el campo.
     origen = request.headers.get("origin")
-    if not csrf or not hmac.compare_digest(csrf, cookie) or (origen and origen.rstrip("/") != base()):
+    otro_origen = bool(origen) and origen != "null" and origen.rstrip("/") != base()
+    if not csrf or not hmac.compare_digest(csrf, cookie) or otro_origen:
         return _error_pagina("La página caducó o no viene de Map Creator. Vuelve a intentarlo desde la aplicación.", 403)
     u = await usuario_opcional(request)
     if u is None or getattr(request.state, "con_token", False) or not verificado(u):

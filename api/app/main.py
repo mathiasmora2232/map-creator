@@ -60,9 +60,9 @@ async def cabeceras_y_origen(request: Request, siguiente):
         request.scope["path"] = "/mcp/"
     # /mcp/ no entra con cookies, solo con «Authorization: Bearer» (lo exige el SDK), así que el CSRF no aplica: claude.ai llama desde su
     # servidor con «Origin: https://claude.ai» y esta defensa lo cortaba con 403 «permission_denied». Token, registro y revocar de OAuth
-    # los llaman otras webs y clientes y llevan su propia comprobación.
+    # los llaman otras webs y clientes y llevan su propia comprobación; aceptar en /oauth/authorize, también (token CSRF de cookie y campo).
     if request.method not in ("GET", "HEAD", "OPTIONS") and not request.scope["path"].startswith("/mcp/") \
-            and request.scope["path"] not in ("/oauth/token", "/oauth/register", "/oauth/revoke"):
+            and request.scope["path"] not in ("/oauth/token", "/oauth/register", "/oauth/revoke", "/oauth/authorize"):
         origen = request.headers.get("origin")
         if origen and urlparse(origen).netloc != request.headers.get("host"):
             return JSONResponse({"error": "Origen no permitido", "code": "permission_denied"}, 403)
@@ -224,7 +224,7 @@ async def robots():
 async def pagina_invitacion(token: str):
     # Pública: la página pide los datos a /api/invitacion/<token> y ofrece entrar, crear la cuenta o unirse.
     r = _html_versionado(config.DIR_SITIO / "invitacion.html")
-    r.headers["Cache-Control"] = "no-store"; r.headers["Referrer-Policy"] = "no-referrer"
+    r.headers["Cache-Control"] = "no-store"; r.headers["Referrer-Policy"] = "same-origin"
     return r
 
 app.mount("/sitio", StaticFiles(directory=config.DIR_SITIO), name="sitio")
