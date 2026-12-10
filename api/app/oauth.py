@@ -3,7 +3,8 @@
 - Descubrimiento (RFC 9728 y RFC 8414): `/.well-known/oauth-protected-resource[/mcp]` y `/.well-known/oauth-authorization-server[/mcp]`.
   Las direcciones salen de OO_URL_PUBLICA, nunca de la cabecera Host; sin ella OAuth queda apagado (los tokens personales siguen).
 - Registro dinámico (RFC 7591) `POST /oauth/register`: vueltas https o loopback, sin fragmento; límite por IP y hora.
-- `GET /oauth/authorize`: PKCE S256 obligatorio y `resource` = este MCP. Pide entrar (con una cuenta que ya existe) y enseña la pantalla
+- `GET /oauth/authorize`: PKCE S256 obligatorio y `resource` = este MCP (si viene). Las vueltas a la propia máquina valen con cualquier
+  puerto y la vuelta lleva `iss` (RFC 9207). Clientes probados: claude.ai, ChatGPT, Codex y Gemini CLI (prueba_mcp_clientes.py). Pide entrar (con una cuenta que ya existe) y enseña la pantalla
   de permiso; `POST /oauth/authorize` la acepta o la rechaza (token CSRF en cookie + campo, y mismo origen).
 - `POST /oauth/token`: código de 10 minutos y un solo uso (si se reutiliza, se revoca lo que salió de él); acceso de 1 h y refresco de
   60 días que rota (reusar uno ya cambiado revoca la conexión entera).
@@ -34,6 +35,12 @@ RENOVAR = timedelta(days=60)
 CODIGO = timedelta(minutes=10)
 GRACIA_RENOVAR = timedelta(seconds=30)     # dos refrescos casi a la vez (reintento del cliente) no revocan la conexión
 REGISTROS_HORA = 20
+# ChatGPT registra un cliente por cada conexión y lo hace desde los servidores de OpenAI (las mismas IP para todo el mundo): con vueltas
+# solo a estos sitios el límite por IP es mucho mayor. Quien se registre así solo consigue que los códigos vayan a esas webs.
+VUELTAS_CONOCIDAS = ("chatgpt.com", "claude.ai", "claude.com", "gemini.google.com", "vertexaisearch.cloud.google.com")
+REGISTROS_HORA_CONOCIDAS = 500
+_RE_CONOCIDAS = "^https://(" + "|".join(h.replace(".", "\\.") for h in VUELTAS_CONOCIDAS) + ")(:443)?/"
+SCOPES_IGNORADOS = {"offline_access"}     # lo piden algunos clientes para tener refresco: aquí siempre lo hay
 PRE_ACCESO, PRE_RENOVAR, PRE_CODIGO = "mco_", "mcr_", "mcc_"
 COOKIE_CSRF = "mc_oauth_csrf"
 
@@ -84,6 +91,9 @@ def _servidor_doc() -> dict:
             "scopes_supported": [SCOPE], "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"], "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
+            # RFC 9207: la vuelta lleva siempre «iss» (= issuer). Anunciarlo hace que ChatGPT use su vuelta fija y que Gemini CLI y Codex
+            # comprueben de dónde viene el código (si se anuncia, tiene que llegar en todas las vueltas: _volver lo pone siempre).
+            "authorization_response_iss_parameter_supported": True,
             "revocation_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"]}
 
 
@@ -131,6 +141,42 @@ def vuelta_valida(uri: str) -> bool:
         return False
 
 
+def _conocida(uri: str) -> bool:
+    u = urlparse(uri)
+    return u.scheme == "https" and (u.hostname or "") in VUELTAS_CONOCIDAS
+
+
+def _loopback(u) -> bool:
+    if u.scheme != "http" or not u.hostname:
+        return False
+    if u.hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(u.hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def vuelta_registrada(uri: str | None, registradas: list[str]) -> bool:
+    """La vuelta pedida es una de las registradas. En las de la propia máquina (http a localhost o 127.0.0.1) el puerto puede cambiar
+    (RFC 8252 §7.3): Codex y Gemini CLI abren un puerto distinto en cada inicio de sesión."""
+    if not uri:
+        return False
+    if uri in registradas:
+        return True
+    try:
+        u = urlparse(uri)
+    except ValueError:
+        return False
+    if not _loopback(u) or u.fragment or u.username or u.password:
+        return False
+    for r in registradas:
+        v = urlparse(r)
+        if _loopback(v) and v.hostname == u.hostname and v.path == u.path and v.query == u.query:
+            return True
+    return False
+
+
 def _ip(request: Request) -> str:
     return ip_cliente(request) or (request.client.host if request.client else "") or "?"
 
@@ -161,8 +207,11 @@ async def registrar(request: Request):
     cid = "mcapp_" + secrets.token_urlsafe(16)
     secreto = secrets.token_urlsafe(32) if metodo != "none" else None
     async with db.pool.acquire() as con:
-        n = await con.fetchval("SELECT count(*) FROM oauth_clientes WHERE ip = $1 AND creado > now() - interval '1 hour'", ip)
-        if n >= REGISTROS_HORA:
+        # dos cuentas aparte: las de vueltas conocidas (ChatGPT y compañía) no gastan el cupo de las demás, ni al revés
+        conocida = all(_conocida(x) for x in uris)
+        n = await con.fetchval("SELECT count(*) FROM oauth_clientes WHERE ip = $1 AND creado > now() - interval '1 hour' "
+                               "AND (uris_vuelta[1] ~ $2) = $3", ip, _RE_CONOCIDAS, conocida)
+        if n >= (REGISTROS_HORA_CONOCIDAS if conocida else REGISTROS_HORA):
             return _error("too_many_requests", "Demasiados registros desde esta dirección; prueba dentro de una hora.", 429)
         await con.execute("INSERT INTO oauth_clientes (id, nombre, uris_vuelta, secreto_hash, sitio, ip) VALUES ($1, $2, $3, $4, $5, $6)",
                           cid, nombre, uris, _h(secreto) if secreto else None, sitio, ip)
@@ -188,7 +237,8 @@ CAMPOS = ("response_type", "client_id", "redirect_uri", "code_challenge", "code_
 
 
 def _recurso_ok(r: str | None) -> bool:
-    return bool(r) and r.rstrip("/") == recurso()
+    """RFC 8707: `resource` es opcional. Sin él, el token es para este MCP (algunos clientes no lo mandan); si viene, tiene que ser este."""
+    return not r or r.rstrip("/") == recurso()
 
 
 async def _validar(con, q: dict) -> tuple[dict | None, str | None, str | None]:
@@ -197,7 +247,7 @@ async def _validar(con, q: dict) -> tuple[dict | None, str | None, str | None]:
     c = await _cliente(con, q.get("client_id"))
     if not c:
         return None, "Esa aplicación no está registrada.", None
-    if q.get("redirect_uri") not in c["uris_vuelta"]:
+    if not vuelta_registrada(q.get("redirect_uri"), c["uris_vuelta"]):
         return c, "La dirección de vuelta no es una de las que registró la aplicación.", None
     if q.get("response_type") != "code":
         return c, None, "unsupported_response_type"
@@ -206,7 +256,7 @@ async def _validar(con, q: dict) -> tuple[dict | None, str | None, str | None]:
         return c, None, "invalid_request"      # PKCE S256 obligatorio
     if not _recurso_ok(q.get("resource")):
         return c, None, "invalid_target"
-    if q.get("scope") and set(q["scope"].split()) - {SCOPE}:
+    if q.get("scope") and set(q["scope"].split()) - {SCOPE} - SCOPES_IGNORADOS:
         return c, None, "invalid_scope"
     return c, None, None
 
