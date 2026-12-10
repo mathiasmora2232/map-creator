@@ -92,37 +92,39 @@ async def main():
     pid = p["id"]
 
     async with Mcp(tok["token"]) as m:
-        r = await m.llamar("colocar_objetos", proyecto=pid, objetos=[{"tipo": "banca", "x": 1, "z": 1}])
+        r = await m.llamar("colocar_asset", mapa=pid, objetos=[{"tipo": "banca", "x": 1, "z": 1}])
         comprobar("_error" not in r and r.get("colocados") == 1, "con todos los permisos, coloca por el MCP")
         oid = (r.get("ids") or [""])[0]
 
         # ── «Mapas: ver»: solo leer
         permisos(adm, cami_id, {"mapas": "ver"})
-        comprobar("_error" not in await m.llamar("ver_proyecto", proyecto=pid), "con «Mapas: ver» sigue viendo el mapa")
-        comprobar("_error" not in await m.llamar("listar_objetos", proyecto=pid), "…y listando sus objetos")
-        for h, args in (("colocar_objetos", {"proyecto": pid, "objetos": [{"tipo": "banca", "x": 3, "z": 3}]}),
-                        ("editar_objetos", {"proyecto": pid, "cambios": [{"id": oid, "x": 5}]}),
-                        ("borrar_objetos", {"proyecto": pid, "ids": [oid]}),
-                        ("crear_proyecto", {"nombre": "Otro"}),
-                        ("renombrar_proyecto", {"proyecto": pid, "nombre": "Cambiado"}),
-                        ("guardar_version", {"proyecto": pid, "nombre": "v"}),
-                        ("revisar_mapa", {"proyecto": pid, "aplicar": True})):
+        comprobar("_error" not in await m.llamar("ver_mapa", mapa=pid), "con «Mapas: ver» sigue viendo el mapa")
+        comprobar("_error" not in await m.llamar("listar_objetos", mapa=pid), "…y listando sus objetos")
+        for h, args in (("colocar_asset", {"mapa": pid, "objetos": [{"tipo": "banca", "x": 3, "z": 3}]}),
+                        ("editar_objetos", {"mapa": pid, "cambios": [{"id": oid, "x": 5}]}),
+                        ("borrar_objetos", {"mapa": pid, "ids": [oid]}),
+                        ("crear_mapa", {"nombre": "Otro"}),
+                        ("editar_mapa", {"mapa": pid, "nombre": "Cambiado"}),
+                        ("guardar_version", {"mapa": pid, "nombre": "v"}),
+                        ("revisar_mapa", {"mapa": pid, "dry_run": False}),
+                        ("crear_capa", {"mapa": pid, "nombre": "Fondo"}),
+                        ("deshacer", {"mapa": pid})):
             r = await m.llamar(h, **args)
             comprobar("Mapas" in r.get("_error", "") and "administrador" in r.get("_error", ""), f"…pero no {h} (mensaje claro): " + str(r.get("_error", r))[:150])
-        comprobar("_error" not in await m.llamar("revisar_mapa", proyecto=pid), "…revisar sin aplicar sí (solo lee)")
-        objs = (await m.llamar("listar_objetos", proyecto=pid)).get("objetos", [])
+        comprobar("_error" not in await m.llamar("revisar_mapa", mapa=pid), "…revisar sin aplicar sí (solo lee)")
+        objs = (await m.llamar("listar_objetos", mapa=pid)).get("objetos", [])
         comprobar(len(objs) == 1 and objs[0]["x"] == 1, "el mapa quedó igual")
 
         # ── otras secciones
         permisos(adm, cami_id, {"mapas": None, "assets": "ver"})
-        r = await m.llamar("crear_modelo", nombre="Cubo", piezas=[{"forma": "caja", "centro": [0, 0.5, 0], "tamano": [1, 1, 1]}])
+        r = await m.llamar("crear_asset", nombre="Cubo", piezas=[{"forma": "caja", "centro": [0, 0.5, 0], "tamano": [1, 1, 1]}])
         comprobar("Mis assets" in r.get("_error", ""), "con «Mis assets: ver» no crea modelos por el MCP")
         permisos(adm, cami_id, {"biblioteca": "ninguno", "assets": "ninguno"})
-        comprobar("_error" in await m.llamar("buscar_biblioteca"), "sin biblioteca ni assets no busca en la biblioteca")
+        comprobar("_error" in await m.llamar("listar_assets", clase="modelo"), "sin biblioteca ni assets no busca en la biblioteca")
         permisos(adm, cami_id, {"biblioteca": None, "assets": None, "exportar": "ninguno"})
-        comprobar("Exportar" in (await m.llamar("exportar_proyecto", proyecto=pid)).get("_error", ""), "sin «Exportar» no exporta por el MCP")
+        comprobar("Exportar" in (await m.llamar("exportar_mapa", mapa=pid)).get("_error", ""), "sin «Exportar» no exporta por el MCP")
         permisos(adm, cami_id, {"exportar": None, "piezas": "ninguno"})
-        comprobar("Piezas" in (await m.llamar("buscar_piezas")).get("_error", ""), "sin «Piezas» no busca piezas")
+        comprobar("Piezas" in (await m.llamar("listar_assets", clase="pieza")).get("_error", ""), "sin «Piezas» no busca piezas")
         permisos(adm, cami_id, {"piezas": None, "juegos": "ver"})
         comprobar("Juegos" in (await m.llamar("crear_juego", titulo="J")).get("_error", ""), "con «Juegos: ver» no crea juegos")
         permisos(adm, cami_id, {"juegos": None, "personajes": "ninguno"})
@@ -130,12 +132,16 @@ async def main():
         permisos(adm, cami_id, {"personajes": None})
 
         # ── vuelve a poder, sin tocar el token
-        r = await m.llamar("editar_objetos", proyecto=pid, cambios=[{"id": oid, "x": 4}])
+        r = await m.llamar("editar_objetos", mapa=pid, cambios=[{"id": oid, "x": 4}], dry_run=True)
+        comprobar("_error" not in r and r.get("ensayo"), "dry_run dice qué cambiaría…")
+        objs = (await m.llamar("listar_objetos", mapa=pid)).get("objetos", [])
+        comprobar(objs and objs[0]["x"] == 1, "…sin tocar nada")
+        r = await m.llamar("editar_objetos", mapa=pid, cambios=[{"id": oid, "x": 4}])
         comprobar("_error" not in r, "con los permisos de vuelta, edita (los permisos se leen en cada llamada)")
 
         # ── cuenta suspendida: el token deja de valer también dentro de una sesión ya abierta
         adm.j("PATCH", f"/api/admin/usuarios/{cami_id}", {"suspendido": True})
-        comprobar("_error" in await m.llamar("listar_proyectos"), "con la cuenta suspendida, el MCP no responde nada")
+        comprobar("_error" in await m.llamar("listar_mapas"), "con la cuenta suspendida, el MCP no responde nada")
         adm.j("PATCH", f"/api/admin/usuarios/{cami_id}", {"suspendido": False})
     cami, _ = cuenta("cami")   # suspender cierra sus sesiones: vuelve a entrar
 
@@ -154,16 +160,17 @@ async def main():
     st, a = adm.j("GET", f"/api/admin/auditoria?tipo=plataforma&usuario={cami_id}&evento=mcp_herramienta&limite=50")
     evs = a.get("eventos", []) if st == 200 else []
     herr = [(e["detalle"] or {}).get("herramienta") for e in evs]
-    comprobar("colocar_objetos" in herr and "editar_objetos" in herr, "lo que hizo por el MCP queda en el registro, con la herramienta: " + str(herr))
-    comprobar(any((e["detalle"] or {}).get("via") == "asistente" and (e["detalle"] or {}).get("herramienta") == "crear_proyecto" for e in evs),
+    comprobar("colocar_asset" in herr and "editar_objetos" in herr, "lo que hizo por el MCP queda en el registro, con la herramienta: " + str(herr))
+    comprobar(any((e["detalle"] or {}).get("via") == "asistente" and (e["detalle"] or {}).get("herramienta") == "crear_mapa" for e in evs),
               "…y lo del chat del panel, marcado como asistente")
-    comprobar(any((e["detalle"] or {}).get("proyecto") == pid for e in evs), "…con el mapa")
-    comprobar(not any(h in ("listar_objetos", "ver_proyecto", "revisar_mapa") for h in herr), "leer no llena el registro")
+    comprobar(any((e["detalle"] or {}).get("mapa") == pid for e in evs), "…con el mapa")
+    comprobar(not any(h in ("listar_objetos", "ver_mapa", "revisar_mapa") for h in herr), "leer no llena el registro")
     comprobar(herr.count("editar_objetos") == 1, "lo denegado no se apunta como hecho")
     st, op = adm.j("GET", "/api/admin/opciones")
     comprobar(st != 200 or "mcp_herramienta" in json.dumps(op), "el panel tiene el texto del evento")
 
 
-asyncio.run(main())
-print("fallos=%d" % cliente.fallos)
-sys.exit(1 if cliente.fallos else 0)
+if __name__ == "__main__":
+    asyncio.run(main())
+    print("fallos=%d" % cliente.fallos)
+    sys.exit(1 if cliente.fallos else 0)

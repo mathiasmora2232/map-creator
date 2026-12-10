@@ -54,27 +54,26 @@ services:
       OO_MANTENER_DIAS: ${OO_MANTENER_DIAS:-7}
       OO_MAX_SUBIDA_MB: ${OO_MAX_SUBIDA_MB:-50}
       OO_MAX_PROYECTOS: ${OO_MAX_PROYECTOS:-50}
+      # Motor de operaciones del mapa (servicio «puerta», en Rust): el MCP edita los mapas con él.
+      OO_NUCLEO_URL: ${OO_NUCLEO_URL:-http://puerta:8080}
     volumes:
       - archivos:/data/archivos
     ports:
       - "${PUERTO_APP:-8000}:8000"
 
-  # Puerta de entrada en Rust (docs/PLAN_RUST.md, fase 0): reenvía a la app lo que Rust todavía no contesta. No arranca si no se
-  # pide el perfil «rust»; para que reciba el tráfico hay que apuntar el túnel a su puerto (ver servidor/README.md).
+  # Servicio en Rust (docs/PLAN_RUST.md): da a la app el motor de operaciones del mapa (/interno/operaciones, lo usa el MCP) y es
+  # la puerta de entrada futura (reenvía a la app lo que Rust todavía no contesta). Arranca siempre, solo en la red interna: el
+  # túnel sigue apuntando a la app. Para probarlo desde el equipo, publica su puerto en un override (ver servidor/README.md).
   puerta:
     build:
-      context: servidor
-      dockerfile: Dockerfile
-    profiles: ["rust"]
+      context: .
+      dockerfile: servidor/Dockerfile
     restart: unless-stopped
-    depends_on: [app]
     environment:
       OO_PYTHON_URL: http://app:8000
       DATABASE_URL: postgresql://${POSTGRES_USER:-mapcreator}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mapcreator}
       OO_RUTAS_RUST: ${OO_RUTAS_RUST:-}
       OO_SOMBRA: ${OO_SOMBRA:-GET /api/salud}
-    ports:
-      - "${PUERTO_PUERTA:-8080}:8080"
 
   caddy:
     image: caddy:2-alpine

@@ -25,30 +25,20 @@
     const p = await pedir('/api/piezas/' + encodeURIComponent(id)); cache.set(id, p); return p;
   }
 
-  /* ───────────── girar (como giroY del editor: positivo = antihorario visto desde arriba) ───────────── */
-  function girar(x: number, z: number, g: number): [number, number] { const r = g * DEG, c = Math.cos(r), s = Math.sin(r); return [x * c + z * s, -x * s + z * c]; }
-  function cambiarIds(v: any, ids: Map<string, string>): any {
-    if (typeof v === 'string') return ids.get(v) ?? v;
-    if (Array.isArray(v)) return v.map(w => cambiarIds(w, ids));
-    if (v && typeof v === 'object') { const o: any = {}; for (const k in v) o[k] = cambiarIds(v[k], ids); return o; }
-    return v;
+  /* Las cuentas de las copias (colocar, firma, sello, origen y contenido) son del motor en Rust (nucleo/src/operaciones/piezas.rs), las
+     mismas que usa el MCP en el servidor: aquí no hay copia. Sin el motor, insertar y actualizar avisan; una copia cuenta sin cambios. */
+  function C(calc: string, x: any): any {
+    const r = window.OOMotor ? OOMotor.calcular(Object.assign({ calc }, x)) : null;
+    if (!r) throw new Error('Las piezas necesitan el motor (motor.wasm) y no cargó: recarga la página.');
+    if (!r.ok) throw new Error(r.error);
+    return r;
   }
+  const filas = (objs: any[]) => objs.map((o: any) => ({ id: o.id, tipo: o.tipo, datos: o.datos, props: o.props || {} }));
 
-  /** objetos de la pieza colocados en (x, y, z) con giro g → [{id, tipo, datos, props}]. Igual que objetos_para en piezas.py. */
+  /** objetos de la pieza colocados en (x, y, z) con giro g → [{id, tipo, datos, props}] */
   function colocar(pz: any, x: number, y: number, z: number, g: number, ins?: string): any[] {
-    const objs = pz.contenido?.objetos || [], base = A.nuevoId(), insId = ins || 'i' + Math.random().toString(36).slice(2, 10);
-    const ids = new Map<string, string>(); objs.forEach((o: any, j: number) => { if (o.id) ids.set(o.id, base + 'p' + j); });
-    const nuevosIds = new Set(ids.values());
-    return objs.map((o: any, j: number) => {
-      const d = cambiarIds(JSON.parse(JSON.stringify(o.datos)), ids);
-      if (typeof d.muro === 'string' && !nuevosIds.has(d.muro)) delete d.muro;
-      const [px, pz2] = girar(+d.x || 0, +d.z || 0, g);
-      d.x = r3(x + px); d.z = r3(z + pz2); d.y = r3(y + (+d.y || 0));
-      d.giroY = r3(((+d.giroY || 0) + g + 540) % 360 - 180);
-      for (const k of ['x1', 'z1', 'x2', 'z2', 'puntos_mundo']) delete d[k];
-      const props = Object.assign({}, o.props || {}, { pieza: { id: pz.id, v: pz.version, ins: insId, o: [r3(x), r3(y), r3(z), r3(g)] } });
-      return { id: ids.get(o.id) || base + 'p' + j, tipo: o.tipo, datos: d, props };
-    });
+    const insId = ins || 'i' + Math.random().toString(36).slice(2, 10);
+    return C('colocar', { pieza: { id: pz.id, version: pz.version, objetos: pz.contenido?.objetos || [] }, en: [x, y, z, g], base: A.nuevoId(), ins: insId }).objetos;
   }
 
   /* ───────────── guardar la selección ───────────── */
@@ -178,38 +168,24 @@
     return ins.size === 1 ? [...ins][0] : null;
   }
   const objetosDe = (ins: string) => [...nv().values()].filter((o: any) => enlace(o)?.ins === ins);
-  /* Cambios locales de una copia: firma de su forma que no cambia al mover o girar la copia entera (posiciones y giros relativos al
-     primer objeto, ids internos por su orden, números a 2 decimales). Se sella (props.pieza.f) al insertar, actualizar o guardar; si la
-     firma de ahora no coincide, la copia tiene cambios locales y «Actualizar copias» no la pisa. */
-  const NO_FIRMA = new Set(['x', 'y', 'z', 'giroY', 'x1', 'z1', 'x2', 'z2', 'puntos_mundo', 'area']);
-  function firma(objs: any[]): string {
-    const l = objs.slice().sort((a: any, b: any) => String(a.id).localeCompare(String(b.id))); if (!l.length) return '';
-    const ids = new Map<string, string>(l.map((o: any, j: number) => [o.id, '#' + j])), ref = l[0].datos, g0 = +ref.giroY || 0;
-    const red = (v: any): any => typeof v === 'number' ? Math.round(v * 100) / 100 : Array.isArray(v) ? v.map(red) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, red(v[k])])) : v;
-    const filas = l.map((o: any) => {
-      const d = o.datos, [dx, dz] = girar((+d.x || 0) - (+ref.x || 0), (+d.z || 0) - (+ref.z || 0), -g0), resto: any = {};
-      for (const k of Object.keys(d)) if (!NO_FIRMA.has(k)) resto[k] = d[k];
-      return [o.tipo, red(dx), red(dz), red((+d.y || 0) - (+ref.y || 0)), red((((+d.giroY || 0) - g0) % 360 + 540) % 360 - 180), red(cambiarIds(resto, ids))];
-    });
-    const t = JSON.stringify(filas); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
-    return h.toString(36) + '.' + l.length;
-  }
+  /* Cambios locales de una copia: firma de su forma que no cambia al mover o girar la copia entera. Se sella (props.pieza.f y rf) al
+     insertar, actualizar o guardar; si la firma de ahora no coincide, la copia tiene cambios locales y «Actualizar copias» no la pisa. */
   /** guarda la firma de ahora en cada objeto de la copia (en el mismo paso de deshacer que lo que la cambió) */
   function sellar(ins: string): void {
-    const objs = objetosDe(ins); if (!objs.length) return; const f = firma(objs), rf = refDe(objs);
-    const docs = objs.filter((o: any) => enlace(o).f !== f || JSON.stringify(enlace(o).rf) !== JSON.stringify(rf)).map((o: any) => A.docActualizado(o, { props: Object.assign({}, o.props, { pieza: Object.assign({}, enlace(o), { f, rf }) }) })).filter(Boolean);
+    const objs = objetosDe(ins); if (!objs.length) return;
+    let sel: any[]; try { sel = C('sellar', { objetos: filas(objs) }).objetos; } catch (e) { A.pista((e as Error).message); return; }
+    const docs = objs.map((o: any, i: number) => {
+      const e = enlace(o), n = sel[i].props.pieza;
+      return e.f !== n.f || JSON.stringify(e.rf) !== JSON.stringify(n.rf) ? A.docActualizado(o, { props: Object.assign({}, o.props, { pieza: Object.assign({}, e, { f: n.f, rf: n.rf }) }) }) : null;
+    }).filter(Boolean);
     if (docs.length) A.guardar(docs, { unir: true });
   }
-  /** primer objeto de la copia (el de la firma): x, y, z y giro, para saber cuánto se movió la copia entera después */
-  function refDe(objs: any[]): number[] { const d = objs.slice().sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)))[0].datos; return [r3(+d.x || 0), r3(+d.y || 0), r3(+d.z || 0), r3(+d.giroY || 0)]; }
+  /** firma de la forma de una copia (no cambia al mover o girar la copia entera) */
+  function firma(objs: any[]): string { try { return C('firma', { objetos: filas(objs) }).firma; } catch (e) { return ''; } }
   /** dónde está ahora el origen de la copia (si se movió o giró entera después de sellarla) */
-  function origenActual(objs: any[]): number[] {
-    const e = enlace(objs[0]), o = e.o || [objs[0].datos.x, objs[0].datos.y, objs[0].datos.z, 0]; if (!e.rf) return o;
-    const ahora = refDe(objs), dg = ahora[3] - e.rf[3], [rx, rz] = girar(o[0] - e.rf[0], o[2] - e.rf[2], dg);
-    return [r3(ahora[0] + rx), r3(o[1] + ahora[1] - e.rf[1]), r3(ahora[2] + rz), r3((((o[3] || 0) + dg) % 360 + 540) % 360 - 180)];
-  }
+  function origenActual(objs: any[]): number[] { return C('origen', { objetos: filas(objs) }).o; }
   /** ¿la copia se cambió a mano desde que salió de la pieza? (las copias viejas sin firma cuentan como sin cambios) */
-  function conCambios(ins: string): boolean { const objs = objetosDe(ins); const e = objs.length ? enlace(objs[0]) : null; return !!(e && e.f) && firma(objs) !== e.f; }
+  function conCambios(ins: string): boolean { try { return !!C('con_cambios', { objetos: filas(objetosDe(ins)) }).si; } catch (e) { return false; } }
   let saltadas = 0;
 
   /** borra las copias de esa pieza con versión vieja (o solo una inserción) y pone la versión de ahora en su sitio */
@@ -241,15 +217,9 @@
     if (!pz.contenido?.objetos?.length) { A.pista('Esta copia es un modelo del creador: cámbialo en el creador de assets.'); return null; }
     const ok = await A.abrirModal(`<div class="cab">Guardar cambios en «${A.esc(pz.nombre)}»</div><div class="cont"><p style="margin:0">Esta copia pasa a ser la versión ${pz.version + 1} de la pieza. Las demás copias (en este y otros mapas) podrán actualizarse.</p></div><div class="pie"><button data-a="m-no">Cancelar</button><button class="prim" data-a="m-si">Guardar versión nueva</button></div>`);
     if (ok !== true) return null;
-    const ids = new Map<string, string>(objs.map((x: any, j: number) => [x.id, 'o' + j]));
-    const objetos = objs.map((x: any, j: number) => {
-      const d = cambiarIds(JSON.parse(JSON.stringify(x.datos)), ids);
-      const [lx, lz] = girar((+d.x || 0) - o[0], (+d.z || 0) - o[2], -(o[3] || 0));
-      d.x = r3(lx); d.z = r3(lz); d.y = r3((+d.y || 0) - o[1]); d.giroY = r3(((+d.giroY || 0) - (o[3] || 0) + 540) % 360 - 180);
-      for (const c of ['x1', 'z1', 'x2', 'z2', 'puntos_mundo']) delete d[c];
-      const props: any = {}; for (const [pk, pv] of Object.entries(x.props || {})) if (pk !== 'pieza' && pk !== 'ia') props[pk] = pv;
-      return Object.assign({ id: 'o' + j, tipo: x.tipo, datos: d }, Object.keys(props).length ? { props } : {});
-    });
+    let objetos: any[];
+    try { objetos = C('contenido', { objetos: filas(objs) }).objetos.map((x: any) => { const q: any = { id: x.id, tipo: x.tipo, datos: x.datos }; if (x.props && Object.keys(x.props).length) q.props = x.props; return q; }); }
+    catch (ex) { A.pista((ex as Error).message); return null; }
     const rel = desdeSeleccion(objs.map((x: any) => 'n' + x.id));
     try {
       const nueva = await pedir('/api/piezas/' + encodeURIComponent(pz.id), 'PATCH', { contenido: { objetos, partes: rel ? rel.partes : [] }, miniatura: rel ? miniatura(rel.partes) : undefined });

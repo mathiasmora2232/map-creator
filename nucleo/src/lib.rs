@@ -14,6 +14,7 @@ pub mod gltf;
 pub mod json;
 pub mod mat;
 pub mod obj;
+pub mod operaciones;
 pub mod personaje;
 pub mod revisor;
 pub mod unitypackage;

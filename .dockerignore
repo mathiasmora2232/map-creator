@@ -9,3 +9,4 @@ editor/js
 editor/wasm
 motor/target
 nucleo/target
+servidor/target

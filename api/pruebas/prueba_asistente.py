@@ -113,7 +113,7 @@ st, r = turno(ana, s1, 0, "Crea un parque con árboles")
 comprobar(st == 200 and r["encargo"]["estado"] == "terminado" and r["n"] == 4 and r["encargo"]["pasos"] == 2,
           "panel: el servidor llama a Claude, ejecuta la herramienta y vuelve a llamar (4 mensajes, 2 pasos)")
 d = json.loads(r["mensajes"][2]["content"][0]["content"])
-pid, mapa = d["id"], d["mapa"]
+pid, mapa = d["id"], d["mapa_interno"]
 comprobar(d["editor"] == "/editor/?p=%s&m=%s" % (pid, mapa), "chat: el enlace es una ruta relativa (%s)" % d["editor"])
 comprobar("(/editor/?p=" in visible(r) and "localhost" not in visible(r), "chat: la respuesta final enlaza sin localhost")
 comprobar(0 < r["encargo"]["gasto"] < 0.1 and r["encargo"]["tope_pasos"] == 40, "el encargo lleva la cuenta del gasto y sus topes")
@@ -122,7 +122,7 @@ tok = ana.j("POST", "/api/cuenta/tokens", {"nombre": "x"})[1]["token"]
 BEARER = {"Authorization": "Bearer " + tok}
 
 
-def mcp(base, host, herramienta="listar_proyectos"):
+def mcp(base, host, herramienta="listar_mapas"):
     cuerpo = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": herramienta, "arguments": {}}}
     cab = dict(BEARER, **{"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Host": host})
     with urllib.request.urlopen(urllib.request.Request(base + "/mcp", data=json.dumps(cuerpo).encode(), headers=cab)) as r:

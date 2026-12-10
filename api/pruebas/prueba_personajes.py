@@ -199,7 +199,7 @@ async def main():
                 comprobar(any(x["id"] == gid for x in r["personajes"]), "buscar_personajes")
                 r = await llamar("cambiar_personaje", personaje=base[0]["id"], parametros={}, nota="x")
                 comprobar("_error" in r, "no cambia uno de la base")
-                r = await llamar("personaje_a_proyecto", personaje=gid, proyecto=pr["id"])
+                r = await llamar("personaje_a_proyecto", personaje=gid, mapa=pr["id"])
                 comprobar("_error" in r and "armado" in r["_error"], "a un mapa sin modelo: avisa que hay que armarlo")
                 if os.environ.get("DATABASE_URL"):
                     await sql("UPDATE usuarios SET permisos = '{\"personajes\": \"ver\"}' WHERE id = $1::uuid", ana_id)

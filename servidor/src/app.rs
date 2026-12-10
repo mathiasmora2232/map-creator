@@ -3,10 +3,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use axum::extract::DefaultBodyLimit;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 
@@ -34,10 +35,19 @@ pub struct App {
     pub cuentas: Cuentas,
 }
 
-/// Arma el enrutador. `/_rust/salud` es de Rust; lo demás pasa por `entrada`.
+/// Arma el enrutador. `/_rust/salud` y `/interno/operaciones…` son de Rust; lo demás pasa por `entrada`.
 pub fn enrutador(app: Arc<App>) -> Router {
     Router::new()
         .route("/_rust/salud", get(salud_rust))
+        .route("/interno/operaciones", get(crate::interno::registro))
+        .route(
+            "/interno/operaciones/aplicar",
+            post(crate::interno::aplicar).layer(DefaultBodyLimit::max(crate::interno::MAX_CUERPO)),
+        )
+        .route(
+            "/interno/operaciones/calcular",
+            post(crate::interno::calcular).layer(DefaultBodyLimit::max(crate::interno::MAX_CUERPO)),
+        )
         .fallback(entrada)
         .with_state(app)
 }

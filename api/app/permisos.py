@@ -123,6 +123,7 @@ _R = [
     # MCP y tokens de acceso personal
     (_E + _L, r"/mcp(/.*)?", "mcp", "editar"),
     (_E + _L, r"/api/cuenta/tokens(/.*)?", "mcp", "editar"),
+    (_E + _L, r"/api/cuenta/conexiones(/.*)?", "mcp", "editar"),
     # asistente (los límites de llamadas y gasto los mira asistente.py al llamar a Claude)
     (_E, r"/api/proyectos/[^/]+/asistente", "asistente", "editar"),
     (_E, r"/api/asistente(/.*)?", "asistente", "editar"),
@@ -227,5 +228,6 @@ NOMBRES_EVENTOS = {
     "personaje_despublicar": "Retiró un personaje publicado", "personaje_borrar": "Borró un personaje",
     "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
     "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",
-    "mcp_herramienta": "Cambió algo por el MCP o el asistente",   # lo apunta mcp_servidor.herramienta (detalle: herramienta, via, proyecto…)
+    "mcp_herramienta": "Cambió algo por el MCP o el asistente",
+    "oauth_conectar": "Conectó una aplicación (OAuth)", "oauth_revocar": "Quitó una aplicación conectada (OAuth)",   # lo apunta mcp_servidor.herramienta (detalle: herramienta, via, proyecto…)
 }

@@ -281,5 +281,14 @@ alto = ("techo", {"x": 0, "y": 2.6, "z": 0, "sx": 10, "sz": 8})
 sur_arriba = dict(sur, y=2.6)
 ok(P.lado_exterior(sur_arriba, 0, [alto]) is None, "el techo de abajo no cuenta para la pared del piso de arriba")
 
+# puntos de suelos y plataformas: son locales (relativos a x, z y al giro), como en el motor y el editor
+o = E.objeto("s", {"tipo": "habitacion", "datos": {"x": 10, "z": -5, "y": 0, "giroY": 0, "puntos": [[-2, -1], [2, -1], [2, 1], [-2, 1]]}})
+xs = [p[0] for p in o["contorno"]]
+ok(abs(min(xs) - 8) < 1e-6 and abs(max(xs) - 12) < 1e-6, "un suelo con puntos locales queda donde está (x 8–12)", o["contorno"])
+o = E.objeto("p", {"tipo": "fundacion", "datos": {"x": 0, "z": 0, "giroY": 90, "forma": "poligono", "sx": 8, "sz": 2, "elevacion": 0.5,
+                                                  "puntos": [[-1, -0.5], [1, -0.5], [1, 0.5], [-1, 0.5]]}})
+xs, zs = [p[0] for p in o["contorno"]], [p[1] for p in o["contorno"]]
+ok(abs(max(xs) - min(xs) - 2) < 1e-6 and abs(max(zs) - min(zs) - 8) < 1e-6, "una plataforma polígono escala a su caja y gira 90° (2 × 8 m)", o["contorno"])
+
 print("\nFallos:", fallos)
 sys.exit(1 if fallos else 0)
