@@ -7,7 +7,7 @@
    - Catálogo para el servidor: scripts/catalogo.mjs deja editor/js/catalogo_items.json (herramientas MCP).
    Uso: node scripts/build.mjs [--watch] [--min] [--sin-motor]  */
 import * as esbuild from 'esbuild';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -41,7 +41,14 @@ function archivos(dir, ext) {
   return out;
 }
 
-const comun = { target: 'es2022', sourcemap: 'linked', minify, logLevel: 'info', charset: 'utf8', legalComments: 'none' };
+/* Versión de la interfaz del motor: un solo sitio, motor/src/lib.rs (VERSION). Se inyecta como __VERSION_MOTOR__ en todo lo que
+   carga motor.wasm (editor/src/nucleo/motor.ts, sitio/src/personajes/trabajador.ts…). Prueba: node scripts/prueba_version_motor.mjs */
+function versionMotor() {
+  const m = /pub const VERSION: u32 = (\d+);/.exec(readFileSync(join(raiz, 'motor/src/lib.rs'), 'utf8'));
+  if (!m) throw new Error('No encuentro «pub const VERSION: u32 = N;» en motor/src/lib.rs');
+  return Number(m[1]);
+}
+const comun = { target: 'es2022', sourcemap: 'linked', minify, logLevel: 'info', charset: 'utf8', legalComments: 'none', define: { __VERSION_MOTOR__: String(versionMotor()) } };
 
 const sitio = {
   ...comun,
