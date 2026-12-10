@@ -164,6 +164,7 @@ async def main():
     comprobar(st != 200 or "mcp_herramienta" in json.dumps(op), "el panel tiene el texto del evento")
 
 
-asyncio.run(main())
-print("fallos=%d" % cliente.fallos)
-sys.exit(1 if cliente.fallos else 0)
+if __name__ == "__main__":
+    asyncio.run(main())
+    print("fallos=%d" % cliente.fallos)
+    sys.exit(1 if cliente.fallos else 0)

@@ -24,28 +24,17 @@
   const POLI = ['habitacion', 'techo', 'fundacion'];
   const esPoli = (o: any) => !!o && POLI.includes(tb(o.tipo)) && (tb(o.tipo) !== 'fundacion' || o.datos.forma === 'poligono') && Array.isArray(o.datos.puntos) && o.datos.puntos.length >= 3;
   const puedePuntos = (o: any) => !!o && POLI.includes(tb(o.tipo)) && !(tb(o.tipo) === 'techo' && o.datos.forma && !['plano', 'losa'].includes(o.datos.forma) && o.datos.pendiente);
-  /** puntos locales reales (las plataformas con polígono guardan su caja aparte y escalan los puntos) */
-  function locales(d: any): number[][] {
-    const pts: number[][] = Array.isArray(d.puntos) && d.puntos.length >= 3 ? d.puntos.map((p: any) => [+p[0] || 0, +p[1] || 0]) : [];
-    if (!pts.length) { const hx = Math.max(0.05, +d.sx || 4) / 2, hz = Math.max(0.05, +d.sz || 4) / 2; return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]; }
-    if (d.forma === 'poligono') {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-      const kx = (+d.sx || (x1 - x0)) / ((x1 - x0) || 1), kz = (+d.sz || (z1 - z0)) / ((z1 - z0) || 1);
-      return pts.map(([x, z]) => [x * kx, z * kz]);
-    }
-    return pts;
+  /* Las cuentas (caja, escalado, puntos y formas) son del motor en Rust (nucleo/src/operaciones/calc.rs), las mismas que usa el MCP en el
+     servidor: aquí no hay copia. Sin el motor, la edición directa avisa y no hace nada. */
+  let avisado = 0;
+  function M(calc: string, x: any): any {
+    const r = window.OOMotor ? OOMotor.calcular(Object.assign({ calc }, x)) : null;
+    if (!r) { if (Date.now() - avisado > 4000) { avisado = Date.now(); A.pista('La edición directa necesita el motor (motor.wasm) y no cargó: recarga la página.'); } return null; }
+    if (!r.ok) { A.pista(r.error); return null; }
+    return r;
   }
-  function aMundo(d: any, pts: number[][]): number[][] { const g = (+d.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g); return pts.map(([x, z]) => [(+d.x || 0) + x * c + z * s, (+d.z || 0) - x * s + z * c]); }
-  function aLocal(d: any, w: number[][]): number[][] { const g = (+d.giroY || 0) * DEG, c = Math.cos(g), s = Math.sin(g); return w.map(([X, Z]) => { const dx = X - (+d.x || 0), dz = Z - (+d.z || 0); return [r3(dx * c - dz * s), r3(dx * s + dz * c)]; }); }
+  const ptsDe = (o: any): number[][] => (M('mundo', { tipo: o.tipo, datos: o.datos }) || { puntos: [] }).puntos;
   const areaPol = (p: number[][]) => { let a = 0; for (let j = 0; j < p.length; j++) { const q = p[(j + 1) % p.length]; a += p[j][0] * q[1] - q[0] * p[j][1]; } return a / 2; };
-  /** pone estos puntos locales en los datos (caja, área y forma según el tipo) */
-  function ponerPuntos(d: any, pts: number[][]): any {
-    const n = Object.assign({}, d); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    n.puntos = pts.map(([x, z]) => [r3(x), r3(z)]); n.sx = r3(Math.max(0.05, x1 - x0)); n.sz = r3(Math.max(0.05, z1 - z0)); n.area = r3(Math.abs(areaPol(pts)));
-    return n;
-  }
-  function datosConPuntos(o: any, ptsLocales: number[][]): any { const n = ponerPuntos(o.datos, ptsLocales); if (tb(o.tipo) === 'fundacion') n.forma = 'poligono'; return n; }
 
   /* ───────────── asas propias (cubos y bolas que se eligen por distancia en pantalla) ───────────── */
   const grupo = new T.Group(); grupo.renderOrder = 62; A.scene.add(grupo);
@@ -105,19 +94,20 @@
   let tecleo = '';
   const activaCaja = () => !pm && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
 
+  /** lo que el motor necesita de cada entidad: estado (p, q, s), datos si es un objeto y sus esquinas reales (o el alto, si es un polígono) */
+  function ent(k: string): any {
+    const o = k[0] === 'n' ? nv().get(k.slice(1)) : null, st = A.estadoEnt(k), v = new V3();
+    const e: any = { tipo: o ? o.tipo : '', p: st.p.toArray(), q: [st.q.x, st.q.y, st.q.z, st.q.w], s: st.s.toArray() };
+    if (o) e.datos = clon(o.datos);
+    if (o && esPoli(o)) { const bb = A.cajaEntidad(k); e.y = [bb.min.y, bb.max.y]; return e; }
+    e.esquinas = []; for (const m of A.matricesEntidad(k)) for (let c = 0; c < 8; c++) e.esquinas.push(v.set(c & 1 ? 0.5 : -0.5, c & 2 ? 0.5 : -0.5, c & 4 ? 0.5 : -0.5).applyMatrix4(m).toArray());
+    return e;
+  }
   function cajaSel(keys = A.sel): any {
     if (!keys.length) return null;
-    const uno = keys.length === 1, st0 = A.estadoEnt(keys[0]);
-    const q = uno ? st0.q.clone() : new T.Quaternion(), O = uno ? st0.p.clone() : new V3(), qi = q.clone().invert();
-    const mn = new V3(Infinity, Infinity, Infinity), mx = new V3(-Infinity, -Infinity, -Infinity), v = new V3();
-    const meter = (p: any) => { v.copy(p).sub(O).applyQuaternion(qi); mn.min(v); mx.max(v); };
-    for (const k of keys) {
-      const o = k[0] === 'n' ? nv().get(k.slice(1)) : null;
-      if (o && esPoli(o)) { const bb = A.cajaEntidad(k); for (const [x, z] of aMundo(o.datos, locales(o.datos))) { meter(new V3(x, bb.min.y, z)); meter(new V3(x, bb.max.y, z)); } continue; }
-      for (const m of A.matricesEntidad(k)) for (let c = 0; c < 8; c++) meter(v.set(c & 1 ? 0.5 : -0.5, c & 2 ? 0.5 : -0.5, c & 4 ? 0.5 : -0.5).applyMatrix4(m).clone());
-    }
-    if (!isFinite(mn.x)) return null;
-    return { O, q, qi, mn, mx, keys: keys.slice() };
+    const ents = keys.map(ent), r = M('caja', { ents }); if (!r) return null;
+    const cj = r.caja, q = new T.Quaternion(cj.q[0], cj.q[1], cj.q[2], cj.q[3]);
+    return { O: new V3().fromArray(cj.o), q, qi: q.clone().invert(), mn: new V3().fromArray(cj.mn), mx: new V3().fromArray(cj.mx), keys: keys.slice(), ents, raw: cj };
   }
   const aMundoC = (c: any, l: any) => l.clone().applyQuaternion(c.q).add(c.O);
   const EJES = ['x', 'y', 'z'], COLOR: any = { x: 0xe53935, y: 0x43a047, z: 0x1e88e5 };
@@ -139,32 +129,20 @@
   }
 
   /* estado inicial de cada entidad, para escalar desde ahí (y cancelar) */
-  function foto(keys: string[]) { return keys.map(k => { const o = k[0] === 'n' ? nv().get(k.slice(1)) : null; return { k, st: A.estadoEnt(k), datos: o ? clon(o.datos) : null }; }); }
+  function foto(keys: string[]) { return keys.map(k => { const o = k[0] === 'n' ? nv().get(k.slice(1)) : null; return { k, st: A.estadoEnt(k), datos: o ? clon(o.datos) : null, ent: ent(k) }; }); }
   function restaurar(f: any[]) { for (const x of f) { if (x.datos) { const o = nv().get(x.k.slice(1)); if (o) { o.datos = clon(x.datos); A.renderNuevo(o); } } else A.ponerEstado(x.k, x.st.p, x.st.q, x.st.s); } A.marcarActualizado(); A.actualizarContorno(); }
-  /** aplica factores F (en los ejes de la caja c) con el punto fijo `anc` (local de la caja) a las entidades de `f` */
+  /** aplica factores F (en los ejes de la caja c) con el punto fijo `anc` (local de la caja) a las entidades de `f` (las cuentas, en el motor) */
   function aplicar(c: any, f: any[], F: any, anc: any) {
-    const mapa = (w: any) => { const l = w.clone().sub(c.O).applyQuaternion(c.qi); l.sub(anc).multiply(F).add(anc); return l.applyQuaternion(c.q).add(c.O); };
-    for (const x of f) {
-      const o = x.datos ? nv().get(x.k.slice(1)) : null;
-      if (o && (esPoli({ tipo: o.tipo, datos: x.datos }) || (tb(o.tipo) === 'habitacion' || tb(o.tipo) === 'techo'))) {
-        const d0 = x.datos, p = mapa(new V3(+d0.x || 0, +d0.y || 0, +d0.z || 0));
-        const w = aMundo(d0, locales(d0)).map(([X, Z]) => { const q = mapa(new V3(X, +d0.y || 0, Z)); return [q.x, q.z]; });
-        const d1 = Object.assign({}, d0, { x: r3(p.x), y: r3(p.y), z: r3(p.z) });
-        let pts = aLocal(d1, w); if (areaPol(pts) * areaPol(locales(d0)) < 0) pts = pts.reverse();
-        const n = datosConPuntos({ tipo: o.tipo, datos: d1 }, pts);
-        const ey = Math.abs(new V3(0, 1, 0).applyQuaternion(c.qi).multiply(F).length());
-        if (tb(o.tipo) === 'fundacion' && Math.abs(ey - 1) > 1e-6) { n.elevacion = r3(Math.max(0.02, (isFinite(+d0.elevacion) ? +d0.elevacion : +d0.sy || 0.5) * ey)); n.sy = r3(Math.max(0.02, (+d0.sy || n.elevacion) * ey)); }
-        if (tb(o.tipo) === 'habitacion' && Math.abs(ey - 1) > 1e-6 && d0.grosor != null) n.grosor = r3(Math.max(0.01, +d0.grosor * ey));
-        o.datos = n; A.renderNuevo(o); continue;
-      }
-      const st = x.st, p = mapa(st.p), s = st.s.clone();
-      for (const [i, a] of EJES.entries()) { const u = new V3(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(st.q).applyQuaternion(c.qi); (s as any)[a] *= u.multiply(F).length(); }
+    const r = M('escalar', { ents: f.map(x => x.ent), caja: c.raw, f: F.toArray(), anc: anc.toArray() }); if (!r) return;
+    f.forEach((x, i) => {
+      const e = r.ents[i], o = x.datos ? nv().get(x.k.slice(1)) : null, p = new V3().fromArray(e.p), s = new V3().fromArray(e.s);
+      if (o && e.datos && (esPoli({ tipo: o.tipo, datos: x.datos }) || tb(o.tipo) === 'habitacion' || tb(o.tipo) === 'techo')) { o.datos = e.datos; A.renderNuevo(o); return; }
       if (o) {
-        o.datos = clon(x.datos); A.ponerEstado(x.k, p, st.q, s, true);
-        if (tb(o.tipo) === 'fundacion') { const ky = s.y / (st.s.y || 1); o.datos.elevacion = r3(Math.max(0.02, (isFinite(+x.datos.elevacion) ? +x.datos.elevacion : +x.datos.sy || 0.5) * ky)); }
+        o.datos = clon(x.datos); A.ponerEstado(x.k, p, x.st.q, s, true);
+        if (tb(o.tipo) === 'fundacion' && e.datos && e.datos.elevacion != null) o.datos.elevacion = e.datos.elevacion;
         A.renderNuevo(o);
-      } else A.ponerEstado(x.k, p, st.q, s);
-    }
+      } else A.ponerEstado(x.k, p, x.st.q, s);
+    });
     A.marcarActualizado(); A.actualizarContorno();
   }
   const MIN = 0.05;
@@ -173,17 +151,15 @@
   /** escala la selección a una medida exacta: eje x|y|z, valor total (o +/− si rel), ancla 'min' | 'centro' | 'max' (lo que queda fijo) */
   function exacto(eje: string, valor: number, ancla: 'min' | 'centro' | 'max' = 'min', rel = false): boolean {
     const c = cajaSel(); if (!c || !isFinite(valor)) return false;
-    const L = (c.mx as any)[eje] - (c.mn as any)[eje]; if (L < 1e-4) return false;
-    const L2 = Math.max(MIN, rel ? L + valor : valor), F = new V3(1, 1, 1); (F as any)[eje] = L2 / L;
-    const anc = c.mn.clone().add(c.mx).multiplyScalar(0.5); (anc as any)[eje] = ancla === 'min' ? (c.mn as any)[eje] : ancla === 'max' ? (c.mx as any)[eje] : ((c.mn as any)[eje] + (c.mx as any)[eje]) / 2;
-    aplicar(c, foto(c.keys), F, anc); A.confirmarEdicion(); A.ponerEtiquetaUltima(nombreEje(eje) + ' ' + fmt(L2) + ' m'); A.colocarPivote(); programar();
+    const r = M('exacto', { ents: c.ents, eje, valor, ancla, rel }); if (!r) return false;
+    aplicar(c, foto(c.keys), new V3().fromArray(r.f), new V3().fromArray(r.anc)); A.confirmarEdicion(); A.ponerEtiquetaUltima(nombreEje(eje) + ' ' + fmt(r.medida) + ' m'); A.colocarPivote(); programar();
     return true;
   }
   /** escala con factores F (V3 o [x, y, z]) y el punto fijo en `ancla` ([-1..1] por eje: −1 mínimo, 0 centro, 1 máximo) */
   function escalar(F: any, ancla: number[] = [0, -1, 0]): boolean {
     const c = cajaSel(); if (!c) return false; const f = Array.isArray(F) ? new V3(F[0], F[1], F[2]) : F;
-    const anc = new V3(); EJES.forEach((a, i) => { (anc as any)[a] = ((c.mn as any)[a] + (c.mx as any)[a]) / 2 + ancla[i] * ((c.mx as any)[a] - (c.mn as any)[a]) / 2; });
-    aplicar(c, foto(c.keys), f, anc); A.confirmarEdicion(); A.colocarPivote(); programar(); return true;
+    const r = M('factores', { ents: c.ents, f: f.toArray(), ancla }); if (!r) return false;
+    aplicar(c, foto(c.keys), f, new V3().fromArray(r.anc)); A.confirmarEdicion(); A.colocarPivote(); programar(); return true;
   }
 
   function moverCaja(e: any) {
@@ -231,14 +207,14 @@
     const o = nv().get(k.slice(1)); if (!puedePuntos(o)) { A.pista('Editar puntos: elige un suelo, una losa, una plataforma o un techo plano.'); return false; }
     if (gAb && !gAb.miembros.has(k)) salirGrupo();
     if (tb(o.tipo) === 'fundacion' && o.datos.forma !== 'poligono') {   // un rectángulo pasa a polígono (mismo sitio, mismas medidas)
-      const d = datosConPuntos(o, locales(Object.assign({}, o.datos, { puntos: null })));
-      o.datos = d; A.guardar([A.docActualizado(o)], { etiqueta: 'Convertir en polígono' });
+      const r = M('a_poligono', { tipo: o.tipo, datos: o.datos }); if (!r) return false;
+      o.datos = r.datos; A.guardar([A.docActualizado(o)], { etiqueta: 'Convertir en polígono' });
     }
     pm = { id: o.id, sel: -1 }; A.tc.detach(); pintarAviso(); pintarPuntos(); pintarPanel(); A.marcar();
     return true;
   }
   function salirPuntos() { if (!pm) return; pm = null; panel.hidden = true; A.etqVivas = []; pintarAviso(); A.colocarPivote(); programar(); }
-  function ptsMundo(o: any) { return aMundo(o.datos, locales(o.datos)); }
+  const ptsMundo = ptsDe;
   const yPm = (o: any) => A.cajaEntidad('n' + o.id).max.y + 0.01;
   function pintarPuntos() {
     limpiarAsas(); const o = objPm(); if (!o) { salirPuntos(); return; }
@@ -252,8 +228,11 @@
   }
   /** guarda los puntos (mundo) en el objeto; sin guardar = solo vista en vivo */
   function ponerMundo(o: any, w: number[][], guardar: string | null) {
-    const pts = aLocal(o.datos, w);
-    o.datos = datosConPuntos(o, pts); A.renderNuevo(o); A.marcarActualizado(); A.actualizarContorno();
+    const r = M('poner_mundo', { tipo: o.tipo, datos: o.datos, puntos: w }); if (!r) return;
+    ponerDatos(o, r.datos, guardar);
+  }
+  function ponerDatos(o: any, datos: any, guardar: string | null) {
+    o.datos = datos; A.renderNuevo(o); A.marcarActualizado(); A.actualizarContorno();
     if (guardar) { const d = A.docActualizado(o); if (d) A.guardar([d], { etiqueta: guardar }); }
   }
   /* imán de los puntos: vértices de otros polígonos y extremos (inferencias), ejes de los vecinos, rejilla */
@@ -280,36 +259,25 @@
     const o = objPm() || (A.sel.length === 1 ? nv().get(A.sel[0].slice(1)) : null); if (!o || !esPoli(o) && !puedePuntos(o)) return false;
     const w = ptsMundo(o); if (!w[i]) return false;
     if (tb(o.tipo) === 'habitacion' && !o.datos.suelo && window.OOCuartos) return !!OOCuartos.moverEsquina(o.id, i, p);   // las paredes lo siguen
-    w[i] = [p[0], p[1]]; ponerMundo(o, w, etiqueta); if (pm) pintarPuntos(); return true;
+    const r = M('mover_punto', { tipo: o.tipo, datos: o.datos, i, p: [p[0], p[1]] }); if (!r) return false;
+    ponerDatos(o, r.datos, etiqueta); if (pm) pintarPuntos(); return true;
   }
   function insertarPunto(lado: number, t = 0.5, p?: number[]): number {
-    const o = objPm(); if (!o) return -1; const w = ptsMundo(o), a = w[lado], b = w[(lado + 1) % w.length]; if (!a) return -1;
-    w.splice(lado + 1, 0, p || [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); ponerMundo(o, w, 'Añadir un punto'); pm.sel = lado + 1; pintarPuntos(); pintarPanel(); return lado + 1;
+    const o = objPm(); if (!o) return -1;
+    const r = M('insertar_punto', { tipo: o.tipo, datos: o.datos, lado, t, p: p || null }); if (!r) return -1;
+    ponerDatos(o, r.datos, 'Añadir un punto'); pm.sel = r.i; pintarPuntos(); pintarPanel(); return r.i;
   }
   function quitarPunto(i: number): boolean {
-    const o = objPm(); if (!o) return false; const w = ptsMundo(o); if (w.length <= 3) { A.pista('Una forma necesita al menos 3 puntos.'); return false; }
-    w.splice(i, 1); ponerMundo(o, w, 'Quitar un punto'); pm.sel = -1; pintarPuntos(); pintarPanel(); return true;
+    const o = objPm(); if (!o) return false;
+    const r = M('quitar_punto', { tipo: o.tipo, datos: o.datos, i }); if (!r) return false;
+    ponerDatos(o, r.datos, 'Quitar un punto'); pm.sel = -1; pintarPuntos(); pintarPanel(); return true;
   }
   /** formas paramétricas, del tamaño y en el centro de la forma actual */
   function forma(tipo: string, op: any = {}): boolean {
-    const o = objPm(); if (!o) return false; const pts = locales(o.datos);
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(0.1, Math.max(x1 - x0, z1 - z0) / 2);
-    let nuevo: number[][] = [];
-    if (tipo === 'rectangulo') { const w = Math.max(0.1, +op.ancho || (x1 - x0)) / 2, d = Math.max(0.1, +op.fondo || (z1 - z0)) / 2; nuevo = [[cx - w, cz - d], [cx + w, cz - d], [cx + w, cz + d], [cx - w, cz + d]]; }
-    else if (tipo === 'poligono') { const n = Math.max(3, Math.min(64, Math.round(+op.lados || 6))); for (let k = 0; k < n; k++) { const g = -Math.PI / 2 + k * 2 * Math.PI / n; nuevo.push([cx + R * Math.cos(g), cz + R * Math.sin(g)]); } }
-    else if (tipo === 'estrella') { const n = Math.max(3, Math.min(32, Math.round(+op.puntas || 5))), ri = Math.max(0.05, Math.min(0.95, (+op.interno || 45) / 100)); for (let k = 0; k < 2 * n; k++) { const g = -Math.PI / 2 + k * Math.PI / n, r = k % 2 ? R * ri : R; nuevo.push([cx + r * Math.cos(g), cz + r * Math.sin(g)]); } }
-    else if (tipo === 'triangulo') { for (let k = 0; k < 3; k++) { const g = -Math.PI / 2 + k * 2 * Math.PI / 3; nuevo.push([cx + R * Math.cos(g), cz + R * Math.sin(g)]); } }
-    else if (tipo === 'redondear') {
-      const r = Math.max(0.01, +op.radio || 0.5), seg = Math.max(2, Math.min(12, Math.round(+op.segmentos || 4))), n = pts.length;
-      for (let k = 0; k < n; k++) {
-        const a = pts[(k + n - 1) % n], b = pts[k], c = pts[(k + 1) % n], la = Math.hypot(a[0] - b[0], a[1] - b[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
-        const rr = Math.min(r, la * 0.45, lc * 0.45), p1 = [b[0] + (a[0] - b[0]) / la * rr, b[1] + (a[1] - b[1]) / la * rr], p2 = [b[0] + (c[0] - b[0]) / lc * rr, b[1] + (c[1] - b[1]) / lc * rr];
-        for (let s = 0; s <= seg; s++) { const t = s / seg, u = 1 - t; nuevo.push([u * u * p1[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p1[1] + 2 * u * t * b[1] + t * t * p2[1]]); }
-      }
-    } else return false;
-    if (areaPol(nuevo) < 0 !== areaPol(pts) < 0) nuevo.reverse();
-    o.datos = datosConPuntos(o, nuevo); A.renderNuevo(o); const d = A.docActualizado(o); if (d) A.guardar([d], { etiqueta: 'Forma: ' + tipo });
+    const o = objPm(); if (!o) return false;
+    const nums: any = {}; for (const k of Object.keys(op)) nums[k] = +op[k] || 0;
+    const r = M('forma', Object.assign(nums, { tipo: o.tipo, datos: o.datos, forma: tipo })); if (!r) return false;
+    o.datos = r.datos; A.renderNuevo(o); const d = A.docActualizado(o); if (d) A.guardar([d], { etiqueta: 'Forma: ' + tipo });
     pm.sel = -1; pintarPuntos(); pintarPanel(); return true;
   }
   function pintarPanel() {

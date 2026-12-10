@@ -272,3 +272,41 @@ async fn salud_de_rust_desde_fuera_no_cuenta_detalles() {
         .unwrap_or_default();
     assert_eq!(j, json!({"ok": true}));
 }
+
+#[tokio::test]
+async fn motor_de_operaciones_interno_y_cerrado_desde_fuera() {
+    let (puerta, falso, _) = montar(&[], &[], None).await;
+    let c = navegador();
+    let r = c
+        .get(format!("{puerta}/interno/operaciones"))
+        .send()
+        .await
+        .unwrap_or_else(|e| panic!("petición: {e}"));
+    assert_eq!(r.status(), StatusCode::OK);
+    let reg: Value = r.json().await.unwrap_or_else(|e| panic!("json: {e}"));
+    assert!(reg
+        .as_array()
+        .is_some_and(|l| l.iter().any(|o| o["nombre"] == "escalar")));
+    let cuerpo = r#"{"objetos":[{"id":"a","tipo":"objeto:caja","datos":{"x":0,"sx":2,"sy":1,"sz":1}}],"operaciones":[{"op":"mover","ids":["a"],"dx":1}]}"#;
+    let r: Value = c
+        .post(format!("{puerta}/interno/operaciones/aplicar"))
+        .body(cuerpo)
+        .send()
+        .await
+        .unwrap_or_else(|e| panic!("petición: {e}"))
+        .json()
+        .await
+        .unwrap_or_else(|e| panic!("json: {e}"));
+    assert_eq!(r["ok"], true);
+    assert_eq!(r["objetos"][0]["despues"]["datos"]["x"], 1);
+    // lo que llega por Cloudflare no entra, y nada de esto pasa por Python
+    let r = c
+        .post(format!("{puerta}/interno/operaciones/aplicar"))
+        .header("cf-connecting-ip", "1.2.3.4")
+        .body(cuerpo)
+        .send()
+        .await
+        .unwrap_or_else(|e| panic!("petición: {e}"));
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    assert_eq!(falso.peticiones.load(Ordering::Relaxed), 0);
+}

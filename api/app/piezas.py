@@ -12,7 +12,6 @@ import base64
 import json
 import math
 import re
-import secrets
 
 from fastapi import HTTPException
 
@@ -374,49 +373,6 @@ async def glb(usuario, pieza_id: str) -> tuple[bytes, str]:
 
 # ───────────── insertar en un mapa (servidor: MCP y asistente del panel) ─────────────
 
-def _girar(x: float, z: float, g: float) -> tuple[float, float]:
-    """Gira (x, z) g grados alrededor de Y como el editor (giroY positivo = antihorario visto desde arriba)."""
-    r = math.radians(g)
-    c, s = math.cos(r), math.sin(r)
-    return x * c + z * s, -x * s + z * c
-
-
-def _cambiar_ids(v, mapa_ids: dict):
-    if isinstance(v, str):
-        return mapa_ids.get(v, v)
-    if isinstance(v, list):
-        return [_cambiar_ids(w, mapa_ids) for w in v]
-    if isinstance(v, dict):
-        return {k: _cambiar_ids(w, mapa_ids) for k, w in v.items()}
-    return v
-
-
-def objetos_para(contenido_: dict, pieza_id: str, version: int, x: float, y: float, z: float, giro: float, nuevo) -> list[tuple[str, str, dict, dict]]:
-    """Los objetos de la pieza colocados en (x, y, z) girados `giro` grados → [(id nuevo, tipo, datos, props)]. Las referencias internas
-    (una puerta a su pared, una baranda a su escalera) apuntan a los ids nuevos; las que salen de la pieza se quitan.
-    Misma cuenta que `colocarPieza` en editor/src/construccion/piezas.ts."""
-    objs = contenido_.get("objetos") or []
-    ins = "i" + secrets.token_hex(4)
-    ids = {}
-    for j, o in enumerate(objs):
-        if o.get("id"):
-            ids[o["id"]] = nuevo(j)
-    out = []
-    for j, o in enumerate(objs):
-        d = _cambiar_ids(dict(o["datos"]), ids)
-        if isinstance(d.get("muro"), str) and d["muro"] not in ids.values():
-            d.pop("muro", None)
-        px, pz = _girar(float(d.get("x") or 0), float(d.get("z") or 0), giro)
-        d["x"], d["z"], d["y"] = round(x + px, 3), round(z + pz, 3), round(y + float(d.get("y") or 0), 3)
-        d["giroY"] = round((float(d.get("giroY") or 0) + giro + 540) % 360 - 180, 3)
-        for k in ("x1", "z1", "x2", "z2"):
-            d.pop(k, None)
-        props = dict(o.get("props") or {})
-        props["pieza"] = {"id": pieza_id, "v": version, "ins": ins, "o": [round(x, 3), round(y, 3), round(z, 3), round(giro, 3)]}
-        out.append((ids.get(o.get("id")) or nuevo(j), o["tipo"], d, props))
-    return out
-
-
 async def insertar_en_mapa(usuario, pid, mapa: str, pieza_id: str, x: float, z: float, y: float | None = None, giro: float = 0) -> dict:
     u = await _exigir(usuario, "ver")
     f = await _leer(pieza_id, u["id"])
@@ -427,12 +383,13 @@ async def insertar_en_mapa(usuario, pid, mapa: str, pieza_id: str, x: float, z: 
         from . import espacio
         m = await espacio.cargar(pid, mapa)
         y = m.altura(x, z)
-    base = plataforma.nuevo_id(mapa)
-    filas = objetos_para(c, str(f["id"]), f["version"], float(x), float(y), float(z), float(giro or 0), lambda j: "%sp%d" % (base, j))
-    docs = [(i, plataforma.doc_nuevo(mapa, i, t, d, u["nombre"], p)) for i, t, d, p in filas]
-    await plataforma.escribir(pid, {"cambios": docs}, u["id"])
+    # las cuentas de la copia son del motor en Rust (las mismas que usa el editor por WASM): queda como un lote del historial
+    from . import operaciones
+    r = await operaciones.aplicar(pid, mapa, [{"op": "insertar_pieza", "pieza": str(f["id"]), "x": float(x), "y": float(y), "z": float(z),
+                                               "giro": float(giro or 0)}], u, via="mcp", herramienta="insertar_pieza")
     await usada(pieza_id)
-    return {"insertados": len(docs), "ids": [i for i, *_ in filas], "pieza": f["nombre"], "version": f["version"]}
+    ids = r["resultados"][0]["ids"]
+    return {"insertados": len(ids), "ids": ids, "pieza": f["nombre"], "version": f["version"], "lote": r["lote"]}
 
 
 async def guardar_desde_mapa(usuario, pid, ids: list[str], nombre: str, categoria: str = "general", etiquetas=None, descripcion: str = "") -> dict:

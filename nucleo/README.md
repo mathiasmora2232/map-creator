@@ -16,6 +16,21 @@ y el servidor (`servidor/`). Fase 1 de `docs/PLAN_RUST.md`.
 Módulos: `gltf` (lector GLB), `fbx` (escritor y lector para las pruebas), `obj`, `zip`, `unitypackage` (tar, gzip, metas, manifiesto),
 `deflate` (DEFLATE/zlib propio, con descompresor para las pruebas), `mat` (matrices y sRGB), `json`, `crc`.
 
+## Operaciones del mapa (`operaciones/`)
+
+El motor de edición que comparten el MCP (por `servidor/`, `/interno/operaciones`) y el editor (por el motor WASM: `operar`,
+`calcular`, `operaciones_registro`, interfaz 9). Puro: recibe objetos, grupos, capas y piezas del mapa y una lista de operaciones, y
+devuelve qué documentos cambian (antes y después) o el error de la primera que falla, sin aplicar nada (todo o nada).
+
+- `mod.rs`: estado y operaciones (mover, girar, escalar con ancla y «+20», editar, puntos de suelos y losas, formas, duplicar, borrar con
+  las puertas de la pared, grupos, capas por nombre como el editor, y copias de piezas: insertar, actualizar sin pisar cambios locales,
+  revertir, desvincular y aplicar al original). Una operación nueva va en `ejecutar` y en `registro.rs` (nombre, familia, descripción y
+  esquema JSON; una prueba comprueba que estén las dos).
+- `geo.rs`: caja de escalado y `aplicar` (lo que antes hacía `edicion_pro.ts`), polígonos y formas. `piezas.rs`: colocar copias, firma
+  de cambios locales, sello y contenido (lo que antes hacía `piezas.ts`). `calc.rs`: esas cuentas sueltas para el editor.
+- Paridad con el TypeScript que había: `paridad.rs` guarda firmas generadas con el código viejo (`nucleo/pruebas/paridad_firma.mjs`).
+  No hay copia en TypeScript: sin el motor, la edición directa y las piezas avisan sin romper.
+
 ## Revisor de la construcción (`revisor.rs`)
 
 Avisos deterministas sobre prismas verticales (planta + alturas) que arma el editor (`editor/src/construccion/revisor_obra.ts`):

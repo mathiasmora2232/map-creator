@@ -3,10 +3,12 @@
    window.OOMotor = { listo: Promise<boolean>, activo(), crc32(Uint8Array) → number | null, glb(paquete) → Uint8Array | null,
    terreno(params Float64Array(18), mascara Uint8Array) → { alturas, zonas, plantas } | null,
    convertir(formato 'fbx' | 'obj' | 'unitypackage', glb Uint8Array, nombre, colisiones) → { datos } | { error } | null,
-   personaje(parametros objeto | JSON, nombre, paso_m) → { datos: GLB } | { error } | null, version } */
+   personaje(parametros objeto | JSON, nombre, paso_m) → { datos: GLB } | { error } | null,
+   calcular(pedido) → { ok, … } | null (cuentas de la edición: nucleo/src/operaciones/calc.rs), operar(entrada) → { ok, … } | null
+   (motor de operaciones del mapa, el mismo del MCP), registro() → [{ nombre, familia, descripcion, esquema }] | null, version } */
 (function () {
   'use strict';
-  const VERSION_INTERFAZ = 8;
+  const VERSION_INTERFAZ = 9;
   let ex: any = null;
   const yo = document.querySelector('script[src*="nucleo/motor.js"]') as HTMLScriptElement | null;
   const v = yo && /[?&]v=(\w+)/.exec(yo.src);
@@ -129,5 +131,29 @@
     finally { ex.liberar(pn, nn); }
   }
 
-  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, personaje, version: VERSION_INTERFAZ };
+  /* Texto JSON de entrada → función del motor que deja su respuesta en texto (texto_ptr + la longitud que devuelve) → objeto. */
+  function conTexto(f: (p: number, n: number) => number, entrada: unknown): any {
+    const u8 = new TextEncoder().encode(typeof entrada === 'string' ? entrada : JSON.stringify(entrada));
+    const n = conBytes(u8, f);
+    try { return JSON.parse(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.texto_ptr(), n))); }
+    finally { ex.texto_soltar(); }
+  }
+  /* Cuentas de la edición directa y de las piezas (caja de escalado, puntos, formas, firma y colocación de copias). Solo existen en el
+     motor (decisión del dueño: una sola copia): sin él, null y quien llama avisa sin romper. */
+  function calcular(pedido: any): any {
+    if (!ex || !ex.calcular) return null;
+    try { return conTexto((p, n) => ex.calcular(p, n), pedido); } catch (err) { console.warn('motor.wasm calcular:', err); return null; }
+  }
+  /* Motor de operaciones del mapa (el mismo que usa el MCP en el servidor): {mapa, objetos, grupos, capas, piezas, ids, operaciones}. */
+  function operar(entrada: any): any {
+    if (!ex || !ex.operar) return null;
+    try { return conTexto((p, n) => ex.operar(p, n), entrada); } catch (err) { console.warn('motor.wasm operar:', err); return null; }
+  }
+  function registro(): any[] | null {
+    if (!ex || !ex.operaciones_registro) return null;
+    try { const n = ex.operaciones_registro(); try { return JSON.parse(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.texto_ptr(), n))); } finally { ex.texto_soltar(); } }
+    catch (err) { console.warn('motor.wasm registro:', err); return null; }
+  }
+
+  window.OOMotor = { listo, activo: () => !!ex, crc32, glb, terreno, textura, texturaMaterial, MATERIALES_MOTOR, convertir, revisar, personaje, calcular, operar, registro, version: VERSION_INTERFAZ };
 })();

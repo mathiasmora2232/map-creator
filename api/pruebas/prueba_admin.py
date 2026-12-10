@@ -80,6 +80,9 @@ comprobar(st == 403 and r.get("code") == "permiso_denegado" and "administrador" 
 comprobar(bea.j("GET", "/api/proyectos")[0] == 200 and bea.j("GET", f"/api/proyectos/{pid}")[0] == 200, "…pero sí ver sus mapas")
 st, r = bea.j("PATCH", f"/api/proyectos/{pid}", {"nombre": "Cambiado"})
 comprobar(st == 403, "…y no cambiar su propio mapa")
+comprobar(bea.j("GET", f"/api/proyectos/{pid}/historial")[0] == 200, "…ve el historial de cambios del servidor")
+comprobar(bea.j("POST", f"/api/proyectos/{pid}/historial/1/deshacer")[0] == 403, "…pero no deshace")
+comprobar(bea.j("POST", f"/api/proyectos/{pid}/papelera-objetos/restaurar", {"ids": [1]})[0] == 403, "…ni restaura de la papelera")
 comprobar(bea.j("GET", "/api/cuenta/yo")[1]["permisos"]["mapas"] == "ver", "su cuenta muestra los permisos que tiene")
 
 # ── permisos por sección (sobre el rol)

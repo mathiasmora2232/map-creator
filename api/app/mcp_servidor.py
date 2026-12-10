@@ -22,6 +22,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from . import config, db, espacio, permisos, personajes as PJ, plataforma, texturas
+from . import operaciones as OPS
 from . import piezas as PZ
 from .rutas import biblioteca as BIB
 from .seguridad import auditar, exigir_rol, parsear_uuid, usuario_de_token
@@ -141,10 +142,11 @@ PERMISOS_HERRAMIENTAS: dict[str, list] = {
     "quien_soy": [],
     # mapas
     **{h: [("mapas", _V)] for h in ("listar_proyectos", "ver_proyecto", "buscar_catalogo", "listar_objetos", "medir_objetos", "medir_distancias",
-                                     "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "listar_versiones", "revisar_mapa")},
+                                     "altura_terreno", "buscar_espacio_libre", "analizar_mapa", "listar_versiones", "revisar_mapa",
+                                     "listar_operaciones")},
     **{h: [("mapas", _ED)] for h in ("crear_proyecto", "renombrar_proyecto", "duplicar_proyecto", "mover_a_papelera", "colocar_objetos",
                                       "crear_paredes", "construir", "editar_objetos", "borrar_objetos", "alinear_objetos", "generar_terreno",
-                                      "guardar_version", "restaurar_version")},
+                                      "guardar_version", "restaurar_version", "aplicar_operaciones", "deshacer")},
     "exportar_proyecto": [("mapas", _V), ("exportar", _ED)],
     "importar_proyecto": [("mapas", _ED), ("exportar", _ED)],
     "publicar_mapa": [("mapas", _V), ("biblioteca", "publicar")],         # como POST /api/proyectos/<id>/publicar
@@ -411,6 +413,45 @@ async def editar_objetos(proyecto: str, cambios: list[dict[str, Any]]) -> dict:
 async def borrar_objetos(proyecto: str, ids: list[str]) -> dict:
     u, pid, p, rol = await _proy(proyecto, escritura=True)
     return await _llamar(plataforma.borrar, pid, ids, u)
+
+
+@herramienta(description="Las operaciones del motor de edición (para aplicar_operaciones): nombre, familia, descripción y esquema de sus "
+                      "parámetros. Unidades: metros y grados; donde lo dice, un texto «+20» suma a lo que hay.", annotations=LEER)
+async def listar_operaciones(familia: str = "") -> dict:
+    reg = await _llamar(OPS.registro)
+    return {"operaciones": [o for o in reg if not familia or o.get("familia") == familia]}
+
+
+# piezas: qué nivel de la sección «Piezas» piden sus operaciones (además de editar el mapa)
+_OPS_PIEZAS = {"insertar_pieza": _V, "actualizar_copias": _V, "revertir_copia": _V, "desvincular_copia": _V, "aplicar_copia": _ED}
+
+
+@herramienta(description="Aplica una lista de operaciones del motor (ver listar_operaciones) a los objetos de un mapa, todo o nada: si una "
+                      "falla no se aplica ninguna y se dice cuál y por qué. Cada objeto devuelto lleva su versión (objetos: {id: v}); "
+                      "pásala en si_version para no pisar cambios de otra persona. ensayo=true dice qué cambiaría sin tocar nada. "
+                      "Devuelve el lote del historial (se deshace con deshacer).", annotations=CAMBIAR)
+async def aplicar_operaciones(proyecto: str, operaciones: list[dict[str, Any]], ensayo: bool = False,
+                              si_version: dict[str, str] | None = None, mapa: str = "") -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=not ensayo)
+    for o in operaciones or []:
+        nivel = _OPS_PIEZAS.get(o.get("op")) if isinstance(o, dict) else None
+        if nivel:
+            _comprobar(u, [("piezas", nivel)])
+    return await _llamar(OPS.aplicar, pid, mapa or p["mapa_inicial"], operaciones, u,
+                         via="asistente" if usuario_sesion.get() else "mcp", herramienta="aplicar_operaciones", ensayo=ensayo,
+                         si_version=si_version)
+
+
+@herramienta(description="Deshace un cambio hecho por el MCP o el asistente: el lote indicado o, sin lote, el último que no esté deshecho. Solo "
+                      "si nadie tocó después esos objetos (si no, dice cuáles).", annotations=CAMBIAR)
+async def deshacer(proyecto: str, lote: int | None = None) -> dict:
+    u, pid, p, rol = await _proy(proyecto, escritura=True)
+    if lote is None:
+        lotes = [x for x in await OPS.historial(pid, None, 50) if not x["deshecho"]]
+        if not lotes:
+            raise ToolError("No hay cambios del MCP o del asistente que deshacer en este proyecto.")
+        lote = lotes[0]["id"]
+    return await _llamar(OPS.deshacer, pid, lote, u)
 
 
 async def _revision(pid, p, ids: list[str]) -> dict:

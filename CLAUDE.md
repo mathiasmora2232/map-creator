@@ -233,6 +233,15 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - `nucleo/`: cálculo puro sin dependencias que comparten el motor (WASM) y el servidor. Hoy: exportar a FBX 7.4, OBJ y .unitypackage
   (`nucleo::convertir`; el script de Unity que va dentro está en `nucleo/src/unity/`). Probar a mano: `cargo run --example exportar --
   mapa.glb carpeta`. Prueba en el navegador: `node editor/pruebas/prueba_exportar.mjs <url>`. Detalles en `nucleo/README.md`.
+- Motor de operaciones del mapa (`nucleo/src/operaciones/`, docs/mcp/catalogo.md): **una sola implementación** de mover, escalar con ancla,
+  puntos, formas, grupos, capas y copias de piezas. Lo usan el MCP (`aplicar_operaciones`, por `servidor/` en `/interno/operaciones`
+  desde `api/app/operaciones.py`, `OO_NUCLEO_URL`) y el editor por WASM (`OOMotor.calcular`/`operar` en `edicion_pro.ts` y `piezas.ts`).
+  Excepción decidida por el dueño a la regla del respaldo en TypeScript: aquí no hay copia; sin motor, esas herramientas avisan.
+  Una operación nueva: `ejecutar` + `registro.rs` + prueba en `nucleo/src/operaciones/pruebas.rs`. El servicio `puerta` arranca siempre.
+- Historial del servidor y papelera de objetos (migración 019, `api/app/operaciones.py`, rutas `rutas/historial.py`): cada llamada que
+  escribe con el motor es un lote (`historial_lotes`/`historial_cambios`); deshacer solo si nadie tocó después esos documentos. El editor
+  los muestra en Historial → «Cambios del MCP y del asistente». `si_version` (versión corta por objeto) evita pisar cambios ajenos.
+  Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el

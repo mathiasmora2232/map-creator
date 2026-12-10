@@ -130,12 +130,34 @@
     const filaD = D.map((e?, i?) => ({ i, e })).reverse().slice(0, 120).map(({ i, e }) => `<li class="paso${i === D.length - 1 ? ' actual' : ''}"><button data-pr="paso" data-v="${i}" title="Volver a este paso"><span>${esc(e.etiqueta || 'Cambio')}</span><small>${hora(e.t)} · ${e.length}</small></button></li>`).join('');
     const filaR = R.slice().reverse().map((e?, j?) => `<li class="paso rehacer"><button data-pr="paso" data-v="${D.length + j}" title="Rehacer hasta aquí"><span>${esc(e.etiqueta || 'Cambio')}</span><small>${hora(e.t)}</small></button></li>`).reverse().join('');
     popH.innerHTML = `<h3>Historial <small>${D.length} pasos</small></h3><ul class="lista historial">${filaR}${filaD || '<li class="vacio">Todavía no hay pasos.</li>'}<li class="paso"><button data-pr="paso" data-v="-1"><span>Al abrir el editor</span></button></li></ul>
+      <h3>Cambios del MCP y del asistente</h3><ul class="lista versiones" data-pr-srv><li class="vacio">Cargando…</li></ul>
       <h3>Versiones</h3><div class="fila"><input type="text" data-pr-nombre placeholder="Nombre de la versión" aria-label="Nombre de la versión" style="flex:1"><button data-pr="ver-guardar" class="prim">Guardar versión</button></div>
       <label class="chk"><input type="checkbox" data-pr-auto="on"${av.on ? ' checked' : ''}> Guardado automático de versiones</label>
       <div class="fila"><label class="campo"><span>Cada (min)</span><input type="number" min="1" step="1" data-pr-auto="min" value="${av.min}"></label><label class="campo"><span>Conservar</span><input type="number" min="1" step="1" data-pr-auto="max" value="${av.max}"></label></div>
       <ul class="lista versiones" data-pr-vers><li class="vacio">Cargando…</li></ul>`;
+    pintarLotes();
     const L = await versiones(); const ul = popH.querySelector('[data-pr-vers]'); if (!ul) return;
     ul.innerHTML = L.map((v?) => `<li class="cambio"><span style="flex:1"><b>${esc(v.nombre)}</b><small style="display:block">${new Date(v.fecha).toLocaleString('es')} · ${v.n} cambios${v.auto ? ' · automática' : ''}</small></span><button data-pr="ver-restaurar" data-v="${esc(v.id)}">Restaurar</button><button data-pr="ver-borrar" data-v="${esc(v.id)}" class="peligro" aria-label="Borrar">×</button></li>`).join('') || '<li class="vacio">Sin versiones guardadas.</li>';
+  }
+  /* Lo que cambió el servidor (MCP, asistente) va en lotes (api/app/operaciones.py): cada uno se deshace entero, solo si nadie tocó
+     después esos objetos. Los cambios llegan solos al editor como los de cualquier otra persona. */
+  const proyectoId = () => (window as any).OONube?.proyecto || new URLSearchParams(location.search).get('p');
+  const VIA: any = { mcp: 'MCP', asistente: 'asistente', editor: 'editor', api: 'API' };
+  async function pintarLotes() {
+    const ul = popH.querySelector('[data-pr-srv]'), pid = proyectoId(); if (!ul) return;
+    if (!pid) { ul.innerHTML = '<li class="vacio">Solo en mapas guardados en la nube.</li>'; return; }
+    let L: any[] = [];
+    try { const r = await fetch('/api/proyectos/' + encodeURIComponent(pid) + '/historial?limite=30&mapa=' + encodeURIComponent(A.mapa), { credentials: 'same-origin' }); if (r.ok) L = (await r.json()).lotes || []; } catch (er) { /* sin red: se queda vacío */ }
+    ul.innerHTML = L.map((l?) => `<li class="cambio"><span style="flex:1"><b>${esc(l.resumen || l.herramienta || 'Cambio')}</b><small style="display:block">${new Date(l.creado).toLocaleString('es')} · ${esc(VIA[l.via] || l.via)}${l.usuario ? ' · ' + esc(l.usuario) : ''} · ${l.cambios} cambios${l.deshecho ? ' · deshecho' : ''}</small></span>${l.deshecho ? '' : `<button data-pr="srv-deshacer" data-v="${l.id}">Deshacer</button>`}</li>`).join('') || '<li class="vacio">Ningún cambio del MCP ni del asistente en este mapa.</li>';
+  }
+  async function deshacerLote(id: string) {
+    const pid = proyectoId(); if (!pid) return;
+    try {
+      const r = await fetch('/api/proyectos/' + encodeURIComponent(pid) + '/historial/' + encodeURIComponent(id) + '/deshacer', { method: 'POST', credentials: 'same-origin' });
+      const j = await r.json().catch(() => ({}));
+      A.pista(r.ok ? 'Deshecho (' + j.cambios + ' cambios).' : (j.error || 'No se pudo deshacer.'));
+    } catch (er) { A.pista('Sin conexión: no se pudo deshacer.'); }
+    pintarLotes();
   }
   window.addEventListener('oo-pop', (e?) => { if (e.detail === 'popHistorial') pintarHistorial(); });
   E.on('recompute', () => { if (!popH.hidden && !popH.contains(document.activeElement)) pintarHistorial(); });
@@ -188,6 +210,7 @@
     if (a === 'ver-guardar') { const i = popH.querySelector('[data-pr-nombre]'); guardarVersion(i ? i.value : '').then(() => pintarHistorial()); }
     if (a === 'ver-restaurar') restaurarVersion(b.dataset.v).then(() => pintarHistorial());
     if (a === 'ver-borrar') borrarVersion(b.dataset.v).then(() => pintarHistorial());
+    if (a === 'srv-deshacer') deshacerLote(b.dataset.v);
     if (!pop.hidden && pop.contains(b) && a !== 'atajos') pop.innerHTML = htmlPop();
   });
   window.addEventListener('keydown', (e?) => {
