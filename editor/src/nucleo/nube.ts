@@ -33,10 +33,7 @@
         : 'Estás viendo este mapa en <b>solo lectura</b>: los cambios no se guardan. <a href="/app">Haz una copia</a> para editarla.';
       document.body.appendChild(a);
     }
-    // permisos de la cuenta (los decide el administrador): sin «Exportar» no aparece el menú
-    fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
-      if (c && c.exportar === false) { const b = document.getElementById('bExportar'); if (b) { b.hidden = true; b.style.display = 'none'; } }
-    }).catch(() => { });
+    // permisos de la cuenta: el botón Exportar solo se ve con html.puede-exportar (lo pone local.ts al leer /api/cuenta/yo)
     const podar = () => {
       const s = document.getElementById('selMapa'); if (!s) return;
       for (const o of [...s.options]) if (!o.dataset.u && o.value !== p.mapa_inicial && o.value !== s.value) o.remove();

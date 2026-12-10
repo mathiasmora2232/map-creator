@@ -19,7 +19,9 @@
   const MZ = new T.Matrix4().makeScale(1, 1, -1);
   const GEO = { b: new T.BoxGeometry(1, 1, 1), c: new T.CylinderGeometry(0.5, 0.5, 1, 16), s: new T.SphereGeometry(0.5, 16, 12) };
   const r4 = (v?) => Math.round(v * 1e4) / 1e4;
+  const sinPermiso = (): boolean => { if (window.OOPuedeExportar && !OOPuedeExportar()) { A.pista('Tu cuenta no tiene permiso para exportar ni importar: lo decide el administrador.'); return true; } return false; };
   function descargar(datos?, nombre?, tipo?) {
+    if (sinPermiso()) return;
     const blob = datos instanceof Blob ? datos : new Blob([datos], { type: tipo || 'application/octet-stream' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
@@ -433,6 +435,8 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   /* ---------- Un nivel para «exportar el juego entero» (Panel → Juegos): los mismos archivos de cada formato, sin descargar nada.
      Lo pide el panel abriendo el editor en un marco oculto (?exportar_juego=<formato>, ver nucleo/nube.ts). ---------- */
   async function archivosNivel(formato?) {
+    if (window.OONube) await OONube.yo;   /* que el permiso ya esté leído (abajo) */
+    if (window.OOPuedeExportar && !OOPuedeExportar()) throw new Error('Tu cuenta no tiene permiso para exportar: lo decide el administrador.');
     const keys = todasLasClaves(), r = await glbDe(keys, { todo: true }); if (!r) throw new Error('No se pudo exportar el mapa a glTF.');
     const glb = new Uint8Array(r.buf), out = [];
     if (formato === 'godot') out.push({ nombre: 'nivel.glb', datos: glb }, { nombre: 'nivel.tscn', datos: tscnDe(keys, 'nivel.glb', limpio(nombreMapa())).texto });
@@ -468,6 +472,7 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   function capaImportada(nombre?) { const n = 'Importado ' + (nombre || new Date().toLocaleDateString('es')); if (!A.capasLista().some((c?) => c.nombre === n)) A.guardarCapa(n, { color: '#b07cff' }); return n; }
   function destino() { const t = A.vista === 'planta' ? A.ctlP.target : A.ctl3.target; return { x: t.x, z: t.z }; }
   function importarEscena(j?, nombre?) {
+    if (sinPermiso()) return 0;
     if (!j || j.formato !== 'oo-escena' || !Array.isArray(j.objetos)) { A.pista('Ese JSON no es una escena del editor (formato «oo-escena»).'); return 0; }
     const capa = capaImportada(nombre || (j.zona && j.zona.nombre)); const lista = [];
     const objs = j.objetos; let cx = 0, cz = 0; for (const o of objs) { cx += o.posicion[0] / objs.length; cz += o.posicion[2] / objs.length; }
@@ -490,6 +495,7 @@ Si los materiales salen rosados: revisa que glTFast esté instalado y que import
   /* GLB/GLTF de una escena: se guarda como modelo importado y cada nodo pasa a ser un objeto «modelo:» editable; los objetos nuevos
      exportados por este editor (extras.oo_doc) vuelven como lo que eran (pared, habitación, objeto del catálogo…). */
   async function importarGLBEscena(f?) {
+    if (sinPermiso()) return;
     if (!window.OOImportados) return;
     let ld; try { ld = await OOCargar.cargador(); } catch (e) { A.pista('No se pudo cargar el lector glTF.'); return; }
     A.pista('Importando ' + f.name + '…');
