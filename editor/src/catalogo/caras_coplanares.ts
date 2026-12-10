@@ -27,11 +27,35 @@
     }
     return out;
   }
+  /* Memoria: comparar cada caja con todas es O(n²) y se repetía en cada renderTodo (una casa de 180 piezas: 16 000 parejas, unos 2 ms;
+     40 casas, 86 de los 90 ms de rehacer la escena). El resultado solo depende de las cajas rectas (orden, posición y tamaño), así que se
+     guarda qué cajas cambian y cómo, con una huella exacta de esas cajas (se comparan todos los números, no solo el hash). */
+  const memoria = new Map<string, { firma: Float64Array; cambios: [number, number[], number[]][] }>(), MAX_MEMORIA = 600;
+  const _f = new Float64Array(1), _u = new Uint32Array(_f.buffer);
+  function firmaDe(ps?) {
+    const bs = []; for (let i = 0; i < ps.length; i++) if (recta(ps[i])) bs.push(i);
+    const firma = new Float64Array(bs.length * 7); let h1 = 2166136261 >>> 0, h2 = 5381 >>> 0, k = 0;
+    for (const i of bs) { const p = ps[i]; const v = [i, +p.p[0], +p.p[1], +p.p[2], +p.s[0], +p.s[1], +p.s[2]];
+      for (const x of v) { firma[k++] = x; _f[0] = x; for (let j = 0; j < 2; j++) { h1 = Math.imul(h1 ^ _u[j], 16777619) >>> 0; h2 = (Math.imul(h2, 33) ^ _u[j]) >>> 0; } } }
+    return { firma, clave: ps.length + ':' + bs.length + ':' + h1.toString(36) + ':' + h2.toString(36) };
+  }
+  const iguales = (a?: Float64Array, b?: Float64Array) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(a[i] !== a[i] && b[i] !== b[i])) return false; return true; };
+  function desempatarMemo(ps?) {
+    const { firma, clave } = firmaDe(ps), m = memoria.get(clave);
+    if (m && iguales(m.firma, firma)) {
+      if (!m.cambios.length) return ps;
+      const out = ps.slice(); for (const [i, p, sz] of m.cambios) out[i] = Object.assign({}, ps[i], { p: p.slice(), s: sz.slice() }); return out;
+    }
+    const out = desempatar(ps), cambios: [number, number[], number[]][] = [];
+    for (let i = 0; i < out.length; i++) if (out[i] !== ps[i]) cambios.push([i, out[i].p.slice(), out[i].s.slice()]);
+    if (memoria.size >= MAX_MEMORIA) memoria.delete(memoria.keys().next().value);
+    memoria.set(clave, { firma, cambios }); return out;
+  }
   const base = OO.construir;
   OO.construir = function (o?) {
     const ps = base(o); const t = String((o && o.tipo) || ''), b = t.split(':')[0];
     if (!Array.isArray(ps) || EXACTA.has(b)) return ps;
-    try { return desempatar(ps); } catch (e) { return ps; }
+    try { return desempatarMemo(ps); } catch (e) { return ps; }
   };
-  window.OOCaras = { desempatar };
+  window.OOCaras = { desempatar, desempatarMemo };
 })();

@@ -36,28 +36,84 @@
   const ptsDe = (o: any): number[][] => (M('mundo', { tipo: o.tipo, datos: o.datos }) || { puntos: [] }).puntos;
   const areaPol = (p: number[][]) => { let a = 0; for (let j = 0; j < p.length; j++) { const q = p[(j + 1) % p.length]; a += p[j][0] * q[1] - q[0] * p[j][1]; } return a / 2; };
 
-  /* ───────────── asas propias (cubos y bolas que se eligen por distancia en pantalla) ───────────── */
-  const grupo = new T.Group(); grupo.renderOrder = 62; A.scene.add(grupo);
-  const lineas = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xff8a1f, depthTest: false, transparent: true, opacity: 0.9 }));
-  lineas.renderOrder = 62; lineas.frustumCulled = false; lineas.visible = false; A.scene.add(lineas);
-  const geoC = new T.BoxGeometry(1, 1, 1), geoS = new T.SphereGeometry(0.5, 14, 10);
-  let asas: any[] = [];
-  function limpiarAsas() { while (grupo.children.length) { const m: any = grupo.children.pop(); m.material?.dispose(); } asas = []; }
+  /* ───────────── asas propias: capa SVG encima de la vista (como Figma o Blender) ─────────────
+     Tamaño fijo en pantalla, borde oscuro y relleno claro (se ven sobre cualquier fondo), resaltado al pasar, cursor de redimensionar
+     según hacia dónde tiran y una zona de clic generosa. Cada asa guarda su punto del mundo (a.pos; a.malla.position es el punto vivo
+     mientras se arrastra) y la capa lo proyecta en cada cuadro. Las líneas de la caja van dobles: oscura debajo y clara encima. */
+  const SVG = 'http://www.w3.org/2000/svg';
+  const capa = document.createElementNS(SVG, 'svg') as SVGSVGElement; capa.setAttribute('class', 'oo-asa-escala'); capa.setAttribute('aria-hidden', 'true');
+  const gLin = document.createElementNS(SVG, 'g'), linBajo = document.createElementNS(SVG, 'path'), linAlto = document.createElementNS(SVG, 'path'), gAsas = document.createElementNS(SVG, 'g');
+  linBajo.setAttribute('class', 'bajo'); linAlto.setAttribute('class', 'alto'); gLin.append(linBajo, linAlto); capa.append(gLin, gAsas);
+  const medida = document.createElement('div'); medida.className = 'oo-asa-medida'; medida.hidden = true;
+  A.vistaEl.append(capa, medida);
+  let asas: any[] = [], segs: number[][] = [], hoverAsa: any = null;
+  const COLOR_EJE: any = { x: '#ff5b4f', y: '#4fd16a', z: '#4aa8ff' };
+  function limpiarAsas() { while (gAsas.firstChild) gAsas.removeChild(gAsas.firstChild); asas = []; hoverAsa = null; }
+  function el(tag: string, at: any) { const e = document.createElementNS(SVG, tag); for (const k in at) e.setAttribute(k, String(at[k])); return e; }
   function ponerAsa(a: any) {
-    const m = new T.Mesh(a.bola ? geoS : geoC, new T.MeshBasicMaterial({ color: a.color, depthTest: false, transparent: true, opacity: 0.95 }));
-    m.renderOrder = 63; m.position.copy(a.pos); a.malla = m; a.px = a.px || 9; grupo.add(m); asas.push(a); return a;
+    a.malla = { position: a.pos.clone() };   // punto vivo (se mueve con el arrastre)
+    const g = el('g', { 'data-asa': asas.length, class: 'asa ' + a.tipo });
+    g.appendChild(el('circle', { r: 17, class: 'zona' }));   // zona de clic generosa e invisible
+    const forma = el('g', { class: 'forma' });
+    if (a.tipo === 'esquina') forma.appendChild(el('rect', { x: -6.5, y: -6.5, width: 13, height: 13, rx: 2.5, class: 'relleno' }));
+    else if (a.tipo === 'cara') {   // flecha doble a lo largo del eje (se gira en cada cuadro)
+      forma.appendChild(el('rect', { x: -12, y: -5.5, width: 24, height: 11, rx: 5.5, class: 'relleno', style: 'fill:' + COLOR_EJE[a.eje] }));
+      forma.appendChild(el('path', { d: 'M-8.5 0 L-4.5 -3.2 L-4.5 3.2 Z M8.5 0 L4.5 -3.2 L4.5 3.2 Z', class: 'flecha' }));
+    } else if (a.tipo === 'vertice') forma.appendChild(el('circle', { r: a.px >= 12 ? 7.5 : 6.5, class: 'relleno', style: 'fill:' + (a.color === 0xffe14d ? '#ffe14d' : '#ff8a1f') }));
+    else forma.appendChild(el('rect', { x: -4.5, y: -4.5, width: 9, height: 9, rx: 1.5, class: 'relleno' }));
+    g.appendChild(forma); gAsas.appendChild(g); a.el = g; a.forma = forma; asas.push(a); return a;
   }
-  function escalarAsas() { for (const a of asas) { const k = Math.max(0.03, a.px * A.metrosPorPixel(a.malla.position)); if (Math.abs(a.malla.scale.x - k) > k * 0.03) { a.malla.scale.setScalar(k); A.marcar(); } } }
-  (function bucle() { if (asas.length) escalarAsas(); requestAnimationFrame(bucle); })();
-  function asaBajo(e: any, filtro?: (a: any) => boolean): any {
-    const r = A.dom.getBoundingClientRect(); let mejor = null, md = 14;
+  /** el asa se ve igual que si estuviera en el punto del mundo p: posición en pantalla (px de la capa) o null si queda detrás */
+  function enPantalla(p: any, r: DOMRect): number[] | null { const v = p.clone().project(A.cam); if (v.z > 1 || v.z < -1) return null; return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height]; }
+  const CURSOR = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+  function cursorDe(dx: number, dy: number) { let ang = Math.atan2(dy, dx) * 180 / Math.PI; ang = ((ang % 180) + 180) % 180; return CURSOR[Math.round(ang / 45) % 4]; }
+  /** dirección en pantalla hacia la que tira un asa de la caja (desde el centro de la caja), en px; null si no es de la caja */
+  function direccion(a: any, r: DOMRect): number[] | null {
+    if (!caja || (a.tipo !== 'cara' && a.tipo !== 'esquina')) return null;
+    const c = enPantalla(aMundoC(caja, caja.mn.clone().add(caja.mx).multiplyScalar(0.5)), r), q = enPantalla(a.malla.position, r);
+    return c && q ? [q[0] - c[0], q[1] - c[1]] : null;
+  }
+  function pintarCapa() {
+    const r = A.dom.getBoundingClientRect(), rv = A.vistaEl.getBoundingClientRect();
+    capa.style.left = (r.left - rv.left) + 'px'; capa.style.top = (r.top - rv.top) + 'px'; capa.style.width = r.width + 'px'; capa.style.height = r.height + 'px';
+    A.cam.updateMatrixWorld();
+    let d = ''; for (let i = 0; i + 1 < segs.length; i += 2) { const a = enPantalla(new V3().fromArray(segs[i]), r), b = enPantalla(new V3().fromArray(segs[i + 1]), r); if (a && b) d += `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`; }
+    linBajo.setAttribute('d', d); linAlto.setAttribute('d', d);
+    const vistos: any[] = [];
+    // de delante hacia atrás: si dos asas caen en el mismo punto (las esquinas de un muro fino), queda la más cercana a la cámara
+    const prof = (a: any) => a.malla.position.clone().project(A.cam).z;
+    for (const a of asas.slice().sort((x: any, y: any) => prof(x) - prof(y))) {
+      const q = enPantalla(a.malla.position, r); let ver = !!q;
+      let rot = 0;
+      if (q && a.tipo === 'cara') {   // una cara que se ve de canto (su eje apunta a la cámara: arriba en planta) no se puede arrastrar: fuera
+        const dir = direccion(a, r); if (!dir || Math.hypot(dir[0], dir[1]) < 14) ver = false; else rot = Math.atan2(dir[1], dir[0]) * 180 / Math.PI;
+        a.cursor = dir ? cursorDe(dir[0], dir[1]) : 'pointer';
+      } else if (q && a.tipo === 'esquina') { const dir = direccion(a, r); a.cursor = dir ? cursorDe(dir[0], dir[1]) : 'nwse-resize'; }
+      else a.cursor = a.tipo === 'vertice' ? 'move' : 'grab';
+      if (ver && q && vistos.some(v => v[2] === a.tipo && Math.hypot(v[0] - q[0], v[1] - q[1]) < 6)) ver = false;   // dos asas en el mismo punto: solo la primera
+      a.visible = ver; a.xy = q;
+      if (!ver || !q) { a.el.setAttribute('visibility', 'hidden'); continue; }
+      vistos.push([q[0], q[1], a.tipo] as any); a.el.setAttribute('visibility', 'visible');
+      a.el.setAttribute('transform', `translate(${q[0].toFixed(1)} ${q[1].toFixed(1)})`);
+      a.forma.setAttribute('transform', (rot ? `rotate(${rot.toFixed(1)})` : '') + (a === hoverAsa || (arr && arr.asa === a) ? ' scale(1.22)' : ''));
+      a.el.classList.toggle('on', a === hoverAsa || !!(arr && arr.asa === a)); (a.el as any).style.cursor = a.cursor;
+    }
+    if (arr && arr.asa && arr.asa.xy && !medida.hidden) { medida.style.left = (arr.asa.xy[0] + (r.left - rv.left) + 18) + 'px'; medida.style.top = (arr.asa.xy[1] + (r.top - rv.top) - 34) + 'px'; }
+  }
+  (function bucle() { if (asas.length || segs.length) pintarCapa(); requestAnimationFrame(bucle); })();
+  /** el asa más cercana al ratón (en px de pantalla, con zona generosa) */
+  function asaBajo(e: any, filtro?: (a: any) => boolean, md = 19): any {
+    const r = A.dom.getBoundingClientRect(); let mejor = null;
     for (const a of asas) {
-      if (filtro && !filtro(a)) continue; const v = a.malla.position.clone().project(A.cam); if (v.z > 1) continue;
-      const d = Math.hypot(e.clientX - (r.left + (v.x + 1) / 2 * r.width), e.clientY - (r.top + (1 - v.y) / 2 * r.height)); if (d < md) { md = d; mejor = a; }
+      if (filtro && !filtro(a)) continue; if (a.visible === false) continue; const q = enPantalla(a.malla.position, r); if (!q) continue;
+      const d = Math.hypot(e.clientX - (r.left + q[0]), e.clientY - (r.top + q[1])); if (d < md) { md = d; mejor = a; }
     }
     return mejor;
   }
-  function pintarLineas(seg: number[][]) { const arr = new Float32Array(seg.length * 3); seg.forEach((p, i) => arr.set(p, i * 3)); lineas.geometry.dispose(); lineas.geometry = new T.BufferGeometry(); lineas.geometry.setAttribute('position', new T.BufferAttribute(arr, 3)); lineas.visible = seg.length > 0; A.marcar(); }
+  function pintarLineas(seg: number[][]) { segs = seg.map(p => p.slice()); if (!seg.length) { linBajo.setAttribute('d', ''); linAlto.setAttribute('d', ''); } else pintarCapa(); A.marcar(); }
+  function ponerHover(a: any) { if (a === hoverAsa) return; hoverAsa = a; pintarCapa(); }
+  /** medida en vivo junto al asa que se arrastra */
+  function ponerMedida(t: string) { medida.textContent = t; medida.hidden = !t; if (t) pintarCapa(); }
   /** punto de la recta (p0, u) más cercano al rayo del ratón */
   function puntoRecta(e: any, p0: any, u: any): number | null {
     const ray = A.rayDe(e).ray, w0 = p0.clone().sub(ray.origin), b = u.dot(ray.direction), d = u.dot(w0), ee = ray.direction.dot(w0), den = 1 - b * b;
@@ -78,7 +134,18 @@
   .oo-puntos h4{margin:0 0 6px;font-size:13px;color:#ffb066}.oo-puntos .fila{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
   .oo-puntos input{width:62px;background:#111;color:#fff;border:1px solid #555;border-radius:5px;padding:2px 4px}.oo-puntos label{display:flex;gap:4px;align-items:center}
   .oo-puntos button{background:#2c333b;color:#fff;border:1px solid #555;border-radius:6px;padding:3px 7px;cursor:pointer}.oo-puntos button:hover{border-color:#ff8a1f}
-  .oo-puntos .ayuda{color:#aaa;margin:4px 0 0;line-height:1.35}`;
+  .oo-puntos .ayuda{color:#aaa;margin:4px 0 0;line-height:1.35}
+  .oo-asa-escala{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
+  .oo-asa-escala path.bajo{fill:none;stroke:#0d1014;stroke-opacity:.75;stroke-width:4;stroke-linecap:round}
+  .oo-asa-escala path.alto{fill:none;stroke:#ffb366;stroke-width:1.6;stroke-linecap:round}
+  .oo-asa-escala .asa{pointer-events:all}
+  .oo-asa-escala .zona{fill:#000;fill-opacity:0;stroke:none}
+  .oo-asa-escala .relleno{fill:#fff;stroke:#11151a;stroke-width:2;paint-order:stroke}
+  .oo-asa-escala .flecha{fill:#fff;stroke:#11151a;stroke-width:.8}
+  .oo-asa-escala .asa.on .relleno{fill:#ffe14d!important;stroke:#000}
+  .oo-asa-escala .forma{transition:transform .08s}
+  .oo-asa-medida{position:absolute;z-index:31;pointer-events:none;background:#11151af0;color:#fff;border:1px solid #ff8a1f;border-radius:7px;padding:3px 8px;font:600 12px system-ui;white-space:nowrap;box-shadow:0 3px 10px #0007}
+  .oo-asa-medida[hidden]{display:none}`;
   document.head.appendChild(css);
   function pintarAviso() {
     if (pm) aviso.innerHTML = `<span>✎ <b>Editar puntos</b> · ${A.esc(A.nombreEntidades(['n' + pm.id]) || 'forma')} · doble clic en un lado añade · <kbd>Supr</kbd> quita</span><button data-ed="salir-puntos">Listo (Esc)</button>`;
@@ -94,7 +161,7 @@
   let ultima: any = null;   // última asa usada (para escribir la medida)
   let tecleo = '';
   const paredesPts = () => !!(window.OOParedesPuntos && OOParedesPuntos.activo());
-  const activaCaja = () => !pm && !paredesPts() && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
+  const activaCaja = () => !pm && !dm && !paredesPts() && A.herramienta === 'sel' && A.vista !== 'caminar' && A.gizmoModo === 'scale' && A.sel.length > 0 && A.AJ.gizmo !== false;
 
   /** lo que el motor necesita de cada entidad: estado (p, q, s), datos si es un objeto y sus esquinas reales (o el alto, si es un polígono) */
   function ent(k: string): any {
@@ -170,8 +237,10 @@
     if (a.asa.tipo === 'cara') {
       const eje = a.asa.eje, sg = a.asa.sg, u = new V3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0).applyQuaternion(c.q);
       let t = puntoRecta(e, a.asa.pos, u); if (t == null) return;
+      if (a.t0 == null) a.t0 = a.cuerpo ? t : 0;   // agarrada desde el cuerpo: cuenta lo que se mueve el ratón, sin saltar al asa
+      t -= a.t0;
       // imán: un vértice o borde de otra cosa (inferencias del editor) proyectado sobre el eje
-      if (eje !== 'y') { const inf = A.inferir(e, null, { y: a.asa.pos.y }); if (inf && inf.tipo && inf.tipo !== 'libre') t = inf.p.clone().sub(a.asa.pos).dot(u); else A.ocultarInferencia(); }
+      if (eje !== 'y' && !a.cuerpo) { const inf = A.inferir(e, null, { y: a.asa.pos.y }); if (inf && inf.tipo && inf.tipo !== 'libre') t = inf.p.clone().sub(a.asa.pos).dot(u); else A.ocultarInferencia(); }
       const L = (mx as any)[eje] - (mn as any)[eje], cara = (sg > 0 ? (mx as any)[eje] : (mn as any)[eje]) + t;
       let L2: number;
       if (e.altKey) { L2 = Math.max(MIN, 2 * Math.abs(cara - (cen as any)[eje])); (anc as any)[eje] = (cen as any)[eje]; }
@@ -183,8 +252,10 @@
       a.ultimo = { eje, sg, alt: e.altKey };
     } else {
       const y = a.asa.pos.y, opW = aMundoC(c, new V3(a.asa.sx > 0 ? mn.x : mx.x, mx.y, a.asa.sz > 0 ? mn.z : mx.z));
-      const inf = A.inferir(e, e.altKey ? aMundoC(c, cen.clone().setY(mx.y)) : opW, { y }); if (!inf) return;
-      const l = inf.p.clone().sub(c.O).applyQuaternion(c.qi), Lx = mx.x - mn.x, Lz = mx.z - mn.z;
+      let pw: any;
+      if (a.cuerpo) { const pp = A.puntoPlano(e, y); if (!pp) return; if (!a.d0) a.d0 = a.asa.pos.clone().sub(pp); pw = pp.add(a.d0); }
+      else { const inf = A.inferir(e, e.altKey ? aMundoC(c, cen.clone().setY(mx.y)) : opW, { y }); if (!inf) return; pw = inf.p.clone(); }
+      const l = pw.sub(c.O).applyQuaternion(c.qi), Lx = mx.x - mn.x, Lz = mx.z - mn.z;
       let nx: number, nz: number;
       if (e.altKey) { nx = 2 * Math.abs(l.x - cen.x); nz = 2 * Math.abs(l.z - cen.z); }
       else { anc.x = a.asa.sx > 0 ? mn.x : mx.x; anc.z = a.asa.sz > 0 ? mn.z : mx.z; nx = a.asa.sx * (l.x - anc.x); nz = a.asa.sz * (l.z - anc.z); }
@@ -196,8 +267,8 @@
     // la caja y las asas siguen al tamaño nuevo mientras se arrastra
     const n = (l: any) => l.clone().sub(anc).multiply(F).add(anc), mn2 = n(mn), mx2 = n(mx), lo = mn2.clone().min(mx2), hi = mn2.clone().max(mx2);
     lineasCaja(c, lo, hi);
-    for (const h of asas) { if (h === a.asa) continue; const l = h.pos.clone().sub(c.O).applyQuaternion(c.qi); h.malla.position.copy(aMundoC(c, n(l))); }
-    etq(a.asa.pos.clone().add(new V3(0, 0.6, 0)), texto + (tecleo ? ' · ' + tecleo + '▌' : ' · escribe la medida y Enter'));
+    for (const h of asas) { const l = h.pos.clone().sub(c.O).applyQuaternion(c.qi); h.malla.position.copy(aMundoC(c, n(l))); }
+    ponerMedida(texto + (tecleo ? ' · ' + tecleo + '▌' : ''));
   }
 
   /* ═════════════ 2. editar puntos ═════════════ */
@@ -339,7 +410,7 @@
     if (window.OOAsas) OOAsas.actualizar();   // fuera las asas de los extremos del muro (asas.ts): se quedaban con el arrastre
     A.marcar(); return true;
   }
-  function salirDeformar() { if (!dm) return; dm = null; limpiarAsas(); lineas.visible = false; panel.hidden = true; A.etqVivas = []; pintarAviso(); A.colocarPivote(); programar(); if (window.OOAsas) OOAsas.actualizar(); }
+  function salirDeformar() { if (!dm) return; dm = null; limpiarAsas(); pintarLineas([]); panel.hidden = true; A.etqVivas = []; pintarAviso(); A.colocarPivote(); programar(); if (window.OOAsas) OOAsas.actualizar(); }
   const ARISTAS = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   function pintarDm(es?: any[]) {
     limpiarAsas(); const o = objDm(); if (!o) { salirDeformar(); return; }
@@ -399,17 +470,46 @@
   E.on('col', (col: string) => { if (col === 'grupos' && gAb) { const g = A.efectivos('grupos').get(gAb.gid); if (!g) { gAb = null; pintarAviso(); } else gAb.miembros = new Set<string>(g.miembros); } });
 
   /* ───────────── ratón y teclado ───────────── */
-  A.vistaEl.addEventListener('pointerdown', (e: any) => {
-    if (e.button !== 0 || e.target !== A.dom || !asas.length || A.herramienta !== 'sel') return;
-    const a = asaBajo(e); if (!a) return;
+  /** empieza a arrastrar el asa a; cuerpo = se agarró el objeto, no el asa (cuenta lo que se mueve el ratón) */
+  function empezar(a: any, e: any, cuerpo = false) {
     e.stopImmediatePropagation(); e.preventDefault(); A.dom.style.cursor = 'grabbing';
     if (dm) { const o = objDm(); if (!o) return; arr = { asa: a, dm: true, d0: clon(o.datos), x: e.clientX, y: e.clientY }; dm.sel = a.i; pintarDm(); pintarPanelDm(); return; }
     if (pm) { const o = objPm(); arr = { asa: a, pm: true, w0: ptsMundo(o), d0: clon(o.datos), x: e.clientX, y: e.clientY }; if (a.tipo === 'vertice') { pm.sel = a.i; pintarPanel(); } return; }
     const c = cajaSel(); if (!c) return; tecleo = '';
-    arr = { asa: a, c, f: foto(c.keys), movido: false }; ultima = null;
+    arr = { asa: a, c, f: foto(c.keys), movido: false, cuerpo }; ultima = null; pintarCapa();
+  }
+  /** en Escalar, el cuerpo de lo elegido: el asa de lado o esquina más cercana al ratón (nunca mover) */
+  function asaDelCuerpo(e: any): any {
+    if (!caja || pm) return null; const h = A.pickEvento(e); if (!h || !A.sel.includes(h.key)) return null;
+    return asaBajo(e, (a: any) => a.tipo === 'esquina' || (a.tipo === 'cara' && a.eje !== 'y'), Infinity);
+  }
+  A.vistaEl.addEventListener('pointerdown', (e: any) => {
+    if (e.button !== 0 || e.target !== A.dom || !asas.length || A.herramienta !== 'sel') return;
+    const a = asaBajo(e); if (a) { empezar(a, e); return; }
+    if (activaCaja() && !e.shiftKey) { const b = asaDelCuerpo(e); if (b) empezar(b, e, true); }
   }, true);
+  /* las asas de la capa reciben el ratón directamente */
+  capa.addEventListener('pointerdown', (e: any) => {
+    const g = e.target.closest && e.target.closest('[data-asa]'); if (!g || e.button !== 0) return; const a = asaBajo(e) || asas[+g.dataset.asa]; if (!a) return;   // la más cercana, no la de encima
+    try { capa.setPointerCapture(e.pointerId); } catch { }
+    empezar(a, e);
+  });
+  capa.addEventListener('pointermove', (e: any) => { if (arr) return; const g = e.target.closest && e.target.closest('[data-asa]'); ponerHover(g ? asaBajo(e) || asas[+g.dataset.asa] : null); });
+  capa.addEventListener('pointerout', (e: any) => { if (!arr && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-asa]'))) ponerHover(null); });
+  capa.addEventListener('dblclick', (e: any) => {   // doble clic en el asa de un lado (Editar puntos): punto nuevo en medio
+    const g = e.target.closest && e.target.closest('[data-asa]'); const a = g && asas[+g.dataset.asa]; if (!a || !pm || a.tipo !== 'arista') return;
+    e.stopPropagation(); const o = objPm(); if (!o) return; const w = ptsMundo(o), p = w[a.i], q = w[(a.i + 1) % w.length]; insertarPunto(a.i, 0.5, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+  });
+  let tCuerpo = 0;
   window.addEventListener('pointermove', (e: any) => {
-    if (!arr) { if (asas.length && e.target === A.dom && A.herramienta === 'sel') { const a = asaBajo(e); A.dom.style.cursor = a ? (a.tipo === 'cara' || a.tipo === 'esquina' ? 'nwse-resize' : 'grab') : ''; } return; }
+    if (!arr) {
+      if (asas.length && e.target === A.dom && A.herramienta === 'sel') {
+        const a = asaBajo(e); ponerHover(a);
+        if (a) A.dom.style.cursor = a.cursor || 'grab';
+        else if (activaCaja() && Date.now() - tCuerpo > 60) { tCuerpo = Date.now(); const b = asaDelCuerpo(e); A.dom.style.cursor = b ? b.cursor || 'nwse-resize' : ''; }
+      }
+      return;
+    }
     if (arr.dm) { moverDm(e); return; }
     if (!arr.pm) { moverCaja(e); return; }
     const o = objPm(); if (!o) return; const w = arr.w0.map((p: number[]) => p.slice()), n = w.length;
@@ -440,6 +540,8 @@
       }
       A.etqVivas = []; pintarPuntos(); pintarPanel(); return;
     }
+    try { if (capa.hasPointerCapture(e.pointerId)) capa.releasePointerCapture(e.pointerId); } catch { }
+    medida.hidden = true; hoverAsa = null;
     if (a.movido) { A.confirmarEdicion(); ultima = a.ultimo; A.colocarPivote(); }
     else A.etqVivas = [];
     programar();
@@ -460,8 +562,8 @@
   window.addEventListener('keydown', (e: any) => {
     if (enInput()) return;
     if (e.key === 'Escape') {
-      if (arr) { const a = arr; arr = null; A.dom.style.cursor = ''; if (a.pm) { const o = objPm(); if (o) { o.datos = a.d0; A.renderNuevo(o); pintarPuntos(); } } else restaurar(a.f); A.etqVivas = []; tecleo = ''; e.stopImmediatePropagation(); programar(); return; }
-      if (tecleo) { tecleo = ''; A.etqVivas = []; A.marcar(); e.stopImmediatePropagation(); return; }
+      if (arr) { const a = arr; arr = null; A.dom.style.cursor = ''; if (a.pm) { const o = objPm(); if (o) { o.datos = a.d0; A.renderNuevo(o); pintarPuntos(); } } else restaurar(a.f); A.etqVivas = []; tecleo = ''; medida.hidden = true; e.stopImmediatePropagation(); programar(); return; }
+      if (tecleo) { tecleo = ''; A.etqVivas = []; medida.hidden = true; A.marcar(); e.stopImmediatePropagation(); return; }
       if (pm) { salirPuntos(); e.stopImmediatePropagation(); return; }
       if (dm) { salirDeformar(); e.stopImmediatePropagation(); return; }
       if (gAb) { salirGrupo(); e.stopImmediatePropagation(); return; }
@@ -484,9 +586,13 @@
       if (e.key === 'Enter' && tecleo) { e.preventDefault(); e.stopImmediatePropagation(); aplicarTecleo(); return; }
     }
   }, true);
-  function mostrarTecleo() { const c = cajaSel(); if (!c) return; etq(aMundoC(c, c.mx.clone()).add(new V3(0, 0.6, 0)), 'Medida: ' + tecleo + '▌ (Enter)'); }
+  function mostrarTecleo() {
+    const a = asas.find(h => ultima && (ultima.esquina ? h.tipo === 'esquina' && h.sx === ultima.sx && h.sz === ultima.sz : h.tipo === 'cara' && h.eje === ultima.eje && h.sg === ultima.sg));
+    arr = null; medida.textContent = 'Medida: ' + tecleo + '▌ (Enter)'; medida.hidden = false;
+    if (a && a.xy) { const r = A.dom.getBoundingClientRect(), rv = A.vistaEl.getBoundingClientRect(); medida.style.left = (a.xy[0] + r.left - rv.left + 18) + 'px'; medida.style.top = (a.xy[1] + r.top - rv.top - 34) + 'px'; }
+  }
   function aplicarTecleo() {
-    const u = ultima, t = tecleo.replace(/,/g, '.'); tecleo = ''; A.etqVivas = []; if (!u) return;
+    const u = ultima, t = tecleo.replace(/,/g, '.'); tecleo = ''; A.etqVivas = []; medida.hidden = true; if (!u) return;
     const ancla = (sg: number, alt: boolean): 'min' | 'centro' | 'max' => alt ? 'centro' : sg > 0 ? 'min' : 'max';
     if (u.esquina) { const [a, b] = t.split(/[x×]/).map(parseFloat); if (isFinite(a)) exacto('x', a, ancla(u.sx, u.alt), /^[+-]/.test(t)); if (isFinite(b)) exacto('z', b, ancla(u.sz, u.alt), /^[+-]/.test(t.split(/[x×]/)[1] || '')); }
     else { const v = parseFloat(t); if (isFinite(v)) exacto(u.eje, v, ancla(u.sg, u.alt), /^[+-]/.test(t)); }
@@ -532,6 +638,14 @@
     pintarCaja();
   }
   ['seleccion', 'recompute', 'herramienta', 'vista', 'gizmo'].forEach(ev => E.on(ev, programar));
+  /* lo que se dibuja tarde (un modelo GLB que se vuelve a cargar con su tamaño nuevo) mueve la caja sin avisar: las asas la siguen */
+  let firma = '';
+  setInterval(() => {
+    if (arr || !caja || document.hidden) return;
+    let f = ''; for (const k of caja.keys) { const b = A.cajaEntidad(k); if (b) f += b.min.toArray().concat(b.max.toArray()).map((v: number) => v.toFixed(3)).join(',') + ';'; }
+    if (firma && f !== firma) programar(); firma = f;
+  }, 300);
+  E.on('seleccion', () => { firma = ''; });
 
   window.OOEdicion = {
     escalar, exacto, /** caja de la selección: mn y mx en sus ejes (los del objeto si es uno) y, para comparar entre cambios, mundo = mn/mx + origen si no está girado */
@@ -544,6 +658,6 @@
     convertir, convertible, entrarPuntos, salirPuntos, puntos: () => { const o = objPm(); return o ? ptsMundo(o).map(p => p.map(r3)) : null; }, moverPunto, insertarPunto, quitarPunto, forma,
     elegirPunto: (i: number) => { if (pm) { pm.sel = i; pintarPuntos(); pintarPanel(); } },
     entrarGrupo, salirGrupo, get grupoAbierto() { return gAb ? gAb.gid : null; }, dentroDeGrupo: (k: string) => !!gAb && gAb.miembros.has(k),
-    modo: () => (pm ? 'puntos' : dm ? 'deformar' : gAb ? 'grupo' : caja ? 'escalar' : ''), asas: () => asas.map(a => ({ tipo: a.tipo, eje: a.eje, sg: a.sg, sx: a.sx, sz: a.sz, i: a.i, pos: a.pos.toArray().map(r3) })),
+    modo: () => (pm ? 'puntos' : dm ? 'deformar' : gAb ? 'grupo' : caja ? 'escalar' : ''), asas: () => asas.map(a => ({ tipo: a.tipo, eje: a.eje, sg: a.sg, sx: a.sx, sz: a.sz, i: a.i, pos: a.pos.toArray().map(r3), visible: a.visible !== false })),
   };
 })();

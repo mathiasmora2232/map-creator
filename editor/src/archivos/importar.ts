@@ -64,17 +64,53 @@
     /* vestir cada objeto «modelo:» con su GLB (como modelos_juego.js con los objetos del juego) */
     const vivos = new Map<any, any>(); let grupo = null;
     const animados = new Set<any>(), reloj = new T.Clock();
+    /* Copias instanciadas: todas las copias de un mismo modelo (o nodo) sin esqueleto se dibujan con un InstancedMesh por cada malla
+       del modelo, en vez de un clon entero por copia (100 tumbas de 4 mallas: de 400 draw calls, más otras tantas de sombra, a 4).
+       Cada instancia = matriz del objeto × N (cubo unidad) × matriz de la malla dentro del modelo. Geometrías y materiales son los del
+       modelo (no se liberan aquí). Exportar sigue leyendo el modelo original (exportar.ts). */
+    const lotes = new Map<string, { fuente: any; items: any[] }>();
+    const instancias = new Map<string, { fuente: any; mallas: { im: any; local: any }[]; cap: number; mats: any[] }>();
+    const _mi = new T.Matrix4();
+    function crearLote(fuente?, cap?) {
+      const mallas = []; fuente.escena.updateMatrixWorld(true);
+      fuente.escena.traverse((x?) => {
+        if (!x.isMesh || x.isSkinnedMesh) return;
+        const im = new T.InstancedMesh(x.geometry, x.material, cap); im.count = 0; im.frustumCulled = false;   /* la esfera de la geometría no sirve para las instancias */
+        im.castShadow = x.castShadow; im.receiveShadow = x.receiveShadow; im.renderOrder = x.renderOrder; im.matrixAutoUpdate = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        mallas.push({ im, local: new T.Matrix4().multiplyMatrices(fuente.N, x.matrixWorld) }); grupo.add(im);
+      });
+      return { fuente, mallas, cap, mats: [] };
+    }
+    function quitarLote(L?) { for (const { im } of L.mallas) { grupo.remove(im); im.dispose(); } }
+    function instanciar(ls?) {
+      let cambio = false;
+      for (const [clave, l] of ls) {
+        let L = instancias.get(clave);
+        if (L && (L.fuente !== l.fuente || l.items.length > L.cap)) { quitarLote(L); L = null; }
+        if (!L) { L = crearLote(l.fuente, Math.ceil(l.items.length * 1.5) + 4); instancias.set(clave, L); }
+        const n = l.items.length; let distinto = L.mats.length !== n;
+        for (let k = 0; k < n && !distinto; k++) if (!L.mats[k].equals(l.items[k])) distinto = true;
+        if (!distinto) continue;
+        L.mats = l.items.map((x?) => x.clone());
+        for (const { im, local } of L.mallas) { for (let k = 0; k < n; k++) im.setMatrixAt(k, _mi.multiplyMatrices(l.items[k], local)); im.count = n; im.instanceMatrix.needsUpdate = true; }
+        cambio = true;
+      }
+      for (const [clave, L] of instancias) if (!ls.has(clave)) { quitarLote(L); instancias.delete(clave); cambio = true; }
+      return cambio;
+    }
     function sincronizar() {
       requestAnimationFrame(sincronizar);
       if (!grupo) { grupo = new T.Group(); grupo.name = 'modelosImportados'; A.scene.add(grupo); }
-      let cambio = false; const vistos = new Set<any>();
+      let cambio = false; const vistos = new Set<any>(); lotes.clear();
       for (const o of E.nuevos().values()) {
         const an = o.partes && o.partes[0]; if (!an || !an.asset || !an.m) continue;
         const m = modelos.get(an.asset); if (!m) { modelo(an.asset); continue; } if (m.estado !== 'listo') continue;
         const fuente = an.nodo ? parteNodo(m, an.nodo) : m; if (!fuente) continue;
-        /* «deformar caja» (construccion/deformar.ts): el clon lleva sus geometrías deformadas; los personajes con piel no se deforman */
+        /* «deformar caja» (construccion/deformar.ts): el clon lleva sus geometrías deformadas, así que no va en los lotes instanciados;
+           los personajes con piel no se deforman */
         const defo = !m.piel && window.OODeformar ? OODeformar.clave(o.datos) : '';
         const clave = an.asset + '#' + (an.nodo || '') + (defo ? '#' + defo : '');
+        if (!m.piel && !defo) { let l = lotes.get(clave); if (!l) { l = { fuente, items: [] }; lotes.set(clave, l); } l.items.push(an.m); continue; }   /* sin esqueleto: copias instanciadas (abajo) */
         vistos.add(o.id); let v = vivos.get(o.id);
         const anim = m.piel ? String((o.props && o.props.animacion) || m.animacion || 'quieto') : '';
         if (!v || v.clave !== clave) {
@@ -92,6 +128,7 @@
         if (defo && !v.deformado) { v.deformado = true; try { OODeformar.modelo(v.g, o); } catch (e) { console.warn('deformar modelo', e); } cambio = true; }
       }
       for (const [id, v] of vivos) if (!vistos.has(id)) { grupo.remove(v.g); vivos.delete(id); animados.delete(v); cambio = true; }
+      if (instanciar(lotes)) cambio = true;
       const dt = Math.min(0.05, reloj.getDelta());
       if (animados.size) { for (const v of animados) v.mezclador.update(dt); cambio = true; }   // personajes animados: se redibuja cada cuadro
       if (cambio) A.marcar();
