@@ -139,5 +139,31 @@ Misma escena, misma máquina, 3 pasadas alternas de cada versión (`main` y esta
   zonas y tocar la selección: si un mapa real lo pide, se mide primero con esta prueba.
 - **Cálculo al motor o a un Worker.** Lo pesado medido era el desempate O(n²); con memoria baja ×9 y ya no compensa moverlo.
   Personajes ya corre en un Worker con el motor.
-- **Modelos del catálogo de juego** (`modelos_juego.ts`: silla, barril…, con mallas de `/_modelos`): siguen con una malla por pieza y
-  copia. En el entorno de pruebas no hay `/_modelos` y no se pudo medir; el mismo instanciado de `importar.ts` serviría (pendiente).
+- **Modelos del catálogo de juego**: hechos después; ver la sección siguiente.
+
+## Modelos del catálogo de juego (`modelos_juego.ts`)
+
+Los objetos del catálogo con modelo real (silla, monitor, barril, coches…) se visten con las mallas del juego que manda `/_modelos`. Esa
+ruta solo existe en el modo local (con el repo del juego); en la nube da 404 y se ven las piezas, así que esto se nota en el modo local.
+
+Antes, cada copia era un grupo con una malla y un material propios por pieza. Ahora cada pieza de cada modelo es un `InstancedMesh`
+con todas las copias, y el color de cada una (pintura, color elegido y resaltado de la selección) va en `instanceColor` sobre un
+material blanco compartido.
+
+Prueba: `node editor/pruebas/prueba_modelos_juego.mjs <url>`. Sirve un `/_modelos` sintético (mallas OOM1 de 16 lados, interceptando
+la petición en Firefox), así que vale contra cualquier servidor y contra `main`. Escena: 25 barriles, 60 sillas, 30 monitores y 20
+sedanes (135 copias, 710 piezas). Mediana de 3 pasadas alternas:
+
+| Medida | Antes | Después |
+|---|---:|---:|
+| Draw calls (3D) | 646 | 26 |
+| CPU de `renderer.render` (ms) | 6,5 | 0,4 |
+| Cuadro aislado, CPU+GPU (ms) | 13 | 5 |
+| Mallas en la escena / materiales | 710 / 710 | 21 / 21 |
+| Programas de shader | 24 | 20 |
+| Bucle de `modelos_juego` por cuadro (ms) | 0,23 | 0,13 |
+| Triángulos por cuadro | 18 072 | 20 772 |
+
+Los triángulos suben un poco porque las instancias no se recortan por el encuadre (igual que las copias GLB). Las capturas de antes y
+después son iguales (menos del 0,01 % de píxeles cambia más de un poco). Comprobado: color de cada copia, resaltado al seleccionar,
+elegir con el rayo, mover y quitar todas las copias de un modelo.

@@ -208,7 +208,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - Medición y decisiones en `docs/RENDIMIENTO.md`; prueba `node editor/pruebas/prueba_rendimiento.mjs <url> [carpeta] [salida.json]` (escena grande
   tipo castillo: ~560 objetos, 160 copias GLB, terreno con relieve, 30 luces). `api.perf` del editor guarda los tiempos del bucle por fase.
 - Las piezas de los objetos son 7 `InstancedMesh` (`M` en `editor.ts`); las copias GLB sin esqueleto, un `InstancedMesh` por malla del
-  modelo (`instanciar` en `importar.ts`). Un objeto que necesite geometría propia no puede ir en esas instancias: va como las `poly`.
+  modelo (`instanciar` en `importar.ts`); los modelos reales del juego (`juego/modelos_juego.ts`), un `InstancedMesh` por pieza con el
+  color de cada copia en `instanceColor` (prueba `node editor/pruebas/prueba_modelos_juego.mjs <url>`, que sirve un `/_modelos` falso).
+  Un objeto que necesite geometría propia no puede ir en esas instancias: va como las `poly`.
 - Sombras bajo demanda (`shadowMap.autoUpdate = false`): lo que solo mueve la cámara marca `sucioCam`; lo que cambia la escena, `sucio`
   o `A.marcar()`. Si añades un cambio de escena que solo pone `sucioCam`, la sombra queda vieja.
 - `caras_coplanares.ts` memoriza el desempate (huella exacta de las cajas): prueba `node editor/pruebas/prueba_caras_memo.mjs`.
