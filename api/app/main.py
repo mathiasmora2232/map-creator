@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, juegos, personajes, piezas, plantillas, proyectos, sesiones_asistente, tokens
+from .rutas import acceso, adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, juegos, personajes, piezas, plantillas, proyectos, sesiones_asistente, tokens
 from . import personajes as personajes_base
 from . import mcp_servidor
 from . import permisos
@@ -80,7 +80,9 @@ async def cabeceras_y_origen(request: Request, siguiente):
         if ev:   # registro de la plataforma: quién hizo qué y cuándo
             async with db.pool.acquire() as con:
                 await auditar(con, "plataforma", ev, request, usuario_id=usuario["id"], detalle={"ruta": ruta})
-    if request.url.path.startswith("/sitio/"):
+    if request.url.path.startswith("/sitio/img/"):   # imágenes y video de la portada: no llevan ?v=, un día basta
+        respuesta.headers["Cache-Control"] = "public, max-age=86400"
+    elif request.url.path.startswith("/sitio/"):
         respuesta.headers["Cache-Control"] = "no-cache"
     if request.url.path.startswith(("/api/", "/_blob/", "/app", "/editor", "/creador", "/personajes", "/mcp")):
         respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"   # lo de dentro (también lo publicado) solo es para quien tiene cuenta
@@ -114,6 +116,8 @@ app.include_router(cuenta.router)
 app.include_router(cuenta.publico)
 app.include_router(invitaciones.router)
 app.include_router(admin.router)
+app.include_router(acceso.publico)
+app.include_router(acceso.admin)
 app.include_router(plantillas.router)
 app.include_router(proyectos.router)
 app.include_router(editor_datos.router)
