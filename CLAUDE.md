@@ -176,7 +176,9 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   solas según `permisos.EVENTOS` (+ texto en `NOMBRES_EVENTOS`).
 - Permisos: `api/app/permisos.py` (rol admin/editor/lector + nivel propio por sección en `usuarios.permisos`). El middleware aplica
   `REGLAS` a toda `/api/` y `/mcp/`: **una ruta nueva que escribe o que pertenece a una sección necesita su regla** (y su caso en
-  `prueba_admin.py`). La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
+  `prueba_admin.py`). En el MCP el middleware solo ve la sección «mcp»: cada herramienta se registra con `@herramienta` (no `@mcp.tool`)
+  y declara sus secciones en `PERMISOS_HERRAMIENTAS` (`mcp_servidor.py`; sin entrada no arranca). Vale también para el chat del panel, que
+  no pasa por el middleware, y lo que escribe queda en el registro (`mcp_herramienta`). Prueba: `prueba_mcp_permisos.py`. La IA: `comprobar_ia` y `registrar_uso` (tabla `asistente_uso`) en `rutas/asistente.py`.
 - Panel: `sitio/src/panel/vistas/admin.ts`; guía de uso en `docs/ADMIN.md`. Pruebas: `prueba_sesiones.py` (servidor con duraciones
   cortas, ver su cabecera), `prueba_admin.py` (con `OO_ADMINS=admin-prueba@prueba.test`) y `node sitio/pruebas/prueba_admin_panel.mjs <url>`.
 
