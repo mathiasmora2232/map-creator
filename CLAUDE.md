@@ -275,6 +275,20 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   escribe con el motor es un lote (`historial_lotes`/`historial_cambios`); deshacer solo si nadie tocó después esos documentos. El editor
   los muestra en Historial → «Cambios del MCP y del asistente». `si_version` (versión corta por objeto) evita pisar cambios ajenos.
   Pruebas: `api/pruebas/prueba_operaciones.py` y `node editor/pruebas/prueba_historial_nav.mjs <url>` (con `puerta` al lado).
+- Exportar a Unity (`.unitypackage`, `nucleo/src/unitypackage.rs`). Estado frente al informe del 2026-12-09 en `docs/exportar/ESTADO_UNITY.md`.
+  - El manifiesto es la versión 2:
+    - posición y giro en ejes de Unity (x → −x);
+    - datos de juego en campos, sacados por `nucleo/src/juego.rs` del nombre, los comportamientos y `props.juego`;
+    - luces del GLB y de braseros y antorchas;
+    - ambiente (`extras.oo_ambiente` de la raíz);
+    - `solo_colision`, `sin_colision` y `avisos`, incluidas las laderas de más de 40° bajo llaves, cofres o enemigos.
+  - El terreno se hornea a PNG (`terreno.rs`, `png.rs`).
+  - Las piezas «-colonly» se quedan como colisión invisible solo en Unity; en FBX y OBJ se quitan. Las escaleras v2 llevan `Escalera_Colision-colonly` (`rampaEscalera` en `exportar.ts`).
+  - En el editor (`glbDe`):
+    - se espera a que carguen los modelos y uno que falta queda como `FALTA_MODELO`, nunca como caja;
+    - `prepararMallas` pasa los colores de vértice a float (el GLTFExporter r147 rompe los uint8) y hornea en las UV el mapeo en metros y la repetición.
+  - `modelos.py` pone la «barra de vida» en un nodo `BarraVida`, que el importador apaga.
+  - Pruebas: `cargo test` y `node editor/pruebas/prueba_exportar_unity.mjs <url> [carpeta]`.
 - `motor/` se compila a `editor/wasm/motor.wasm` (generado, fuera de git) con `npm run build`. Sin Rust instalado en el equipo se usa
   un contenedor `rust:1-alpine` con podman; no instales rustup en la PC del dueño sin preguntar.
 - Lo que el motor acelera de algo que ya existía necesita su versión en TypeScript de respaldo; una función nueva que solo existe en el

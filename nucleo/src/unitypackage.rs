@@ -4,15 +4,23 @@
 //! `pathname` (dónde va dentro de `Assets/`). Los GUID salen de la ruta, así que exportar el mismo mapa otra vez actualiza los mismos
 //! assets en vez de duplicarlos. Lleva:
 //! - `Assets/MapCreator/<Mapa>/<Mapa>.fbx` (texturas por nombre, no incrustadas) y `Texturas/` con las imágenes;
-//! - `mapcreator.json`: materiales (color sRGB, metal, suavidad, texturas), objetos (ruta en el FBX y sus datos del editor) y opciones;
+//! - `mapcreator.json` (versión 2): materiales (color sRGB, metal, suavidad, texturas), objetos (ruta en el FBX, datos del editor,
+//!   posición y giro ya en ejes de Unity, datos de juego estructurados y si llevan colisión), luces, ambiente, piezas de solo colisión
+//!   (rampas de las escaleras) y avisos;
 //! - `Assets/MapCreator/Editor/MapCreatorImportador.cs`: al importar crea los materiales con el shader del pipeline del proyecto
-//!   (Built-in, URP o HDRP), un prefab del mapa y uno por objeto, y la escena;
+//!   (Built-in, URP o HDRP), el prefab del mapa (colisión solo donde hace falta, luces, barras de vida apagadas), la escena con el
+//!   ambiente y, si se pide, un prefab por objeto;
+//!
+//! Antes de escribir se prepara la escena ([`preparar`]): el terreno pasa sus colores de vértice a una textura ([`crate::terreno`]) y
+//! las piezas «-colonly» se quedan (sin el sufijo) como colisión invisible.
 //! - `Assets/MapCreator/MapCreatorDatos.cs`: el componente con los datos del editor de cada objeto.
 
 use crate::fbx;
 use crate::gltf::{self, Alfa, Escena};
-use crate::json;
+use crate::json::{self, Valor};
+use crate::juego;
 use crate::mat;
+use crate::terreno;
 
 const IMPORTADOR: &str = include_str!("unity/MapCreatorImportador.cs");
 const DATOS: &str = include_str!("unity/MapCreatorDatos.cs");
@@ -48,9 +56,26 @@ pub fn con_prefab(e: &Escena, i: usize) -> bool {
 pub struct Opciones {
     /// Nombre del mapa (carpeta, FBX, prefab y escena).
     pub nombre: String,
-    /// Añadir MeshCollider a cada malla del prefab del mapa.
+    /// Añadir MeshCollider a las mallas del prefab del mapa que se pisan o con las que se choca (no a la vegetación ni a los adornos).
     pub colisiones: bool,
+    /// Un prefab por cada objeto con datos (antes siempre; ahora se pide). Sin esto queda solo el prefab del mapa.
+    pub prefabs_objetos: bool,
 }
+
+impl Opciones {
+    pub fn nuevas(nombre: &str, colisiones: bool) -> Opciones {
+        Opciones {
+            nombre: nombre.to_string(),
+            colisiones,
+            prefabs_objetos: false,
+        }
+    }
+}
+
+/// Pendiente máxima (grados) del suelo bajo un objeto de juego para poder llegar caminando.
+pub const PENDIENTE_MAX: f64 = 40.0;
+/// Luces puntuales que se añaden como mucho por los objetos que dan luz (braseros, antorchas…).
+pub const MAX_LUCES_FUEGO: usize = 256;
 
 /// GUID estable (32 cifras hexadecimales) a partir de un texto: dos FNV-1a de 64 bits con semillas distintas.
 pub fn guid(texto: &str) -> String {
@@ -271,22 +296,246 @@ fn lista_num(out: &mut String, v: &[f64]) {
     out.push(']');
 }
 
-fn manifiesto(e: &Escena, o: &Opciones, carpeta: &str, fbx: &str, objs: &[usize]) -> String {
+/// Lo que se calcula de la escena para el manifiesto.
+#[derive(Debug, Clone, Default)]
+pub struct Preparado {
+    /// Nodos con malla que solo son colisión (rampas de escalera, colisiones de plantilla).
+    pub solo_colision: Vec<usize>,
+    /// Material del terreno horneado, si lo hay.
+    pub terreno: Option<usize>,
+    pub avisos: Vec<String>,
+}
+
+/// Prepara la escena para Unity: hornea el terreno y deja las piezas «-colonly» (sin el sufijo) como colisión invisible.
+pub fn preparar(e: &mut Escena) -> Preparado {
+    let mut p = Preparado {
+        terreno: terreno::hornear(e),
+        ..Preparado::default()
+    };
+    for (i, nd) in e.nodos.iter_mut().enumerate() {
+        if nd.malla.is_some() && nd.nombre.ends_with("-colonly") {
+            nd.nombre.truncate(nd.nombre.len() - "-colonly".len());
+            p.solo_colision.push(i);
+        }
+    }
+    p.avisos.extend(e.avisos.iter().cloned());
+    p
+}
+
+/// Caja (mín, máx) de cada malla en sus coordenadas.
+fn cajas_mallas(e: &Escena) -> Vec<Option<([f64; 3], [f64; 3])>> {
+    e.mallas
+        .iter()
+        .map(|m| {
+            let mut c: Option<([f64; 3], [f64; 3])> = None;
+            for v in m.prims.iter().flat_map(|p| p.pos.iter()) {
+                let v = [v[0] as f64, v[1] as f64, v[2] as f64];
+                c = Some(match c {
+                    None => (v, v),
+                    Some((a, b)) => (
+                        [0, 1, 2].map(|k| a[k].min(v[k])),
+                        [0, 1, 2].map(|k| b[k].max(v[k])),
+                    ),
+                });
+            }
+            c
+        })
+        .collect()
+}
+
+fn unir(c: &mut Option<([f64; 3], [f64; 3])>, a: [f64; 3], b: [f64; 3]) {
+    *c = Some(match *c {
+        None => (a, b),
+        Some((x, y)) => (
+            [0, 1, 2].map(|k| x[k].min(a[k])),
+            [0, 1, 2].map(|k| y[k].max(b[k])),
+        ),
+    });
+}
+
+/// Caja en el mundo de las mallas que cuelgan de un nodo (él incluido), con un filtro por nodo.
+fn caja_de(
+    hijos: &[Vec<usize>],
+    mundos: &[mat::M4],
+    cajas: &[Option<([f64; 3], [f64; 3])>],
+    e: &Escena,
+    raiz: usize,
+    filtro: &dyn Fn(usize) -> bool,
+) -> Option<([f64; 3], [f64; 3])> {
+    let mut out = None;
+    let mut pila = vec![raiz];
+    while let Some(i) = pila.pop() {
+        if let Some((a, b)) = e.nodos[i]
+            .malla
+            .and_then(|m| cajas.get(m).copied().flatten())
+        {
+            if filtro(i) {
+                for k in 0..8 {
+                    let q = [
+                        if k & 1 == 0 { a[0] } else { b[0] },
+                        if k & 2 == 0 { a[1] } else { b[1] },
+                        if k & 4 == 0 { a[2] } else { b[2] },
+                    ];
+                    let w = mat::punto(&mundos[i], q);
+                    unir(&mut out, w, w);
+                }
+            }
+        }
+        pila.extend(hijos[i].iter().copied());
+    }
+    out
+}
+
+/// Ejes de Unity: el FBX (mano derecha, Y arriba) se importa espejado en X.
+fn a_unity(p: [f64; 3]) -> [f64; 3] {
+    [-p[0], p[1], p[2]]
+}
+
+fn color_srgb(out: &mut String, c: [f64; 3]) {
+    lista_num(
+        out,
+        &[mat::a_srgb(c[0]), mat::a_srgb(c[1]), mat::a_srgb(c[2])],
+    );
+}
+
+fn lista_textos(out: &mut String, v: &[String]) {
+    out.push('[');
+    for (k, t) in v.iter().enumerate() {
+        if k > 0 {
+            out.push(',');
+        }
+        json::texto(out, t);
+    }
+    out.push(']');
+}
+
+/// Hex «#rrggbb» del editor → sRGB 0–1 (o blanco).
+fn hex(v: &Valor) -> [f64; 3] {
+    let t = v.texto().unwrap_or("").trim_start_matches('#');
+    let c = |i: usize| {
+        t.get(i..i + 2)
+            .and_then(|x| u8::from_str_radix(x, 16).ok())
+            .map_or(1.0, |b| b as f64 / 255.0)
+    };
+    if t.len() >= 6 {
+        [c(0), c(2), c(4)]
+    } else {
+        [1.0; 3]
+    }
+}
+
+/// Bloque `ambiente` (de `extras.oo_ambiente` de la raíz): plano, para `JsonUtility`, y con la dirección en ejes de Unity.
+fn ambiente(out: &mut String, a: &Valor) {
+    if a.es_nulo() {
+        out.push_str("{\"hay\":false}");
+        return;
+    }
+    let num = |v: &Valor, d: f64| v.num().unwrap_or(d);
+    let d = a.de("direccion").lista();
+    let dir = if d.len() == 3 {
+        a_unity([num(&d[0], 0.0), num(&d[1], 1.0), num(&d[2], 0.0)])
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    out.push_str("{\"hay\":true,\"hora\":");
+    json::num(out, num(a.de("hora"), 12.0));
+    out.push_str(",\"clima\":");
+    json::texto(out, a.de("clima").texto().unwrap_or("despejado"));
+    out.push_str(",\"astro\":");
+    json::texto(out, a.de("astro").texto().unwrap_or("sol"));
+    out.push_str(",\"direccion\":");
+    lista_num(out, &dir);
+    out.push_str(",\"intensidad\":");
+    json::num(out, num(a.de("intensidad"), 1.0));
+    out.push_str(",\"color\":");
+    lista_num(out, &hex(a.de("color")));
+    out.push_str(",\"ambiente_cielo\":");
+    lista_num(out, &hex(a.de("ambiente").de("cielo")));
+    out.push_str(",\"ambiente_suelo\":");
+    lista_num(out, &hex(a.de("ambiente").de("suelo")));
+    out.push_str(",\"ambiente_intensidad\":");
+    json::num(out, num(a.de("ambiente").de("intensidad"), 0.5));
+    out.push_str(",\"cielo_arriba\":");
+    lista_num(out, &hex(a.de("cielo").de("arriba")));
+    out.push_str(",\"cielo_horizonte\":");
+    lista_num(out, &hex(a.de("cielo").de("horizonte")));
+    let n = a.de("niebla");
+    out.push_str(if n.es_nulo() {
+        ",\"niebla\":false"
+    } else {
+        ",\"niebla\":true"
+    });
+    out.push_str(",\"niebla_color\":");
+    lista_num(out, &hex(n.de("color")));
+    for (k, v) in [
+        ("niebla_densidad", n.de("densidad")),
+        ("niebla_cerca", n.de("cerca")),
+        ("niebla_lejos", n.de("lejos")),
+    ] {
+        out.push_str(",\"");
+        out.push_str(k);
+        out.push_str("\":");
+        json::num(out, num(v, 0.0));
+    }
+    out.push('}');
+}
+
+fn manifiesto(
+    e: &Escena,
+    o: &Opciones,
+    carpeta: &str,
+    fbx: &str,
+    objs: &[usize],
+    pr: &Preparado,
+) -> String {
     let tex = |i: Option<usize>| {
         i.and_then(|i| e.imagenes.get(i))
             .map(|im| format!("{carpeta}/Texturas/{}", im.archivo))
             .unwrap_or_default()
     };
-    let mut s = String::from("{\"version\":1,\"nombre\":");
+    let n = e.nodos.len();
+    let mut hijos: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, nd) in e.nodos.iter().enumerate() {
+        if let Some(p) = nd.padre.filter(|&p| p < n) {
+            hijos[p].push(i);
+        }
+    }
+    let mundos = e.mundos();
+    let cajas = cajas_mallas(e);
+    let alturas = terreno::Alturas::de(e);
+    let solo: Vec<bool> = (0..n).map(|i| pr.solo_colision.contains(&i)).collect();
+    let mut avisos = pr.avisos.clone();
+    let mut sin_colision: Vec<String> = Vec::new();
+    let mut luces_fuego: Vec<String> = Vec::new();
+    // materiales que usan colores de vértice (después de hornear el terreno)
+    let mut con_col = vec![false; e.materiales.len()];
+    for p in e.mallas.iter().flat_map(|m| m.prims.iter()) {
+        if let Some(m) = p.material.filter(|&m| m < con_col.len()) {
+            con_col[m] |= !p.col.is_empty();
+        }
+    }
+
+    let mut s = String::from("{\"version\":2,\"nombre\":");
     json::texto(&mut s, &o.nombre);
     s.push_str(",\"carpeta\":");
     json::texto(&mut s, carpeta);
     s.push_str(",\"fbx\":");
     json::texto(&mut s, fbx);
+    s.push_str(",\"ejes\":");
+    json::texto(
+        &mut s,
+        "unity: el FBX se importa espejado en X (x de Unity = −x del editor); posicion y giroY de cada objeto ya van en ejes de Unity; \
+         datos.oo_doc.datos sigue en los del editor (three.js: X este, Y arriba, Z sur)",
+    );
     s.push_str(if o.colisiones {
         ",\"colisiones\":true"
     } else {
         ",\"colisiones\":false"
+    });
+    s.push_str(if o.prefabs_objetos {
+        ",\"prefabs_objetos\":true"
+    } else {
+        ",\"prefabs_objetos\":false"
     });
     s.push_str(",\"normales\":[");
     let normales: Vec<String> = (0..e.imagenes.len())
@@ -321,14 +570,7 @@ fn manifiesto(e: &Escena, o: &Opciones, carpeta: &str, fbx: &str, objs: &[usize]
         s.push_str(",\"suavidad\":");
         json::num(&mut s, 1.0 - m.rugosidad);
         s.push_str(",\"emision\":");
-        lista_num(
-            &mut s,
-            &[
-                mat::a_srgb(m.emision[0]),
-                mat::a_srgb(m.emision[1]),
-                mat::a_srgb(m.emision[2]),
-            ],
-        );
+        color_srgb(&mut s, m.emision);
         s.push_str(",\"textura\":");
         json::texto(&mut s, &tex(m.textura));
         s.push_str(",\"normal\":");
@@ -339,9 +581,19 @@ fn manifiesto(e: &Escena, o: &Opciones, carpeta: &str, fbx: &str, objs: &[usize]
             ",\"transparente\":false"
         });
         s.push_str(if m.alfa == Alfa::Recorte {
-            ",\"recorte\":true}"
+            ",\"recorte\":true"
         } else {
-            ",\"recorte\":false}"
+            ",\"recorte\":false"
+        });
+        s.push_str(if con_col[k] {
+            ",\"colorDeVertices\":true"
+        } else {
+            ",\"colorDeVertices\":false"
+        });
+        s.push_str(if pr.terreno == Some(k) {
+            ",\"terreno\":true}"
+        } else {
+            ",\"terreno\":false}"
         });
     }
     s.push_str("],\"objetos\":[");
@@ -350,12 +602,162 @@ fn manifiesto(e: &Escena, o: &Opciones, carpeta: &str, fbx: &str, objs: &[usize]
         if k > 0 {
             s.push(',');
         }
+        let nd = &e.nodos[i];
+        let ex = json::leer(nd.extras.as_bytes()).unwrap_or(Valor::Nulo);
+        let nombre = ex
+            .de("oo_nombre")
+            .texto()
+            .or(ex.de("nombre").texto())
+            .unwrap_or(&nd.nombre)
+            .to_string();
+        let tipo = ex.de("oo_tipo").texto().unwrap_or("");
+        let d = ex.de("oo_doc").de("datos");
+        let caja = caja_de(&hijos, &mundos, &cajas, e, i, &|q| !solo[q]);
+        // posición (pie del objeto) y giro, en ejes del editor
+        let (pos, giro) = match (d.de("x").num(), d.de("z").num()) {
+            (Some(x), Some(z)) => (
+                [x, d.de("y").num().unwrap_or(0.0), z],
+                d.de("giroY").num().unwrap_or(0.0),
+            ),
+            _ => match caja {
+                Some((a, b)) => ([(a[0] + b[0]) / 2.0, a[1], (a[2] + b[2]) / 2.0], 0.0),
+                None => ([mundos[i][12], mundos[i][13], mundos[i][14]], 0.0),
+            },
+        };
+        let jg = juego::inferir(&nombre, &nd.extras);
+        // pendiente del suelo bajo los objetos de juego que hay que alcanzar
+        let mut pendiente = -1.0;
+        if let (Some(a), Some(j)) = (&alturas, &jg) {
+            if let Some((h, g)) = a.pendiente(pos[0], pos[2]) {
+                if (pos[1] - h).abs() < 1.0 {
+                    pendiente = (g * 10.0).round() / 10.0;
+                    let importante = [
+                        "llave",
+                        "cofre",
+                        "enemigo",
+                        "jefe",
+                        "objetivo_final",
+                        "portal",
+                        "inicio",
+                    ]
+                    .contains(&j.rol.as_str());
+                    if importante && g > PENDIENTE_MAX {
+                        avisos.push(format!(
+                            "«{nombre}» ({}) está sobre una ladera de {:.0}° (más de {PENDIENTE_MAX:.0}°): no se podrá alcanzar caminando; llévalo a un sitio más plano",
+                            j.rol, g
+                        ));
+                    }
+                }
+            }
+        }
+        // colisión: no en vegetación, adornos chicos ni escaleras con rampa (la rampa es la que se pisa)
+        let tamano = caja.map_or(0.0, |(a, b)| {
+            (b[0] - a[0]).max(b[1] - a[1]).max(b[2] - a[2])
+        });
+        let con_rampa = {
+            let mut pila = hijos[i].clone();
+            let mut si = false;
+            while let Some(q) = pila.pop() {
+                si |= solo[q];
+                pila.extend(hijos[q].iter().copied());
+            }
+            si
+        };
+        let colision = o.colisiones
+            && !juego::es_vegetacion(&nombre)
+            && !juego::es_vegetacion(tipo)
+            && !(tipo.starts_with("escalera") && con_rampa)
+            && tamano >= 0.4;
+        if !colision {
+            sin_colision.push(ruta(e, i));
+        }
+        // luz de los objetos que dan luz (braseros, antorchas…): en el centro de sus piezas emisivas
+        let tiene_luz = e.luces.iter().any(|l| {
+            let mut p = Some(l.nodo);
+            while let Some(q) = p {
+                if q == i {
+                    return true;
+                }
+                p = e.nodos[q].padre;
+            }
+            false
+        });
+        if !tiene_luz && luces_fuego.len() < MAX_LUCES_FUEGO && juego::da_luz(&nombre) {
+            let emite = |q: usize| {
+                e.nodos[q]
+                    .malla
+                    .and_then(|m| e.mallas.get(m))
+                    .is_some_and(|m| {
+                        m.prims.iter().any(|p| {
+                            p.material
+                                .and_then(|x| e.materiales.get(x))
+                                .is_some_and(|x| x.emision.iter().any(|&c| c > 0.05))
+                        })
+                    })
+            };
+            let fuego = caja_de(&hijos, &mundos, &cajas, e, i, &emite);
+            let color = (0..n)
+                .find(|&q| {
+                    emite(q) && {
+                        let mut p = Some(q);
+                        let mut dentro = false;
+                        while let Some(x) = p {
+                            dentro |= x == i;
+                            p = e.nodos[x].padre;
+                        }
+                        dentro
+                    }
+                })
+                .and_then(|q| e.nodos[q].malla)
+                .and_then(|m| e.mallas[m].prims.iter().find_map(|p| p.material))
+                .and_then(|x| e.materiales.get(x))
+                .map_or([1.0, 0.55, 0.2], |x| x.emision);
+            let centro = match (fuego, caja) {
+                (Some((a, b)), _) => [
+                    (a[0] + b[0]) / 2.0,
+                    (a[1] + b[1]) / 2.0 + 0.15,
+                    (a[2] + b[2]) / 2.0,
+                ],
+                (None, Some((a, b))) => [(a[0] + b[0]) / 2.0, b[1] + 0.1, (a[2] + b[2]) / 2.0],
+                (None, None) => [pos[0], pos[1] + 1.0, pos[2]],
+            };
+            let mut l = String::from("{\"nombre\":");
+            json::texto(&mut l, &format!("Luz {nombre}"));
+            l.push_str(",\"tipo\":\"point\",\"posicion\":");
+            lista_num(&mut l, &a_unity(centro));
+            l.push_str(",\"color\":");
+            color_srgb(&mut l, color);
+            l.push_str(",\"intensidad\":2,\"alcance\":8,\"de\":\"fuego\",\"ruta\":");
+            json::texto(&mut l, &ruta(e, i));
+            l.push('}');
+            luces_fuego.push(l);
+        }
         s.push_str("{\"ruta\":");
         json::texto(&mut s, &ruta(e, i));
         s.push_str(",\"nombre\":");
-        json::texto(&mut s, &e.nodos[i].nombre);
+        json::texto(&mut s, &nd.nombre);
+        s.push_str(",\"nombre_completo\":");
+        json::texto(&mut s, &nombre);
         s.push_str(",\"datos\":");
-        json::texto(&mut s, &e.nodos[i].extras);
+        json::texto(&mut s, &nd.extras);
+        s.push_str(",\"posicion\":");
+        lista_num(&mut s, &a_unity(pos));
+        s.push_str(",\"giroY\":");
+        json::num(&mut s, if giro == 0.0 { 0.0 } else { -giro });
+        s.push_str(",\"pendiente\":");
+        json::num(&mut s, pendiente);
+        s.push_str(if colision {
+            ",\"colision\":true"
+        } else {
+            ",\"colision\":false"
+        });
+        match &jg {
+            Some(j) => {
+                s.push_str(",\"con_juego\":true,\"juego\":");
+                juego::a_json(j, &mut s);
+            }
+            None => s.push_str(",\"con_juego\":false"),
+        }
         let prefab = prefabs < MAX_PREFABS && con_prefab(e, i);
         prefabs += usize::from(prefab);
         s.push_str(if prefab {
@@ -364,12 +766,90 @@ fn manifiesto(e: &Escena, o: &Opciones, carpeta: &str, fbx: &str, objs: &[usize]
             ",\"prefab\":false}"
         });
     }
-    s.push_str("]}\n");
+    // vegetación suelta fuera de los objetos (piezas de una plantilla): sin colisión
+    if o.colisiones {
+        for i in 0..n {
+            if e.nodos[i].malla.is_some()
+                && !solo[i]
+                && juego::es_vegetacion(&e.nodos[i].nombre)
+                && !objs.contains(&i)
+            {
+                sin_colision.push(ruta(e, i));
+            }
+        }
+    }
+    s.push_str("],\"solo_colision\":");
+    lista_textos(
+        &mut s,
+        &pr.solo_colision
+            .iter()
+            .map(|&i| ruta(e, i))
+            .collect::<Vec<_>>(),
+    );
+    s.push_str(",\"sin_colision\":");
+    lista_textos(&mut s, &sin_colision);
+    s.push_str(",\"luces\":[");
+    let mut primera = true;
+    for l in &e.luces {
+        let Some(m) = mundos.get(l.nodo) else {
+            continue;
+        };
+        if !primera {
+            s.push(',');
+        }
+        primera = false;
+        s.push_str("{\"nombre\":");
+        json::texto(&mut s, &l.nombre);
+        s.push_str(",\"tipo\":");
+        json::texto(&mut s, &l.tipo);
+        s.push_str(",\"posicion\":");
+        lista_num(&mut s, &a_unity([m[12], m[13], m[14]]));
+        s.push_str(",\"color\":");
+        color_srgb(&mut s, l.color);
+        s.push_str(",\"intensidad\":");
+        json::num(&mut s, l.intensidad);
+        s.push_str(",\"alcance\":");
+        json::num(&mut s, l.alcance);
+        s.push_str(",\"de\":\"mapa\",\"ruta\":");
+        json::texto(&mut s, &ruta(e, l.nodo));
+        s.push('}');
+    }
+    for l in &luces_fuego {
+        if !primera {
+            s.push(',');
+        }
+        primera = false;
+        s.push_str(l);
+    }
+    s.push_str("],\"ambiente\":");
+    let raiz_extras = e
+        .nodos
+        .iter()
+        .find(|nd| nd.padre.is_none() && nd.extras.contains("oo_ambiente"))
+        .and_then(|nd| json::leer(nd.extras.as_bytes()).ok())
+        .unwrap_or(Valor::Nulo);
+    ambiente(&mut s, raiz_extras.de("oo_ambiente"));
+    let faltan = e
+        .nodos
+        .iter()
+        .filter(|nd| nd.nombre.starts_with("FALTA_MODELO"))
+        .count();
+    if faltan > 0 {
+        avisos.push(format!(
+            "{faltan} modelos no se cargaron al exportar y quedaron como nodos vacíos FALTA_MODELO (no como cajas): vuelve a exportar cuando se vean en el editor"
+        ));
+    }
+    s.push_str(",\"avisos\":");
+    lista_textos(&mut s, &avisos);
+    s.push_str("}\n");
     s
 }
 
 /// Todos los assets del paquete: (ruta en el proyecto, contenido, meta). En orden: carpetas, scripts, texturas, manifiesto y FBX.
-pub fn assets(e: &Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
+/// Prepara antes la escena ([`preparar`]).
+pub fn assets(e: &mut Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
+    let pr = preparar(e);
+    let e: &Escena = e;
     let nombre = gltf::limpio(&o.nombre, "Mapa");
     let o = Opciones {
         nombre: nombre.clone(),
@@ -409,7 +889,7 @@ pub fn assets(e: &Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
     let g = guid(&r);
     out.push((
         r,
-        manifiesto(e, &o, &carpeta, &ruta_fbx, &objs).into_bytes(),
+        manifiesto(e, &o, &carpeta, &ruta_fbx, &objs, &pr).into_bytes(),
         meta_texto(&g),
     ));
     let datos_fbx = fbx::escribir(
@@ -424,10 +904,10 @@ pub fn assets(e: &Escena, o: &Opciones) -> Vec<(String, Vec<u8>, String)> {
     out
 }
 
-/// El `.unitypackage` (tar.gz).
-pub fn escribir(e: &Escena, o: &Opciones) -> Vec<u8> {
+/// El `.unitypackage` (tar.gz). Toma la escena porque la prepara (terreno horneado, piezas de colisión).
+pub fn escribir(mut e: Escena, o: &Opciones) -> Vec<u8> {
     let mut entradas: Vec<(String, Vec<u8>)> = Vec::new();
-    for (ruta, datos, meta) in assets(e, o) {
+    for (ruta, datos, meta) in assets(&mut e, o) {
         let g = guid(&ruta);
         let carpeta = meta.contains("folderAsset: yes");
         if !carpeta {
@@ -468,12 +948,13 @@ mod pruebas {
     #[test]
     fn paquete_del_mueble() {
         let e = gltf::leer(&gltf::pruebas::mueble()).unwrap();
-        let o = Opciones {
-            nombre: "Mueble rojo".into(),
-            colisiones: true,
-        };
-        let b = escribir(&e, &o);
-        assert_eq!(b, escribir(&e, &o), "el mismo mapa da el mismo paquete");
+        let o = Opciones::nuevas("Mueble rojo", true);
+        let b = escribir(e.clone(), &o);
+        assert_eq!(
+            b,
+            escribir(e.clone(), &o),
+            "el mismo mapa da el mismo paquete"
+        );
         let t = leer_tar(&gunzip(&b).unwrap()).unwrap();
         let rutas: Vec<String> = t
             .iter()
@@ -517,6 +998,223 @@ mod pruebas {
             .texto()
             .unwrap()
             .ends_with(".jpg"));
+    }
+
+    /// Manifiesto de un mapa con terreno en ladera (45°), una llave encima, un brasero, una escalera con rampa, una luz y ambiente.
+    fn manifiesto_de_prueba() -> (json::Valor, Vec<(String, Vec<u8>, String)>) {
+        use crate::gltf::{Luz, Malla, Material, Nodo, Primitiva};
+        let mut e = terreno::pruebas::escena_terreno(1.0);
+        e.nodos[0].extras = r##"{"oo_mapa":"x","oo_ambiente":{"hora":21,"astro":"luna","direccion":[0.5,0.6,-0.2],"intensidad":0.2,"color":"#9fb4ff","ambiente":{"cielo":"#2a3553","suelo":"#2a2824","intensidad":0.3},"cielo":{"arriba":"#0a1120","horizonte":"#1a2234"},"niebla":{"color":"#202630","cerca":10,"lejos":120}}}"##.into();
+        // cubo pequeño de 0,5 m (8 vértices basta para la caja)
+        let mut cubo = Primitiva::default();
+        for k in 0..8 {
+            cubo.pos.push([
+                if k & 1 == 0 { -0.25 } else { 0.25 },
+                if k & 2 == 0 { 0.0 } else { 0.5 },
+                if k & 4 == 0 { -0.25 } else { 0.25 },
+            ]);
+        }
+        cubo.ind = vec![0, 1, 2];
+        cubo.material = Some(0);
+        let mut llama = cubo.clone();
+        llama.material = Some(1);
+        e.mallas.push(Malla {
+            nombre: "cubo".into(),
+            prims: vec![cubo],
+        }); // 1
+        e.mallas.push(Malla {
+            nombre: "llama".into(),
+            prims: vec![llama],
+        }); // 2
+        e.materiales.push(Material {
+            nombre: "fuego".into(),
+            emision: [1.0, 0.4, 0.1],
+            ..Material::default()
+        });
+        let nodo =
+            |nombre: &str, padre: usize, malla: Option<usize>, extras: &str, t: [f64; 3]| Nodo {
+                nombre: nombre.into(),
+                padre: Some(padre),
+                local: mat::trs(t, [0.0, 0.0, 0.0, 1.0], [1.0; 3]),
+                malla,
+                extras: extras.into(),
+                piel: None,
+            };
+        e.nodos.push(nodo("LLAVE_3_ab12c", 0, None, r#"{"oo_obj":true,"oo_tipo":"cofre_x","oo_nombre":"LLAVE 3","oo_doc":{"datos":{"x":-1,"y":-1,"z":0,"giroY":30}}}"#, [0.0; 3])); // 2
+        e.nodos
+            .push(nodo("pieza", 2, Some(1), "", [-1.0, -1.0, 0.0])); // 3
+        e.nodos.push(nodo(
+            "Brasero_del_patio",
+            0,
+            None,
+            r#"{"oo_obj":true,"oo_nombre":"Brasero del patio"}"#,
+            [0.0; 3],
+        )); // 4
+        e.nodos
+            .push(nodo("cuenco", 4, Some(1), "", [3.0, 0.0, 3.0])); // 5
+        e.nodos
+            .push(nodo("llamas", 4, Some(2), "", [3.0, 0.5, 3.0])); // 6
+        e.nodos.push(nodo(
+            "Escalera_x",
+            0,
+            None,
+            r#"{"oo_obj":true,"oo_tipo":"escalera","oo_doc":{"datos":{"x":5,"y":0,"z":5}}}"#,
+            [0.0; 3],
+        )); // 7
+        e.nodos.push(nodo("pieza", 7, Some(1), "", [5.0, 0.0, 5.0])); // 8
+        e.nodos.push(nodo(
+            "Escalera_Colision-colonly",
+            7,
+            Some(1),
+            "",
+            [5.0, 0.0, 5.0],
+        )); // 9
+        e.nodos.push(nodo("Luz_1", 0, None, "", [2.0, 3.0, 4.0])); // 10
+        e.luces.push(Luz {
+            nodo: 10,
+            nombre: "Luz_1".into(),
+            tipo: "point".into(),
+            color: [1.0; 3],
+            intensidad: 1.5,
+            alcance: 10.0,
+        });
+        let a = assets(&mut e, &Opciones::nuevas("Castillo", true));
+        let m = a
+            .iter()
+            .find(|(r, _, _)| r.ends_with("/mapcreator.json"))
+            .map(|(_, d, _)| d.clone())
+            .unwrap_or_default();
+        (json::leer(&m).unwrap_or(json::Valor::Nulo), a)
+    }
+
+    #[test]
+    fn manifiesto_para_unity() {
+        let (j, a) = manifiesto_de_prueba();
+        assert_eq!(j.de("version").num(), Some(2.0));
+        assert!(j.de("ejes").texto().unwrap_or("").contains("−x"));
+        // terreno horneado: material «Terreno» con su PNG en el paquete
+        let t = j
+            .de("materiales")
+            .lista()
+            .iter()
+            .find(|m| m.de("terreno") == &json::Valor::Bool(true));
+        assert!(t.is_some_and(|m| m.de("nombre").texto() == Some("Terreno")
+            && m.de("textura")
+                .texto()
+                .is_some_and(|x| x.ends_with("/Texturas/Terreno.png"))
+            && m.de("colorDeVertices") == &json::Valor::Bool(false)));
+        assert!(a
+            .iter()
+            .any(|(r, d, _)| r.ends_with("/Texturas/Terreno.png") && d.starts_with(b"\x89PNG")));
+        // la llave: ejes de Unity (x → −x, giro → −giro), datos de juego y aviso por la ladera de 45°
+        let obj = |n: &str| {
+            j.de("objetos")
+                .lista()
+                .iter()
+                .find(|o| o.de("nombre_completo").texto() == Some(n))
+                .cloned()
+                .unwrap_or(json::Valor::Nulo)
+        };
+        let llave = obj("LLAVE 3");
+        let pos: Vec<f64> = llave
+            .de("posicion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(pos, vec![1.0, -1.0, 0.0]);
+        assert_eq!(llave.de("giroY").num(), Some(-30.0));
+        assert_eq!(llave.de("juego").de("rol").texto(), Some("llave"));
+        assert_eq!(llave.de("juego").de("llave").num(), Some(3.0));
+        assert_eq!(llave.de("pendiente").num(), Some(45.0));
+        let avisos: Vec<&str> = j
+            .de("avisos")
+            .lista()
+            .iter()
+            .filter_map(|v| v.texto())
+            .collect();
+        assert!(
+            avisos
+                .iter()
+                .any(|x| x.contains("LLAVE 3") && x.contains("45°")),
+            "{avisos:?}"
+        );
+        // la escalera: su rampa queda como solo colisión (sin «-colonly») y los peldaños sin colisión
+        let solo: Vec<&str> = j
+            .de("solo_colision")
+            .lista()
+            .iter()
+            .filter_map(|v| v.texto())
+            .collect();
+        assert_eq!(solo, vec!["Mapa/Escalera_x/Escalera_Colision"]);
+        let sin: Vec<&str> = j
+            .de("sin_colision")
+            .lista()
+            .iter()
+            .filter_map(|v| v.texto())
+            .collect();
+        assert!(sin.contains(&"Mapa/Escalera_x"), "{sin:?}");
+        assert_eq!(
+            obj("Brasero del patio").de("colision"),
+            &json::Valor::Bool(true)
+        );
+        // luces: la del mapa y la del brasero (en sus llamas), en ejes de Unity
+        let luces = j.de("luces").lista();
+        assert_eq!(luces.len(), 2);
+        let p0: Vec<f64> = luces[0]
+            .de("posicion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(p0, vec![-2.0, 3.0, 4.0]);
+        assert_eq!(luces[1].de("de").texto(), Some("fuego"));
+        let p1: Vec<f64> = luces[1]
+            .de("posicion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(p1, vec![-3.0, 0.9, 3.0]);
+        // ambiente con la dirección en ejes de Unity
+        let am = j.de("ambiente");
+        assert_eq!(am.de("hay"), &json::Valor::Bool(true));
+        assert_eq!(am.de("astro").texto(), Some("luna"));
+        let d: Vec<f64> = am
+            .de("direccion")
+            .lista()
+            .iter()
+            .filter_map(|v| v.num())
+            .collect();
+        assert_eq!(d, vec![-0.5, 0.6, -0.2]);
+        assert_eq!(am.de("niebla"), &json::Valor::Bool(true));
+        assert_eq!(am.de("niebla_lejos").num(), Some(120.0));
+        assert_eq!(j.de("prefabs_objetos"), &json::Valor::Bool(false));
+    }
+
+    #[test]
+    fn llave_en_llano_no_avisa() {
+        // el mismo mapa con el terreno plano: la llave no avisa
+        let mut e = terreno::pruebas::escena_terreno(0.0);
+        e.nodos.push(gltf::Nodo {
+            nombre: "LLAVE_3".into(),
+            padre: Some(0),
+            local: mat::IDENTIDAD,
+            malla: None,
+            extras:
+                r#"{"oo_obj":true,"oo_nombre":"LLAVE 3","oo_doc":{"datos":{"x":-1,"y":0,"z":0}}}"#
+                    .into(),
+            piel: None,
+        });
+        let a = assets(&mut e, &Opciones::nuevas("Llano", true));
+        let m = a
+            .iter()
+            .find(|(r, _, _)| r.ends_with("/mapcreator.json"))
+            .map(|(_, d, _)| d.clone())
+            .unwrap_or_default();
+        let j = json::leer(&m).unwrap_or(json::Valor::Nulo);
+        assert!(j.de("avisos").lista().is_empty(), "{:?}", j.de("avisos"));
+        assert_eq!(j.de("ambiente").de("hay"), &json::Valor::Bool(false));
     }
 
     #[test]
