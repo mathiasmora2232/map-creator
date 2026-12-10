@@ -242,8 +242,10 @@ async def aplicar(pid, mapa: str, ops: list[dict], usuario, *, via: str = "mcp",
     }
     r = await _motor("POST", "/interno/operaciones/aplicar", json.dumps(entrada, ensure_ascii=False).encode())
     if not r.get("ok"):
-        raise error("Operación %d (%s): %s. No se aplicó nada." % (r.get("indice", 0), r.get("op") or "?", r.get("error")),
-                    "invalid_argument", 400, indice=r.get("indice", 0))
+        # numeradas desde 1 y solo en los lotes: en una herramienta suelta «Operación 0» no decía nada (auditoría 2)
+        i = int(r.get("indice", 0) or 0)
+        donde = "Operación %d de %d (%s): " % (i + 1, len(ops), r.get("op") or "?") if len(ops) > 1 else ""
+        raise error("%s%s. No se aplicó nada." % (donde, r.get("error") or "no se pudo"), "invalid_argument", 400, indice=i)
 
     autor = usuario["nombre"] if "nombre" in (usuario.keys() if hasattr(usuario, "keys") else []) else ""
     cambios: list[tuple[str, str, dict | None, dict | None]] = []   # (coleccion, doc_id, antes, despues)
@@ -412,8 +414,9 @@ async def historial(pid, mapa: str | None = None, limite: int = 50) -> list[dict
              "deshecho": f["deshecho"].isoformat() if f["deshecho"] else None} for f in filas]
 
 
-async def deshacer(pid, lote: int, usuario) -> dict:
-    """Vuelve atrás un lote si cada documento sigue igual que lo dejó; si alguien lo cambió después, no toca nada y lo dice."""
+async def deshacer(pid, lote: int, usuario, ensayo: bool = False) -> dict:
+    """Vuelve atrás un lote si cada documento sigue igual que lo dejó; si alguien lo cambió después, no toca nada y lo dice.
+    Con `ensayo` (dry_run) hace las mismas comprobaciones sin escribir y devuelve qué pasaría, conflictos incluidos (auditoría 2)."""
     async with db.pool.acquire() as con, con.transaction():
         l = await con.fetchrow("SELECT id, mapa, deshecho FROM historial_lotes WHERE id = $1 AND proyecto_id = $2 FOR UPDATE", int(lote), pid)
         if not l:
@@ -439,6 +442,11 @@ async def deshacer(pid, lote: int, usuario) -> dict:
             if act != desp:
                 tocados.append(f["doc_id"])
             docs.append((f["coleccion"], f["doc_id"], json.loads(f["antes"]) if f["antes"] is not None else None))
+        if ensayo:
+            ids = sorted({d[1] for d in docs})
+            return {"dry_run": True, "lote": l["id"], "se_puede": not tocados, "cambiaria": len(ids), "ids": ids[:200],
+                    **({"conflictos": tocados, "motivo": "después cambiaron %s: deshaz esos cambios antes, o arréglalo a mano" % ", ".join(tocados[:10])}
+                       if tocados else {})}
         if tocados:
             raise error("No se puede deshacer: después cambiaron %s. Deshaz esos cambios antes, o arréglalo a mano." % ", ".join(tocados[:10]),
                         "conflict", 409, cambiados=tocados)

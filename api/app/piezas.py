@@ -174,6 +174,17 @@ def _fila(f, uid, con_contenido: bool = False) -> dict:
     return d
 
 
+async def copias(ids: list[str]) -> dict[str, int]:
+    """Copias de verdad de cada pieza en los mapas (cada `ins` distinto). «usos» solo contaba lo insertado desde el editor: una pieza con
+    dos copias puestas por el MCP decía 0 (auditoría 2)."""
+    if not ids:
+        return {}
+    async with db.pool.acquire() as con:
+        filas = await con.fetch("SELECT datos->'props'->'pieza'->>'id' AS p, count(DISTINCT datos->'props'->'pieza'->>'ins') AS n FROM documentos "
+                                "WHERE coleccion = 'cambios' AND datos->'props'->'pieza'->>'id' = ANY($1::text[]) GROUP BY 1", ids)
+    return {f["p"]: f["n"] for f in filas}
+
+
 async def lista(usuario, texto: str = "", categoria: str = "", de: str = "todas", limite: int = 200) -> list[dict]:
     """de: 'todas' (mías y publicadas), 'mias' o 'publicadas'. texto busca en nombre, categoría, etiquetas y descripción (sin tildes)."""
     u = await _exigir(usuario, "ver")
@@ -196,7 +207,12 @@ async def lista(usuario, texto: str = "", categoria: str = "", de: str = "todas"
         hay = plataforma._sin_tilde(" ".join([f["nombre"], f["categoria"], f["descripcion"], " ".join(f["etiquetas"] or [])]))
         if all(w in hay for w in ws):
             out.append(_fila(f, u["id"]))
-    return out[:max(1, min(int(limite or 200), 500))]
+    out = out[:max(1, min(int(limite or 200), 500))]
+    n = await copias([d["id"] for d in out])
+    for d in out:
+        d["copias"] = n.get(d["id"], 0)
+        d["usos"] = max(d["usos"] or 0, d["copias"])
+    return out
 
 
 async def categorias(usuario) -> list[dict]:
@@ -220,7 +236,10 @@ async def _leer(pid_, uid, para_editar: bool = False):
 
 async def obtener(usuario, pieza_id: str) -> dict:
     u = await _exigir(usuario, "ver")
-    return _fila(await _leer(pieza_id, u["id"]), u["id"], True)
+    d = _fila(await _leer(pieza_id, u["id"]), u["id"], True)
+    d["copias"] = (await copias([d["id"]])).get(d["id"], 0)
+    d["usos"] = max(d["usos"] or 0, d["copias"])
+    return d
 
 
 # ───────────── escribir ─────────────
@@ -404,9 +423,22 @@ async def guardar_desde_mapa(usuario, pid, ids: list[str], nombre: str, categori
     elegidos = [d for d in docs.values() if isinstance(d, dict) and d.get("accion") == "agregar" and d.get("id_objeto") in pedidos]
     if not elegidos:
         raise error("Ninguno de esos ids es un objeto nuevo del mapa (los ids de listar_objetos, n-…).", "not_found", 404)
-    xs = [float((d.get("datos") or {}).get("x") or 0) for d in elegidos]
-    zs = [float((d.get("datos") or {}).get("z") or 0) for d in elegidos]
-    ys = [float((d.get("datos") or {}).get("y") or 0) for d in elegidos]
+    # origen = centro de la caja REAL (por los bordes, como guardar del editor en piezas.ts), no de los centros: con muros de 25 cm las
+    # copias quedaban corridas medio grosor, y giradas 90° el error pasaba a Z (auditoría 2, medio 12)
+    from . import espacio
+    xs, zs, ys = [], [], []
+    for d in elegidos:
+        o = espacio.objeto(d["id_objeto"], d)
+        if o:
+            ps = o.get("contorno") or o["huella"]
+            xs += [p[0] for p in ps]
+            zs += [p[1] for p in ps]
+            ys.append(o["y0"])
+        else:
+            dd = d.get("datos") or {}
+            xs.append(float(dd.get("x") or 0))
+            zs.append(float(dd.get("z") or 0))
+            ys.append(float(dd.get("y") or 0))
     cx, cz, y0 = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, min(ys)
     objs = []
     for d in elegidos:

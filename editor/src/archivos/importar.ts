@@ -105,8 +105,12 @@
       for (const o of E.nuevos().values()) {
         const an = o.partes && o.partes[0]; if (!an || !an.asset || !an.m) continue;
         const m = modelos.get(an.asset); if (!m) { modelo(an.asset); continue; } if (m.estado !== 'listo') continue;
-        const fuente = an.nodo ? parteNodo(m, an.nodo) : m; if (!fuente) continue; const clave = an.asset + '#' + (an.nodo || '');
-        if (!m.piel) { let l = lotes.get(clave); if (!l) { l = { fuente, items: [] }; lotes.set(clave, l); } l.items.push(an.m); continue; }   /* sin esqueleto: copias instanciadas (abajo) */
+        const fuente = an.nodo ? parteNodo(m, an.nodo) : m; if (!fuente) continue;
+        /* «deformar caja» (construccion/deformar.ts): el clon lleva sus geometrías deformadas, así que no va en los lotes instanciados;
+           los personajes con piel no se deforman */
+        const defo = !m.piel && window.OODeformar ? OODeformar.clave(o.datos) : '';
+        const clave = an.asset + '#' + (an.nodo || '') + (defo ? '#' + defo : '');
+        if (!m.piel && !defo) { let l = lotes.get(clave); if (!l) { l = { fuente, items: [] }; lotes.set(clave, l); } l.items.push(an.m); continue; }   /* sin esqueleto: copias instanciadas (abajo) */
         vistos.add(o.id); let v = vivos.get(o.id);
         const anim = m.piel ? String((o.props && o.props.animacion) || m.animacion || 'quieto') : '';
         if (!v || v.clave !== clave) {
@@ -121,6 +125,7 @@
         }
         if (v.mezclador) animados.add(v);
         if (!v.m || !v.m.equals(an.m)) { v.m = an.m.clone(); v.g.matrix.multiplyMatrices(an.m, fuente.N); v.g.matrixWorldNeedsUpdate = true; cambio = true; }
+        if (defo && !v.deformado) { v.deformado = true; try { OODeformar.modelo(v.g, o); } catch (e) { console.warn('deformar modelo', e); } cambio = true; }
       }
       for (const [id, v] of vivos) if (!vistos.has(id)) { grupo.remove(v.g); vivos.delete(id); animados.delete(v); cambio = true; }
       if (instanciar(lotes)) cambio = true;

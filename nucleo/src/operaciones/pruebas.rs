@@ -682,3 +682,19 @@ fn una_copia_guardada_como_la_guarda_el_servidor_no_tiene_cambios_locales() {
     }
     assert!(!piezas::con_cambios(&c));
 }
+
+#[test]
+fn borrar_de_un_grupo_de_dos_avisa_que_se_deshace() {
+    let e = format!(
+        r#"{{"objetos":[{},{}],"grupos":[{{"id":"g1","nombre":"Kiosco","miembros":["na","nb"]}}],
+        "operaciones":[{{"op":"borrar","ids":["a"]}}]}}"#,
+        caja("a", 0.0, 0.0),
+        caja("b", 3.0, 0.0)
+    );
+    let r = correr(&e);
+    assert!(
+        a_texto(r.de("avisos")).contains("Kiosco") && a_texto(r.de("grupos")).contains("g1"),
+        "{}",
+        a_texto(&r)
+    );
+}

@@ -40,6 +40,8 @@ declare var OOBarandas: any;
 declare var OOBalcones: any;
 declare var OOPiezas: any;
 declare var OOEdicion: any;
+declare var OODeformar: { deformacion(d: any): number[][] | null; esquinas(o: any): any[]; partes(o: any, partes: any[], Mo: any): any[]; modelo(g: any, o: any): void; clave(d: any): string; matrizObjeto(d: any): any };
+declare var OOOrdenar: { capaDe(tipo: string, datos?: any): string; ponerCapas(lista: any[]): void; agrupar(ids: string[]): string | null; CAPAS: Record<string, [string, number]> };
 declare var OORevisorObra: any;
 declare var OOExportar: any;
 declare var OOFundaciones: any;

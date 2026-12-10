@@ -25,7 +25,9 @@ const dobleClic = async (p) => { await js(`const q=__editor.proyectar(${JSON.str
 const tecla = (key) => js(`window.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true})); await new Promise(r=>setTimeout(r,300)); return 1`);
 const muros = () => js(`return [...OOEditor.nuevos().values()].filter(o=>OOEditor.api.tipoBase(o.tipo)==='muro').map(o=>({id:o.id, d:o.datos}))`);
 const puertas = () => js(`return [...OOEditor.nuevos().values()].filter(o=>OOEditor.api.tipoBase(o.tipo)==='puerta').map(o=>({id:o.id, d:o.datos}))`);
-const huella = () => js(`return JSON.stringify([...OOEditor.nuevos().values()].map(o=>[o.id,o.tipo,JSON.stringify(o.datos)]).sort())`);
+/* claves ordenadas: lo que vuelve a leer del servidor trae el mismo JSON con otro orden (jsonb) */
+const huella = () => js(`const orden=(v)=>Array.isArray(v)?v.map(orden):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,orden(v[k])])):v;
+  return JSON.stringify([...OOEditor.nuevos().values()].map(o=>[o.id,o.tipo,JSON.stringify(orden(o.datos))]).sort())`);
 const cerca = (a, b, t = 0.02) => Math.abs(a - b) <= t;
 
 /* dos paredes en L: (0,0)→(10,0) y (10,0)→(10,6), 2,6 m de alto; una puerta en cada una */
@@ -106,6 +108,7 @@ await N.foto(ruta('despues-paredes-puntos-final'));
 await tecla('Escape');
 ok(!(await js(`return OOParedesPuntos.activo()`)), 'Esc sale del modo');
 for (let i = 0; i < 5; i++) { await js(`OOEditor.api.hacerDeshacer(); return 1`); await dormir(250); }
+for (let t = 0; t < 12 && (await huella()) !== h0; t++) await dormir(250);   // el último paso tarda un poco más si las paredes están en un grupo
 ok((await huella()) === h0, 'deshacer 5 veces: paredes y puertas exactamente como estaban');
 for (let i = 0; i < 5; i++) { await js(`OOEditor.api.hacerRehacer(); return 1`); await dormir(250); }
 ok((await muros()).length === 3, 'rehacer 5 veces: vuelve el resultado');

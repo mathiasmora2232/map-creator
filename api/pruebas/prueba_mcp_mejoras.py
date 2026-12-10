@@ -206,6 +206,7 @@ async def main():
         comprobar(len((await m.llamar("ver_historial", mapa=pid))["lotes"]) == nv, "guardar una versión no cuenta como un cambio del mapa")
 
 
-asyncio.run(main())
-print("fallos=%d" % cliente.fallos)
-sys.exit(1 if cliente.fallos else 0)
+if __name__ == "__main__":
+    asyncio.run(main())
+    print("fallos=%d" % cliente.fallos)
+    sys.exit(1 if cliente.fallos else 0)
