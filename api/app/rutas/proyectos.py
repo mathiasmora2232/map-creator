@@ -5,7 +5,10 @@ import shutil
 import unicodedata
 from datetime import datetime, timezone
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import config, correo, db, permisos
@@ -88,6 +91,9 @@ def _ahora_iso():
 
 def _fila(r):
     d = dict(r)
+    if "miniatura_act" in d:   # la URL lleva la fecha: el navegador la guarda para siempre y pide otra solo cuando cambia
+        act = d.pop("miniatura_act")
+        d["miniatura"] = "/api/proyectos/%s/miniatura?v=%d" % (d["id"], int(act.timestamp())) if act else None
     for k, v in d.items():
         if hasattr(v, "isoformat"):
             d[k] = v.isoformat()
@@ -97,7 +103,7 @@ def _fila(r):
 
 
 SQL_LISTA = """
-SELECT p.id, p.nombre, p.descripcion, p.plantilla, p.mapa_inicial, p.creado, p.actualizado, p.archivado, m.rol,
+SELECT p.id, p.nombre, p.descripcion, p.plantilla, p.mapa_inicial, p.creado, p.actualizado, p.archivado, m.rol, p.miniatura_act,
        m.favorito, m.abierto, u.nombre AS dueno_nombre, p.dueno_id,
        (SELECT count(*) FROM miembros x WHERE x.proyecto_id = p.id AND (x.expira IS NULL OR x.expira > now())) AS n_miembros, m.expira AS acceso_expira,
        (SELECT count(*) FROM documentos d WHERE d.proyecto_id = p.id AND d.coleccion = 'cambios') AS n_cambios
@@ -225,10 +231,10 @@ async def duplicar(pid: str, usuario=Depends(usuario_actual)):
     await exigir_rol(pid, usuario)
     viejo = parsear_uuid(pid)
     async with db.pool.acquire() as con, con.transaction():
-        o = await con.fetchrow("SELECT nombre, descripcion, plantilla, mapa_inicial FROM proyectos WHERE id = $1", viejo)
+        o = await con.fetchrow("SELECT nombre, descripcion, plantilla, mapa_inicial, miniatura_act FROM proyectos WHERE id = $1", viejo)
         nuevo = await con.fetchval(
-            "INSERT INTO proyectos (nombre, descripcion, dueno_id, plantilla, mapa_inicial) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-            ("Copia de " + o["nombre"])[:80], o["descripcion"], usuario["id"], o["plantilla"], o["mapa_inicial"])
+            "INSERT INTO proyectos (nombre, descripcion, dueno_id, plantilla, mapa_inicial, miniatura_act) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            ("Copia de " + o["nombre"])[:80], o["descripcion"], usuario["id"], o["plantilla"], o["mapa_inicial"], o["miniatura_act"])
         await con.execute("INSERT INTO miembros (proyecto_id, usuario_id, rol) VALUES ($1, $2, 'dueno')", nuevo, usuario["id"])
         await con.execute(
             "INSERT INTO documentos (proyecto_id, coleccion, doc_id, datos, actualizado_por) "
@@ -245,6 +251,72 @@ async def duplicar(pid: str, usuario=Depends(usuario_actual)):
             shutil.copytree(origen, config.DIR_ARCHIVOS / str(nuevo))
         fila = await con.fetchrow(SQL_LISTA + "WHERE p.id = $2", usuario["id"], nuevo)
     return _fila(fila)
+
+
+# ───────────────────────── Miniatura ─────────────────────────
+MINI_MAX_BYTES = 400_000
+MINI_TAM = (640, 360)
+
+
+def _ruta_miniatura(p) -> Path:
+    return config.DIR_ARCHIVOS / str(p) / "miniatura.webp"
+
+
+def _reducir_miniatura(datos: bytes) -> bytes:
+    """Abre lo que mandó el navegador (por el contenido, no por la cabecera), lo deja en 640×360 como máximo y lo guarda en WebP."""
+    from io import BytesIO
+    from PIL import Image, UnidentifiedImageError
+    try:
+        im = Image.open(BytesIO(datos))
+        if im.format not in ("WEBP", "PNG", "JPEG"):
+            raise ValueError(im.format)
+        im.load()
+    except (UnidentifiedImageError, ValueError, OSError):
+        raise HTTPException(400, {"error": "La miniatura tiene que ser una imagen WebP, PNG o JPEG.", "code": "invalid_argument"})
+    im = im.convert("RGB")
+    im.thumbnail(MINI_TAM)
+    out = BytesIO()
+    im.save(out, "WEBP", quality=80, method=4)
+    return out.getvalue()
+
+
+@router.put("/proyectos/{pid}/miniatura")
+async def poner_miniatura(pid: str, request: Request, usuario=Depends(usuario_actual)):
+    """La sube el editor (vista desde arriba de lo construido) cuando el mapa cambia o al salir. Solo quien puede editar el mapa."""
+    await exigir_rol(pid, usuario, escritura=True)
+    datos = await request.body()
+    if not datos or len(datos) > MINI_MAX_BYTES:
+        raise HTTPException(413 if datos else 400, {"error": "La miniatura está vacía o pesa demasiado (máximo 400 KB).", "code": "invalid_argument"})
+    webp = _reducir_miniatura(datos)
+    p = parsear_uuid(pid)
+    ruta = _ruta_miniatura(p)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_bytes(webp)
+    tmp.replace(ruta)
+    async with db.pool.acquire() as con:
+        act = await con.fetchval("UPDATE proyectos SET miniatura_act = now() WHERE id = $1 RETURNING miniatura_act", p)
+    return {"miniatura": "/api/proyectos/%s/miniatura?v=%d" % (p, int(act.timestamp())), "bytes": len(webp)}
+
+
+@router.delete("/proyectos/{pid}/miniatura")
+async def quitar_miniatura(pid: str, usuario=Depends(usuario_actual)):
+    """El mapa quedó vacío: vuelve el plano de «mapa vacío» en el panel."""
+    await exigir_rol(pid, usuario, escritura=True)
+    p = parsear_uuid(pid)
+    _ruta_miniatura(p).unlink(missing_ok=True)
+    async with db.pool.acquire() as con:
+        await con.execute("UPDATE proyectos SET miniatura_act = NULL WHERE id = $1", p)
+    return {"ok": True}
+
+
+@router.get("/proyectos/{pid}/miniatura")
+async def ver_miniatura(pid: str, usuario=Depends(usuario_actual)):
+    await exigir_rol(pid, usuario)
+    ruta = _ruta_miniatura(parsear_uuid(pid))
+    if not ruta.is_file():
+        raise HTTPException(404, {"error": "Este mapa no tiene miniatura.", "code": "not_found"})
+    return FileResponse(ruta, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 # ───────────────────────── Miembros ─────────────────────────

@@ -13,7 +13,10 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
   if (!ws) { console.log('no arrancó Firefox'); process.exit(1); }
   let nPet = 0; const esperan = new Map(); const errs = [];
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && esperan.has(d.id)) { esperan.get(d.id)(d); esperan.delete(d.id); } else if (d.method === 'log.entryAdded' && d.params.level === 'error') errs.push(d.params.text); };
-  const cmd = (method, params = {}) => new Promise((ok, mal) => { const id = ++nPet; esperan.set(id, (d) => d.error ? mal(new Error(d.error + ': ' + d.message)) : ok(d.result)); ws.send(JSON.stringify({ id, method, params })); });
+  /* con tiempo máximo: si Firefox no contesta (una carga que no termina), falla esa orden en vez de colgar la prueba entera */
+  const cmd = (method, params = {}) => new Promise((ok, mal) => { const id = ++nPet;
+    const t = setTimeout(() => { esperan.delete(id); mal(new Error('sin respuesta en 90 s: ' + method)); }, 90000);
+    esperan.set(id, (d) => { clearTimeout(t); d.error ? mal(new Error(d.error + ': ' + d.message)) : ok(d.result); }); ws.send(JSON.stringify({ id, method, params })); });
   await cmd('session.new', { capabilities: {} }); await cmd('session.subscribe', { events: ['log.entryAdded'] });
   const ctx = (await cmd('browsingContext.getTree', {})).contexts[0].context;
   await cmd('browsingContext.setViewport', { context: ctx, viewport: { width: ancho, height: alto } });
@@ -23,6 +26,8 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     if (r.type === 'exception') throw new Error(r.exceptionDetails.text); return JSON.parse(r.result.value);
   }
   async function hasta(cuerpo, ms = 15000) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await js(cuerpo); if (v) return v; } catch { } await dormir(300); } return false; }
+  /* la página entera (no solo lo que se ve) */
+  async function fotoCompleta(f) { const r = await cmd('browsingContext.captureScreenshot', { context: ctx, origin: 'document' }); const ruta = path.isAbsolute(f) ? f : path.join(S, f); fs.writeFileSync(ruta + '.png', Buffer.from(r.data, 'base64')); return ruta + '.png'; }
   async function foto(f) { const r = await cmd('browsingContext.captureScreenshot', { context: ctx }); const ruta = path.isAbsolute(f) ? f : path.join(S, f); fs.writeFileSync(ruta + '.png', Buffer.from(r.data, 'base64')); return ruta + '.png'; }
   let mal = 0; function ok(c, t, det) { console.log((c ? "BIEN  " : "FALLA ") + t + (!c && det !== undefined ? "  → " + JSON.stringify(det).slice(0, 700) : "")); if (!c) mal++; return !!c; }
   const J = `const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t);return t?JSON.parse(t):null};`;
@@ -46,7 +51,7 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
     await cmd('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'raton', parameters: { pointerType: 'mouse' }, actions: [
       { type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: boton }, { type: 'pointerUp', button: boton }] }] });
   }
-  return { S, js, hasta, foto, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, errs, get mal() { return mal; } };
+  return { S, js, hasta, foto, fotoCompleta, ok, dormir, cuentaYMapa, abrirEditor, fin, ir, vista, clic, errs, get mal() { return mal; } };
 }
 /* Captura solo la escena 3D a pantalla completa (sin paneles), con la cámara mirando a `t` desde `pos`. Devuelve la ruta del .png. */
 export async function fotoEscena(N, nombre, t, pos, ancho = 1280, alto = 800) {
