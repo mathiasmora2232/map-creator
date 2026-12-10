@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
-from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, piezas, plantillas, proyectos, sesiones_asistente, tokens
+from .rutas import adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, intercambio, invitaciones, juegos, piezas, plantillas, proyectos, sesiones_asistente, tokens
 from . import mcp_servidor
 from . import permisos
 from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, verificado
@@ -121,6 +121,8 @@ app.include_router(biblioteca.router)
 app.include_router(piezas.router)
 app.include_router(tokens.router)
 app.include_router(intercambio.router)
+app.include_router(juegos.carpetas)
+app.include_router(juegos.juegos)
 app.mount("/mcp", mcp_servidor.app)
 
 

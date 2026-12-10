@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import config, correo, db, permisos
+from .. import juegos as J
 from ..seguridad import ROLES_ESCRITURA, exigir_rol, parsear_uuid, usuario_actual
 
 router = APIRouter(prefix="/api", tags=["proyectos"])
@@ -124,7 +125,8 @@ async def listar(papelera: bool = Query(False), usuario=Depends(usuario_actual))
     filtro = "WHERE p.archivado IS NOT NULL AND m.rol = 'dueno'" if papelera else "WHERE p.archivado IS NULL"
     async with db.pool.acquire() as con:
         filas = await con.fetch(SQL_LISTA + filtro + " ORDER BY p.actualizado DESC", usuario["id"])
-    return [_con_rol(r, usuario) for r in filas]
+        juegos = await J.juegos_de_mapas(con, [r["id"] for r in filas]) if permisos.puede(usuario, "juegos", "ver") else {}
+    return [dict(_con_rol(r, usuario), juego=juegos.get(r["id"])) for r in filas]
 
 
 @router.post("/proyectos", status_code=201)
@@ -162,7 +164,8 @@ async def ver(pid: str, usuario=Depends(usuario_actual)):
     async with db.pool.acquire() as con:
         await con.execute("UPDATE miembros SET abierto = now() WHERE proyecto_id = $1 AND usuario_id = $2", parsear_uuid(pid), usuario["id"])
         fila = await con.fetchrow(SQL_LISTA + "WHERE p.id = $2", usuario["id"], parsear_uuid(pid))
-    return _con_rol(fila, usuario)
+        juego = await J.juego_de_mapa(con, fila["id"], usuario["id"]) if permisos.puede(usuario, "juegos", "ver") else None
+    return dict(_con_rol(fila, usuario), juego=juego)
 
 
 @router.put("/proyectos/{pid}/favorito")

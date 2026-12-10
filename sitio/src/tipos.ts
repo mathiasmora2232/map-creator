@@ -50,6 +50,8 @@ export interface Proyecto {
   n_miembros: number;
   n_cambios: number;
   acceso_expira?: string | null;
+  /** Si el mapa es un nivel de un juego (Panel → Juegos). */
+  juego?: { id: string; titulo: string; nivel: number; total: number } | null;
 }
 
 export interface Plantilla {
@@ -329,6 +331,67 @@ export interface SesionIA {
   proyecto: { id: string; nombre: string; mapa: string; rol: string } | null;
   mapa: string | null;
   asset: { id: string; nombre: string } | null;
+  carpeta?: { id: string; nombre: string; icono: string; juego: boolean } | null;
   mensajes?: any[];
   revisiones?: Record<string, string>;
+}
+
+/** Carpeta del asistente o juego (api/app/juegos.py). Un juego es una carpeta con niveles en orden. */
+export interface Carpeta {
+  id: string;
+  es_juego: boolean;
+  nombre: string;
+  subtitulo: string;
+  descripcion: string;
+  icono: string;
+  instrucciones: string;
+  archivada: boolean;
+  creado: string;
+  actualizado: string;
+  n_mapas: number;
+  n_assets: number;
+  n_archivos: number;
+  n_conversaciones: number;
+}
+
+export interface MapaCarpeta {
+  id: string;
+  nivel: number;
+  proyecto_nombre: string;
+  mapa_inicial: string;
+  rol: Rol | null;
+  nombre: string;
+  subtitulo: string;
+  descripcion: string;
+  objetivo: string;
+  actualizado: string;
+}
+
+export interface AssetCarpeta {
+  id: string;
+  nombre: string;
+  categoria: string;
+  subcategoria: string;
+  mini: string | null;
+  tamano_m: number[] | null;
+  personaje: boolean;
+  propio: boolean;
+  anadido_por: 'persona' | 'ia';
+}
+
+export interface CarpetaDetalle extends Carpeta {
+  mapas: MapaCarpeta[];
+  assets: AssetCarpeta[];
+  archivos: { id: string; nombre: string; clase: string; mini?: string | null }[];
+}
+
+export interface ManifiestoJuego {
+  formato: 'map-creator-juego';
+  version: number;
+  titulo: string;
+  subtitulo: string;
+  descripcion: string;
+  instrucciones: string;
+  niveles: { nivel: number; proyecto: string; mapa: string; nombre: string; subtitulo: string; descripcion: string; objetivo: string }[];
+  recursos: { id: string; nombre: string; categoria: string; personaje: boolean; tamano_m: number[] | null; archivo: string }[];
 }
