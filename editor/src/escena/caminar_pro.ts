@@ -84,8 +84,18 @@
     const toca = new Set<any>();
     const poner = (mesh?, slot?, base?) => { mesh.getMatrixAt(slot, _m); if (Math.abs(_m.determinant()) < 1e-12) return; _m.copy(base).premultiply(_mr); mesh.setMatrixAt(slot, _m); toca.add(mesh); };
     if (a.p.o) {
-      const o = a.p.o; const inst = (o.partes || []).filter((pt?) => pt.f !== 't' && pt.f !== 'poly');
-      (o.slots || []).forEach((sl?, k?) => { if (k < 3 || !inst[k] || !M[sl[0]]) return; poner(M[sl[0]].mesh, sl[1], inst[k].m); }); /* las 3 primeras: el marco */
+      const o = nv().get(String(a.p.o.id)) || a.p.o; a.p.o = o;   /* el objeto de ahora (un repintado del servidor puede cambiarlo) */
+      const inst = (o.partes || []).filter((pt?) => pt.f !== 't' && pt.f !== 'poly' && pt.f !== 'def');   /* las mismas que tienen slot (sinInst de editor.ts) */
+      if (inst.some((pt?) => pt.gz)) {
+        /* puertas con bisagra marcada (`gz`, hojaGirada): se dibujan abiertas como «Apertura», con o.aperturaViva (igual que las de
+           garaje de puertas_auto.ts). Solo gira la hoja, sobre su bisagra; marco, tapajuntas, umbral, sillares y arco quedan quietos, y
+           cualquier repintado del mapa ya la dibuja abierta (antes se giraban matrices y giraba todo menos las 3 primeras piezas). */
+        const g = -a.ang * 180 / Math.PI;
+        if (Math.abs(g) < 1e-6) { if (o.aperturaViva == null) return; delete o.aperturaViva; } else if (o.aperturaViva === g) return; else o.aperturaViva = g;
+        if (!A.animarNuevo(o)) A.renderNuevo(o);
+        return;
+      }
+      (o.slots || []).forEach((sl?, k?) => { if (k < 3 || !inst[k] || !M[sl[0]]) return; poner(M[sl[0]].mesh, sl[1], inst[k].m); }); /* sin bisagra marcada: como antes, las 3 primeras son el marco */
     } else for (const i of a.p.idx) {
       const z = P[i]; if (!z || z.slot < 0 || !M[z.mesh]) continue;
       A.matrizPieza(i, _mb); poner(M[z.mesh].mesh, z.slot, _mb);
@@ -94,7 +104,8 @@
     for (const m of toca) m.instanceMatrix.needsUpdate = true;
   }
   function reaplicar() { for (const a of abiertas.values()) aplicarPuerta(a); if (abiertas.size) A.marcar(); }
-  E.on('render', () => setTimeout(reaplicar, 0)); E.on('seleccion', () => setTimeout(reaplicar, 0));
+  /* al repintar el mapa (también cuando el servidor devuelve lo guardado) las puertas abiertas vuelven a quedar abiertas en el mismo aviso */
+  E.on('render', () => { reaplicar(); setTimeout(reaplicar, 0); }); E.on('seleccion', () => setTimeout(reaplicar, 0));
   function alternarPuerta(key?, abrir?) {
     const p = puertaDe(key); if (!p) return false;
     if (p.o && window.OOPuertasAuto && OOPuertasAuto.maneja(p.o)) { const ok = OOPuertasAuto.alternar(p.o, abrir); if (ok) A.pista((OOPuertasAuto.abierta(p.o) ? 'Cerrando: ' : 'Abriendo: ') + p.nombre + '.'); return ok; } /* no giran: suben, corren o se levantan */
@@ -103,7 +114,9 @@
     if (abrir == null) abrir = !a0 || a0.obj === 0;
     const g = geometriaPuerta(p);
     let obj = 0;
-    if (abrir) { /* hacia el lado contrario al jugador */ const yo = camP.position, c = g.cen.clone().sub(g.bis); const lado = (s?) => c.clone().applyAxisAngle(ARRIBA, s * Math.PI / 2).add(g.bis).distanceToSquared(yo); obj = lado(1) >= lado(-1) ? Math.PI / 2 : -Math.PI / 2; }
+    const conBisagra = p.o && (p.o.partes || []).some((pt?) => pt.gz);
+    if (abrir && conBisagra) obj = -Math.PI / 2;   /* hacia la cara donde va la hoja (como «Apertura»): hacia el otro lado cruzaría la jamba */
+    else if (abrir) { /* hacia el lado contrario al jugador */ const yo = camP.position, c = g.cen.clone().sub(g.bis); const lado = (s?) => c.clone().applyAxisAngle(ARRIBA, s * Math.PI / 2).add(g.bis).distanceToSquared(yo); obj = lado(1) >= lado(-1) ? Math.PI / 2 : -Math.PI / 2; }
     const a = a0 || { p, g, ang: 0, obj: 0 }; a.p = p; a.g = g; a.obj = obj; abiertas.set(p.id, a); sucioExcl();
     if (!abrir && a.ang === 0) abiertas.delete(p.id);
     A.pista((abrir ? 'Abierta: ' : 'Cerrada: ') + p.nombre + '.'); A.marcar(); return true;
@@ -400,7 +413,7 @@
     if (a === 'ayuda') abrirPop('ayuda'); if (a === 'ajustes') abrirPop('aj'); if (a === 'teclas' && TK()) { abrirPop('aj', false); TK().abrir('caminar'); }
   });
 
-  window.OOCaminar = { mover, estado: () => ({ pies: j.pies, ojos: camP.position.y - j.pies, alto: j.alto, vel: st.vel, fov: st.fov, atravesar: st.atravesar, linterna: j.linterna, techos: st.techos, corte: j.corte, enSuelo: j.enSuelo, abiertas: [...abiertas.keys()], pos: camP.position.toArray(), activo: j.activo }),
+  window.OOCaminar = { mover, estado: () => ({ pies: j.pies, ojos: camP.position.y - j.pies, alto: j.alto, vel: st.vel, fov: st.fov, atravesar: st.atravesar, linterna: j.linterna, techos: st.techos, corte: j.corte, enSuelo: j.enSuelo, abiertas: [...abiertas.keys()], puertas: [...abiertas.values()].map((x?) => ({ id: x.p.id, ang: x.ang, obj: x.obj })), pos: camP.position.toArray(), activo: j.activo }),
     teletransportar, teleDesde, usar, puertaDe, alternarPuerta, abierta, ponerAtravesar, ponerLinterna, ponerTechos, ponerVel, ponerFov, notaAqui, mirando: () => { actualizarMira(); return j.mira ? { key: j.mira.key, t: j.mira.t } : null; },
     set agachado(v) { j.ctrl = !!v; }, get agachado() { return !!(j.ctrl || j.ag); }, abrirPop, quitarTecho };
 })();

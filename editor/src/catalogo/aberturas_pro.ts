@@ -24,9 +24,11 @@
   const azar = (i?, s?) => { const x = Math.sin(i * 127.1 + (s || 0) * 311.7) * 43758.5453; return x - Math.floor(x); };
 
   /* hoja girada sobre su bisagra (x = xBis) y llevada al hueco; igual que catalogo.ts */
-  function hojaGirada(partes?, xBis?, zBis?, ang?) {
-    const c = Math.cos(ang), s = Math.sin(ang);
-    return partes.map((p?) => { const x = p.p[0], z = p.p[2]; const q = Object.assign({}, p); q.p = [xBis + x * c + z * s, p.p[1], zBis - x * s + z * c]; const r = p.r || [0, 0, 0]; q.r = [r[0] || 0, ang + (r[1] || 0), r[2] || 0]; return q; });
+  /* `gz` = bisagra [x, z, sentido]: marca la pieza como hoja (ver catalogo.ts) */
+  function hojaGirada(partes?, xBis?, zBis?, ang?, sg?) {   /* gira sobre la arista de la cara de fuera, como en catalogo.ts */
+    const tall = partes.reduce((m?, p?) => Math.max(m, p.s ? p.s[1] : 0), 0), t = partes.reduce((m?, p?) => (p.f === 'b' && p.s && p.s[1] >= tall / 2 ? Math.max(m, p.s[2]) : m), 0) / 2;
+    const c = Math.cos(ang), s = Math.sin(ang), gz = [xBis, zBis + t, sg || 1];
+    return partes.map((p?) => { const x = p.p[0], z = p.p[2] - t; const q = Object.assign({}, p); q.p = [xBis + x * c + z * s, p.p[1], zBis + t - x * s + z * c]; const r = p.r || [0, 0, 0]; q.r = [r[0] || 0, ang + (r[1] || 0), r[2] || 0]; q.gz = gz; return q; });
   }
   /* espejo en X (hoja derecha): la rotación en Y y en Z cambia de signo */
   const espejo = (partes?) => partes.map((p?) => { const q = Object.assign({}, p); q.p = [-p.p[0], p.p[1], p.p[2]]; if (p.r) q.r = [p.r[0] || 0, -(p.r[1] || 0), -(p.r[2] || 0)]; return q; });
@@ -35,7 +37,7 @@
     const zb = g / 2 + 0.005, ang = -(+abre || 0);
     if (n !== 2) return hojaGirada(hoja(w, h, 'izq'), -w / 2, zb, ang);
     const wh = w / 2 - 0.003;
-    return hojaGirada(hoja(wh, h, 'izq'), -w / 2, zb, ang).concat(hojaGirada(espejo(hoja(wh, h, 'der')), w / 2, zb, -ang));
+    return hojaGirada(hoja(wh, h, 'izq'), -w / 2, zb, ang).concat(hojaGirada(espejo(hoja(wh, h, 'der')), w / 2, zb, -ang, -1));
   }
   /* anilla (aldaba o tirador): círculo de segmentos en el plano XY, delante de la hoja */
   function anilla(x?, y?, z?, r?, grosor?, c?) {
@@ -64,7 +66,7 @@
       for (const y of [0.3, h - 0.3].concat(h > 2.4 ? [h / 2] : [])) {
         const L = W * 0.72;
         a.push(B(L / 2, y, zf + 0.006, L, 0.055, 0.008, HIERRO), B(L, y, zf + 0.006, 0.07, 0.07, 0.008, HIERRO, { r: [0, 0, Math.PI / 4] }));
-        a.push(...clavos(0.06, L - 0.04, y, zf + 0.012, 0.11, 0.022), Cy(0, y, zf * 0.4, 0.035, 0.12, HIERRO));
+        a.push(...clavos(0.06, L - 0.04, y, zf + 0.012, 0.11, 0.022), Cy(0.018, y, zf, 0.035, 0.12, HIERRO));   /* perno en el eje de giro */
       }
       /* aldaba de anilla y bocallave del lado que abre; tirador por dentro */
       const xm = W - 0.13;
@@ -85,9 +87,9 @@
         a.push(...clavos(0.08, W - 0.08, y, zf + 0.018, 0.16, 0.04));
       }
       for (const y of [h * 0.33, h * 0.66]) a.push(...clavos(0.08, W - 0.08, y, zf + 0.01, 0.22, 0.032));   /* clavos entre bandas */
-      for (const y of [0.25, h - 0.25]) a.push(Cy(0, y, 0, 0.07, 0.2, HIERRO));                            /* goznes */
+      for (const y of [0.25, h - 0.25]) a.push(Cy(0.036, y, zf, 0.07, 0.2, HIERRO));                        /* goznes, en el eje de giro */
       a.push(...anilla(W - 0.28, Math.min(1.35, h * 0.45), zf + 0.02, 0.09, 0.022, HIERRO));
-      a.push(B(W - 0.05, h * 0.5, -zf - 0.06, 0.12, 0.12, 0.08, HIERRO));                                 /* soporte de la tranca */
+      a.push(B(W - 0.07, h * 0.5, -zf - 0.06, 0.12, 0.12, 0.08, HIERRO));   /* dentro del canto (antes salía 1 cm y entraba en la jamba) */                                 /* soporte de la tranca */
       if (conPortillo && lado === 'izq' && h >= 2.8 && W >= 1.2) { /* portillo: puerta pequeña dentro de la hoja */
         const pw = Math.min(0.85, W - 0.4), ph = Math.min(1.9, h - 0.7), x0 = W - pw - 0.22, k = 0.012, zc = zf + 0.003;
         a.push(B(x0, ph / 2 + 0.02, zc, k, ph, 0.006, OSCURO), B(x0 + pw, ph / 2 + 0.02, zc, k, ph, 0.006, OSCURO), B(x0 + pw / 2, ph + 0.02, zc, pw, k, 0.006, OSCURO));
