@@ -139,6 +139,7 @@ export interface Perfil {
 
 export interface ResumenAdmin {
   usuarios: number;
+  fallos_nuevos?: number;
   activos_7d: number;
   proyectos: number;
   documentos: number;
@@ -489,3 +490,16 @@ export interface TokenDesarrollo {
 export interface ConexionMcpAdmin { url_mcp: string; comando: string; enlace_claude: string }
 export interface ListaTokensDesarrollo extends ConexionMcpAdmin { tokens: TokenDesarrollo[]; scopes: { id: string; que: string }[]; dias_max: number }
 export interface TokenDesarrolloNuevo extends TokenDesarrollo, ConexionMcpAdmin { token: string }
+
+/* Reportes de fallos (api/app/fallos.py) */
+export type EstadoFallo = 'nuevo' | 'visto' | 'en_arreglo' | 'arreglado' | 'no_se_reproduce' | 'duplicado';
+export type GravedadFallo = 'molesto' | 'bloquea' | 'datos';
+export interface Fallo {
+  id: string; numero: number; que_paso: string; esperaba: string; gravedad: GravedadFallo; estado: EstadoFallo;
+  duplicado_de: string | null; duplicado_numero: number | null; pagina: string; version_app: string; version_motor: string;
+  creado: string; actualizado: string; respuesta: string | null; comentarios: number; captura: boolean; imagen: boolean; sin_leer: boolean;
+  usuario_id?: string | null; autor?: string | null; autor_email?: string | null; comentario_nuevo?: boolean;
+}
+export interface ComentarioFallo { id: string; equipo: boolean; texto: string; cambio: string | null; autor: string | null; creado: string }
+export interface FalloDetalle extends Fallo { contexto: Record<string, any>; hilo: ComentarioFallo[]; duplicados?: { id: string; numero: number }[] }
+export interface ListaFallosAdmin { fallos: Fallo[]; por_estado: Record<string, number>; nuevos: number; versiones: string[] }

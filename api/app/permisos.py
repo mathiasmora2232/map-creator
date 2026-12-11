@@ -215,6 +215,7 @@ def evento(metodo: str, ruta: str) -> str | None:
 
 # Textos para el registro del panel (los de sesión están en rutas/cuenta.py → EVENTOS_SESION)
 NOMBRES_EVENTOS = {
+    "fallo_reportar": "Reportó un fallo", "fallo_cambiar": "Respondió o cambió el estado de un fallo reportado",
     "acceso_pedido": "Pidió acceso desde la portada", "acceso_con_cuenta": "Pidió acceso (ya tenía cuenta)",
     "solicitud_atendida": "Marcó una solicitud de acceso como atendida", "solicitud_descartada": "Descartó una solicitud de acceso",
     "solicitud_pendiente": "Volvió a dejar pendiente una solicitud de acceso",

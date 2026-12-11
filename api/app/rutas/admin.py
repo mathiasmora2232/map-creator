@@ -41,6 +41,7 @@ async def resumen(_usuario=Depends(usuario_admin)):
                    (SELECT coalesce(sum(tamano), 0) FROM archivos) AS bytes_archivos,
                    (SELECT coalesce(sum(gasto), 0) FROM asistente_uso WHERE creado >= date_trunc('month', now())) AS gasto_ia_mes,
                    (SELECT count(*) FROM asistente_uso WHERE creado >= date_trunc('month', now())) AS llamadas_ia_mes,
+                   (SELECT count(*) FROM fallos WHERE estado = 'nuevo') AS fallos_nuevos,
                    pg_database_size(current_database()) AS bytes_base""")
     d = dict(fila)
     d["gasto_ia_mes"] = float(d["gasto_ia_mes"])

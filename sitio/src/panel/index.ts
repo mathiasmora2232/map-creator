@@ -1,5 +1,6 @@
 /* Map Creator: panel del usuario (/app). Vistas por hash: #inicio, #asistente, #juegos, #mapas, #compartidos, #favoritos, #plantillas, #papelera,
-   #atajos, #novedades, #cuenta y #admin (solo administradores). Este módulo elige la vista, reparte los clics y arranca el panel. */
+   #atajos, #novedades, #fallos (Mis reportes), #cuenta y #admin (solo administradores). Este módulo elige la vista, reparte los clics y arranca el panel. */
+import '../fallos';   /* primero: empieza a guardar los últimos errores para «Reportar un fallo» */
 import { api, aviso, esc } from '../comun';
 import { $, $$ } from '../dom';
 import type { Plantilla, Sesion } from '../tipos';
@@ -27,8 +28,9 @@ import { clicPiezas, vistaPiezas } from './vistas/piezas';
 import { clicConexiones } from './vistas/conexiones';
 import { vistaPersonajes } from './vistas/personajes';
 import { cargarNovedades, vistaNovedades } from './vistas/novedades';
+import { cargarPuntoFallos, clicFallos, vistaFallos } from './vistas/fallos';
 
-const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', personajes: 'Personajes', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', novedades: 'Novedades', cuenta: 'Cuenta', admin: 'Administración' };
+const TITULOS: Record<string, string> = { inicio: 'Inicio', juegos: 'Juegos y carpetas', mapas: 'Mis mapas', compartidos: 'Compartidos conmigo', favoritos: 'Favoritos', plantillas: 'Plantillas', biblioteca: 'Biblioteca', assets: 'Mis assets', piezas: 'Piezas', personajes: 'Personajes', asistente: 'Asistente', papelera: 'Papelera', atajos: 'Atajos', novedades: 'Novedades', fallos: 'Mis reportes', cuenta: 'Cuenta', admin: 'Administración' };
 
 async function mostrar(): Promise<void> {
   let vista = (location.hash || '#inicio').slice(1).split('?')[0];
@@ -48,9 +50,11 @@ async function mostrar(): Promise<void> {
     else if (vista === 'papelera') await vistaPapelera();
     else if (vista === 'atajos') vistaAtajos();
     else if (vista === 'novedades') await vistaNovedades();
+    else if (vista === 'fallos') await vistaFallos();
     else if (vista === 'cuenta') vistaCuenta();
     else if (vista === 'admin') await vistaAdmin();
     else vistaInicio();
+    if (vista !== 'fallos') cargarPuntoFallos();   /* el punto de «Mis reportes» se pone al día al cambiar de vista */
   } catch (ex: any) { principal.innerHTML = `<div class="vacio"><h3>No se pudo cargar</h3><p>${esc(ex.message)}</p></div>`; }
 }
 /* Repinta la vista actual sin volver a pedir los datos (p. ej. tras marcar un favorito). */
@@ -78,6 +82,7 @@ document.addEventListener('click', e => {
     case 'favorito': e.preventDefault(); alternarFavorito(id); break;
     case 'ver-como': ponerModoVista(b.dataset.v as ModoVista); repintar(); break;
     case 'recorrido': e.preventDefault(); recorridoPanel(); break;
+    case 'reportar-fallo': e.preventDefault(); app.classList.remove('menu-abierto'); clicFallos(a, id); break;
     case 'ocultar-pasos': guardarPref({ pasos_ocultos: true }).then(repintar); break;
     case 'reiniciar-ayuda': guardarPref({ recorrido_panel: null, recorrido_editor: null, pasos_ocultos: null }).then(() => aviso('Listo: la ayuda volverá a aparecer.')); break;
     case 'paso-abrir': { const p = proyectos[0]; if (p) location.href = urlEditor(p); else abrirNuevo(); break; }
@@ -105,7 +110,7 @@ document.addEventListener('click', e => {
     case 'dos-pasos': $('#formDosPasos').hidden = false; $('#formDosPasos').clave_actual.focus(); break;
     case 'cancelar-dos-pasos': $('#formDosPasos').hidden = true; break;
     case 'copiar-enlace': copiar(($('#enlaceUrl') as HTMLInputElement).value); break;
-    default: if (!clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b) && !clicPiezas(a, id)) clicBiblioteca(a, id, b);
+    default: if (!clicFallos(a, id) && !clicAdmin(a, id, b) && !clicConexiones(a, id) && !clicAssets(a, id, b) && !clicPiezas(a, id)) clicBiblioteca(a, id, b);
   }
 });
 

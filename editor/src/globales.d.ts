@@ -118,6 +118,8 @@ declare var OOCabecera: { recalcular(): void; visible(sel: string): string; enMe
 declare var OOAsistenteVivo: any;
 declare var OOPuertasAuto: any;
 declare var OOAdjuntos: any;
+declare var OOFallos: any;
+declare var OOFallosEditor: any;
 declare var OOMejoras: any;
 declare var OOComponentes: any;
 declare var OOCatalogoJuego: any;

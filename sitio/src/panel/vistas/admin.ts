@@ -1,5 +1,5 @@
 /* #admin (solo administradores): resumen, usuarios (buscador y filtros; rol, permisos por sección, IA, suspender, sesiones, borrar), tabla
-   de roles, enlaces de registro (admin_enlaces.ts), solicitudes, tokens de desarrollo del MCP admin (admin_tokens.ts) y registro de lo que pasa en la plataforma (filtrable). La ficha de cada
+   de roles, enlaces de registro (admin_enlaces.ts), solicitudes, fallos reportados (admin_fallos.ts), tokens de desarrollo del MCP admin (admin_tokens.ts) y registro de lo que pasa en la plataforma (filtrable). La ficha de cada
    usuario se abre en un diálogo propio (#dlgUsuario). Chips y tabla de permisos: admin_comun.ts. */
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { ls } from '../../dom';
@@ -9,6 +9,7 @@ import { cabecera } from '../piezas';
 import { chipRol, iniciales, leerPermisos, repintarComoRol, ROL_AYUDA, ROLES, selectsPermisos, tablaEfectiva, tablaRoles } from './admin_comun';
 import { abrirEnlace, clicEnlaces, pintarEnlaces } from './admin_enlaces';
 import { clicTokens, pintarTokens } from './admin_tokens';
+import { clicFallosAdmin, pintarFallos } from './admin_fallos';
 
 const dato = (n: string | number, t: string): string => `<div class="cifra"><b>${n}</b><span>${t}</span></div>`;
 const TIPOS: Record<string, string> = { sesion: 'Sesiones', admin: 'Administración', plataforma: 'Plataforma' };
@@ -33,13 +34,14 @@ export async function vistaAdmin(): Promise<void> {
   const cab = cabecera('Administración', 'Quién entra, qué puede usar cada persona y qué pasa en la plataforma.', '<button class="btn prim" data-a="nuevo-registro">Nuevo enlace de registro</button>');
   principal.innerHTML = cab + '<div class="cargando">Cargando…</div>';
   if (/pestana=solicitudes/.test(location.hash)) pestana = 'solicitudes';   /* enlace del correo de aviso */
+  if (/pestana=fallos/.test(location.hash)) pestana = 'fallos';
   const [r, enlaces, us, op, sol] = await Promise.all([api<ResumenAdmin>('/api/admin/resumen'), api<Invitacion[]>('/api/invitaciones'), api<UsuarioAdmin[]>('/api/admin/usuarios'),
     opciones ? Promise.resolve(opciones) : api<OpcionesAdmin>('/api/admin/opciones'), api<{ pendientes: number; solicitudes: SolicitudAcceso[] }>('/api/admin/solicitudes')]);
   usuarios = us; opciones = op; solicitudes = sol.solicitudes;
   const activos = enlaces.filter(i => i.estado === 'activa').length;
   const pest = [['usuarios', `Usuarios <span class="mono tenue">${us.length}</span>`], ['roles', 'Roles y permisos'],
     ['enlaces', `Enlaces de registro <span class="mono tenue">${activos}</span>`], ['solicitudes', `Solicitudes${sol.pendientes ? ` <span class="insignia acc">${sol.pendientes}</span>` : ''}`],
-    ['registro', 'Registro de actividad'], ['tokens', 'Tokens de desarrollo']];
+    ['fallos', `Fallos reportados${r.fallos_nuevos ? ` <span class="insignia acc">${r.fallos_nuevos}</span>` : ''}`], ['registro', 'Registro de actividad'], ['tokens', 'Tokens de desarrollo']];
   principal.innerHTML = cab + `
     <div class="cifras">${dato(r.usuarios, 'usuarios')}${dato(r.activos_7d, 'activos esta semana')}${r.suspendidos ? dato(r.suspendidos, 'suspendidos') : ''}${dato(r.proyectos, 'mapas')}${r.ia ? dato(usd(r.gasto_ia_mes), `IA este mes · ${r.llamadas_ia_mes} llamadas`) : ''}${dato(tamano(r.bytes_archivos), 'en archivos')}${dato(tamano(r.bytes_base), 'base de datos')}</div>
     <div class="nota-reg ${r.registro_abierto ? 'abierto' : ''}">${r.registro_abierto
@@ -57,12 +59,22 @@ export async function vistaAdmin(): Promise<void> {
     pintarSolicitudes();
   } else if (pestana === 'tokens') {
     await pintarTokens($c());
+  } else if (pestana === 'fallos') {
+    await pintarFallos($c(), insigniaFallos);
   } else if (pestana === 'registro') {
     pintarFiltros(); await cargarRegistro(false);
   } else pintarUsuarios();
 }
 
 const $c = (): HTMLElement => document.getElementById('admCuerpo') as HTMLElement;
+
+/* la insignia de la pestaña «Fallos reportados» sigue a los nuevos sin repintar todo */
+function insigniaFallos(): void {
+  api<ResumenAdmin>('/api/admin/resumen').then(r => {
+    const t = document.querySelector('[data-a="adm-pestana"][data-t="fallos"]'); if (!t) return;
+    t.innerHTML = 'Fallos reportados' + (r.fallos_nuevos ? ` <span class="insignia acc">${r.fallos_nuevos}</span>` : '');
+  }).catch(() => { /* sin insignia */ });
+}
 
 /* ── roles ── */
 function pintarRoles(): void {
@@ -325,5 +337,5 @@ export function clicAdmin(a: string, id: string, b: HTMLElement): boolean {
       return true;
     }
   }
-  return clicTokens(a, id) || clicEnlaces(a, id, b);
+  return clicTokens(a, id) || clicFallosAdmin(a, id) || clicEnlaces(a, id, b);
 }

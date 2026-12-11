@@ -18,6 +18,7 @@ import { iniciarPiezas } from './piezas';
 import { iniciarUtilizable } from './utilizable';
 import { nombreUtilizable } from '../componentes';
 import * as MD from './modelado';
+import { botonFallos, deLienzo } from '../fallos';
 
 const FORMAS: FormaPieza[] = ['caja', 'cilindro', 'cono', 'esfera', 'cupula', 'prisma', 'torno', 'extrusion', 'tubo', 'loft'];
 const TAM_INICIAL: Record<FormaPieza, V3> = { caja: [1, 1, 1], cilindro: [0.6, 1, 0.6], cono: [0.8, 1.2, 0.8], esfera: [0.8, 0.8, 0.8], cupula: [1, 0.5, 1], prisma: [1.4, 0.7, 1.2], torno: [0.6, 1, 0.6], extrusion: [1, 1, 0.3], tubo: [1.2, 0.8, 0.4], loft: [1, 0.8, 2], malla: [1, 1, 1] };
@@ -972,3 +973,8 @@ arrancar().finally(() => {
     });
   }).catch(() => { /* sin asistente */ });
 });
+
+/* «Reportar un fallo» (sitio/src/fallos.ts): con la vista del modelo y el asset abierto */
+document.querySelector('.cr-acciones')?.prepend(botonFallos({
+  donde: 'creador', contexto: () => ({ asset: assetId ? { id: assetId } : undefined }), captura: () => deLienzo(renderer.domElement),
+}, 'btn icono fantasma', ''));

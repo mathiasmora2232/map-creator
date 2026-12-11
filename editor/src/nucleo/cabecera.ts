@@ -1,6 +1,6 @@
 /* Cabecera del editor (#barra) que entra siempre, de 1366×768 al 125 % hasta 1920×1080.
    - Se agrupa por función: proyecto (← nombre, permiso, Guía) · mapa · vista (3D, Planta, Caminar) · deshacer, rehacer, historial ·
-     estado del guardado y cambios · ayuda y ajustes · paneles · ⋯ · Exportar.
+     estado del guardado y cambios · ayuda (reportar un fallo, atajos) y ajustes · paneles · ⋯ · Exportar.
    - Cuando no cabe, se compacta por pasos (PASOS, en orden): primero los textos pasan a íconos con su tooltip y después los botones
      menos usados se van al menú «⋯» (#menuMas). Guardado (estado), deshacer/rehacer, la vista, el nombre y Exportar no se van nunca.
    - El nombre del mapa se recorta con «…» y lleva el nombre completo en el tooltip.
@@ -20,13 +20,14 @@
   document.body.appendChild(menu);
 
   /* texto que se ve en el menú «⋯» para los botones que en la barra son solo un ícono */
-  const TEXTO_MENU: Record<string, string> = { bTema: 'Tema claro u oscuro' };
+  const TEXTO_MENU: Record<string, string> = { bTema: 'Tema claro u oscuro', bFallos: 'Reportar un fallo' };
   const q = (sel: string): HTMLElement | null => barra.querySelector(sel) || menu.querySelector(sel);
 
   /* pasos de compactación, del primero al último que se aplica; 'clase' añade una clase a la barra, 'mover' lleva el elemento al «⋯» */
   const PASOS: { clase?: string; mover?: string }[] = [
     { clase: 'cab-sin-textos' },     // Atajos y Ajustes como íconos (el texto va en el tooltip)
     { mover: '#bTema' },
+    { mover: '#bFallos' },           // «Reportar un fallo» (fallos_editor.ts): en el «⋯» lleva su texto
     { mover: '#bAtajos' },
     { mover: '.nube-guia' },
     { clase: 'cab-vista-corta' },    // Caminar como ícono
