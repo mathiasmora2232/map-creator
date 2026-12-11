@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   const E = window.OOEditor, C = window.OOCaminar; if (!E || !E.api || !C) return;
-  const A = E.api, T = A.THREE, V3 = T.Vector3, tb = A.tipoBase, nv = () => E.nuevos(), camP = A.camP, andar = A.andar;
+  const A = E.api, T = A.THREE, V3 = T.Vector3, tb = A.tipoBase, nv = () => E.nuevos(), camP = A.camP, andar = A.andar, esc = A.esc;
   const ALCANCE = 3.5;
   const leer = () => { try { return JSON.parse(localStorage.getItem('oo-caminar-vivo') || '{}') || {}; } catch (e) { return {}; } };
   const st = Object.assign({ sonido: true, camara: true, volumen: 0.6 }, leer());
@@ -223,15 +223,11 @@
     if (!elAccion) return; const sel = lucesDe(C.mirando());
     if (!sel) { elAccion.hidden = true; v.selLuz = null; return; }
     v.selLuz = sel; const enc = window.OOLuces && OOLuces.encendida ? OOLuces.encendida(sel.keys[0]) : true;
-    elAccion.innerHTML = `<kbd>E</kbd> ${enc ? 'Apagar' : 'Encender'} ${sel.keys.length > 1 ? sel.keys.length + ' luces' : sel.n === 'luz' ? 'la luz' : 'la ' + sel.n}`; elAccion.hidden = false;
+    elAccion.innerHTML = `<kbd>${esc(window.OOTeclas ? OOTeclas.primera('usar') : 'E')}</kbd> ${enc ? 'Apagar' : 'Encender'} ${sel.keys.length > 1 ? sel.keys.length + ' luces' : sel.n === 'luz' ? 'la luz' : 'la ' + sel.n}`; elAccion.hidden = false;
   }
+  /* los botones (con ícono y la tecla en el tooltip) los pone caminar_pro.ts en su barra; aquí solo se encienden */
   function hud() {
     const div = document.getElementById('caminarHud'); if (!div) return;
-    const chips = div.querySelector('.chips');
-    if (chips && !chips.querySelector('[data-camv]')) {
-      chips.insertAdjacentHTML('beforeend', '<button data-camv="sonido" title="Pasos, puertas y ambiente (M)">Sonido <kbd>M</kbd></button><button data-camv="camara" title="Balanceo al andar y viñeta (B)">Cámara viva <kbd>B</kbd></button><button data-camv="foto" title="Foto de lo que ves (P)">Foto <kbd>P</kbd></button>');
-      const ul = div.querySelector('.cam-ayuda ul'); if (ul) ul.insertAdjacentHTML('beforeend', '<li><kbd>E</kbd> sobre una luz, lámpara o interruptor: encender o apagar</li><li><kbd>Z</kbd> (mantener) acercar · <kbd>P</kbd> foto · <kbd>M</kbd> sonido · <kbd>B</kbd> cámara viva</li>');
-    }
     const b = (k?) => div.querySelector(`[data-camv="${k}"]`); if (b('sonido')) b('sonido').classList.toggle('on', st.sonido); if (b('camara')) b('camara').classList.toggle('on', st.camara);
   }
   function entrar() {
@@ -255,16 +251,16 @@
   const enCampo = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
   window.addEventListener('keydown', (e?) => {
     if (A.vista !== 'caminar' || enCampo() || !document.getElementById('modal').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-    let hecho = true;
-    if (e.code === 'KeyE') { const sel = lucesDe(C.mirando()); const pu = C.mirando() && C.puertaDe(C.mirando().key); if (!sel || pu) return; alternarLuces(sel); }
-    else if (e.code === 'KeyZ') { if (!v.zoom) { v.zoom = true; A.marcar(); } }
-    else if (e.code === 'KeyP') { if (!e.repeat) foto(); }
-    else if (e.code === 'KeyM') { if (!e.repeat) ponerSonido(); }
-    else if (e.code === 'KeyB') { if (!e.repeat) ponerCamara(); }
+    let hecho = true; const a = window.OOTeclas ? OOTeclas.accion(e) : null;   /* teclas configurables (Ajustes → Teclas) */
+    if (a === 'usar') { const sel = lucesDe(C.mirando()); const pu = C.mirando() && C.puertaDe(C.mirando().key); if (!sel || pu) return; alternarLuces(sel); }
+    else if (a === 'acercar') { if (!v.zoom) { v.zoom = true; A.marcar(); } }
+    else if (a === 'foto') { if (!e.repeat) foto(); }
+    else if (a === 'sonido') { if (!e.repeat) ponerSonido(); }
+    else if (a === 'camara') { if (!e.repeat) ponerCamara(); }
     else hecho = false;
     if (hecho) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
-  window.addEventListener('keyup', (e?) => { if (e.code === 'KeyZ' && v.zoom) { v.zoom = false; A.marcar(); } }, true);
+  window.addEventListener('keyup', (e?) => { if (v.zoom && (window.OOTeclas ? OOTeclas.codigos('acercar').includes(e.code) : e.code === 'KeyZ')) { v.zoom = false; A.marcar(); } }, true);
   window.addEventListener('blur', () => { v.zoom = false; });
   document.addEventListener('click', (e?) => {
     const b = e.target.closest && e.target.closest('[data-camv]'); if (!b) return; const a = b.dataset.camv;

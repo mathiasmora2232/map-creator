@@ -51,7 +51,7 @@ renombrar, cambiar la categoría, borrar, publicar o retirar, y «Copiar a mis p
 
 ## Editor de mapas
 
-- Selección → «Guardar como pieza» (menú contextual, barra de selección y Ctrl+Shift+P): nombre, categoría, etiquetas y miniatura
+- Selección → «Guardar como pieza» (menú contextual, barra de selección y Mayús+P, configurable; antes Ctrl+Shift+P, que en Firefox abre una ventana privada): nombre, categoría, etiquetas y miniatura
   (foto de la selección con el mismo renderer, fondo transparente).
 - Catálogo → pestaña «Piezas»: miniaturas, búsqueda y categorías. Con clic se coloca como cualquier objeto (sigue al ratón y gira
   con R).
