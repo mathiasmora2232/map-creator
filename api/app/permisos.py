@@ -232,5 +232,7 @@ NOMBRES_EVENTOS = {
     "juego_crear": "Creó un juego", "juego_borrar": "Borró un juego",
     "juego_exportar": "Exportó un juego entero", "carpeta_crear": "Creó una carpeta", "carpeta_borrar": "Borró una carpeta",
     "mcp_herramienta": "Cambió algo por el MCP o el asistente",
+    "mcp_admin": "Usó el MCP de administración (vía MCP admin, con el nombre del token)",
+    "token_admin_crear": "Creó un token de desarrollo (MCP admin)", "token_admin_revocar": "Revocó un token de desarrollo (MCP admin)",
     "oauth_conectar": "Conectó una aplicación (OAuth)", "oauth_revocar": "Quitó una aplicación conectada (OAuth)",   # lo apunta mcp_servidor.herramienta (detalle: herramienta, via, proyecto…)
 }

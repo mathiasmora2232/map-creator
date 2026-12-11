@@ -41,6 +41,8 @@ formas que se añaden con un clic, colores y acabados con botones y, si el asist
 
 **MCP** (conectar Claude Code, Claude Desktop, Cursor…): Cuenta → Conexiones (MCP) → crear un token, y
 `claude mcp add --transport http map-creator https://<servidor>/mcp --header "Authorization: Bearer mc_…"`. Ver `docs/MCP.md`.
+Para administrar el sitio desde un agente hay un MCP aparte en `/mcp/admin` (tokens de desarrollo en Administración → Tokens de
+desarrollo, o OAuth con una cuenta admin). Ver `docs/mcp/ADMIN.md`.
 
 **Biblioteca**: modelos GLB que se publican y se añaden a cualquier proyecto (panel → Biblioteca) y mapas publicados (Plantillas). Los
 `.glb` de `api/biblioteca/` se publican solos al arrancar: para hacer crecer la biblioteca, añade modelos ahí.
