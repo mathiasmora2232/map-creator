@@ -9,8 +9,9 @@ estabilidad»), y la exportación a Unity y Godot, en **INT**. Datos en [cruce.c
 |---|---|---|
 | Hecha | Ya está fusionada o preparada en el PR 92 | 9 |
 | Cubierta | El oficial ya la tiene (columna «Referencia») | 23 |
+| Aprobada | Técnica, el oficial no la tenía: **aprobada por Mathias para la 0.13** (11 dic) | 10 |
 | Se suma | Cabe en el tema de esa versión, pero no está en el backlog oficial | 25 |
-| Propuesta | Técnica, el oficial no la cubre: **para meter en la 0.13 o la 0.14, sin decidir** ([PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md)) | 41 |
+| Propuesta | Técnica, el oficial no la cubre: **para la 0.13 o la 0.14, sin decidir** ([PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md)) | 31 |
 | Después de la 1.0 | Fuera del alcance del oficial hasta la 1.0 | 12 |
 
 ## Hecha
@@ -55,6 +56,21 @@ estabilidad»), y la exportación a Unity y Godot, en **INT**. Datos en [cruce.c
 | MC-101.2 | Avisar los cambios por SSE con LISTEN/NOTIFY | RND | 0.27 | RND-01 |  |
 | MC-094 | Publicar la versión candidata 1.0.0-rc.1 | RND | 1.0 RC | 1.0 RC |  |
 
+## Aprobada
+
+| ID | Tarea | Área | Versión | Referencia oficial | Nota |
+|---|---|---|---|---|---|
+| MC-012 | Exigir mapas:editar al importar un mapa | RND | 0.13 | 0.14 «roles revisados» | Aprobada por Mathias el 11 dic para la 0.13. hoy un lector puede crear mapas importando. |
+| MC-018 | Evitar que borrar un usuario borre los mapas compartidos con otros | RND | 0.13 | 0.13 «datos que no se rompen» | Aprobada por Mathias el 11 dic para la 0.13. borrar una cuenta borra mapas que otros usan. |
+| MC-030 | Avisar al cerrar el editor con cambios sin guardar y no perderlos | RND | 0.13 | 0.13 «datos que no se rompen» | Aprobada por Mathias el 11 dic para la 0.13.  |
+| MC-031.2 | Respaldar el volumen de archivos | RND | 0.13 | 0.13 «respaldo diario» | Aprobada por Mathias el 11 dic para la 0.13. los archivos (modelos, adjuntos) no tienen respaldo. |
+| MC-031.3 | Copiar los respaldos fuera del VPS | RND | 0.13 | 0.13 «respaldo diario» | Aprobada por Mathias el 11 dic para la 0.13. hoy el respaldo queda en el mismo VPS. |
+| MC-031.4 | Probar la restauración y documentarla | RND | 0.13 | 0.13 «respaldo diario» | Aprobada por Mathias el 11 dic para la 0.13.  |
+| MC-033 | Que un error 400 no corte todo el guardado de la sesión | RND | 0.13 | 0.13 «datos que no se rompen» | Aprobada por Mathias el 11 dic para la 0.13. un error deja de guardar toda la sesión sin avisar. |
+| MC-036 | Validar colecciones y forma de los documentos en /api/db | RND | 0.13 | MCP-02 | Aprobada por Mathias el 11 dic para la 0.13.  |
+| MC-040.1 | Añadir tipos, build y pruebas sin servidor al CI | RND | 0.13 | RND-05 | Aprobada por Mathias el 11 dic para la 0.13.  |
+| MC-050 | Comprobar que los importadores de C# compilan en Unity 6 | INT | 0.13 | INT-01 | Aprobada por Mathias el 11 dic para la 0.13.  |
+
 ## Se suma
 
 | ID | Tarea | Área | Versión | Referencia oficial | Nota |
@@ -91,7 +107,6 @@ estabilidad»), y la exportación a Unity y Godot, en **INT**. Datos en [cruce.c
 |---|---|---|---|---|---|
 | MC-010 | Dejar que un lector salga de un mapa compartido | RND | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.14, junto con la revisión de roles. |
 | MC-011 | Mostrar al lector solo las acciones que puede hacer | UI | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.14. |
-| MC-012 | Exigir mapas:editar al importar un mapa | RND | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.13: hoy un lector puede crear mapas importando. |
 | MC-013 | Preguntar el permiso de exportar en todas las descargas | RND | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.14. |
 | MC-014 | Hacer coherente lo que el asistente y el MCP permiten a un lector | MCP | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.14. |
 | MC-015 | Poner regla de sección a las lecturas del asistente | RND | 0.13 o 0.14 | — | Bajo; puede esperar a después de la 0.14. |
@@ -100,30 +115,21 @@ estabilidad»), y la exportación a Unity y Godot, en **INT**. Datos en [cruce.c
 | MC-016.2 | Separar «publicar plantilla» de Biblioteca:publicar | RND | 0.13 o 0.14 | — | Puede esperar. |
 | MC-016.3 | Separar exportar de importar | RND | 0.13 o 0.14 | — | Puede esperar. |
 | MC-017 | Dar al admin acceso de soporte a mapas ajenos y transferir el dueño | RND | 0.13 o 0.14 | 0.14 «roles revisados» | Recomiendo 0.14: soporte a los testers sin tocar la base. |
-| MC-018 | Evitar que borrar un usuario borre los mapas compartidos con otros | RND | 0.13 o 0.14 | 0.13 «datos que no se rompen» | Recomiendo 0.13: borrar una cuenta borra mapas que otros usan. |
 | MC-019 | Permitir tokens personales con alcance limitado | RND | 0.13 o 0.14 | — | Puede esperar a la 0.25 (MCP 2.0). |
 | MC-020 | Probar la matriz de permisos por rol, acción por acción | RND | 0.13 o 0.14 | RND-05 | Recomiendo 0.14, junto con RND-05. |
 | MC-021 | Correr las pruebas de OAuth, clientes MCP y sesiones en CI | RND | 0.13 o 0.14 | RND-05 | Recomiendo 0.14. |
 | MC-022.4 | Incluir despliegues y respaldos en estado_servidor | MCP | 0.13 o 0.14 | — | Va con los respaldos (MC-031). |
-| MC-030 | Avisar al cerrar el editor con cambios sin guardar y no perderlos | RND | 0.13 o 0.14 | 0.13 «datos que no se rompen» | Recomiendo 0.13. |
-| MC-031.2 | Respaldar el volumen de archivos | RND | 0.13 o 0.14 | 0.13 «respaldo diario» | Recomiendo 0.13: los archivos (modelos, adjuntos) no tienen respaldo. |
-| MC-031.3 | Copiar los respaldos fuera del VPS | RND | 0.13 o 0.14 | 0.13 «respaldo diario» | Recomiendo 0.13: hoy el respaldo queda en el mismo VPS. |
-| MC-031.4 | Probar la restauración y documentarla | RND | 0.13 o 0.14 | 0.13 «respaldo diario» | Recomiendo 0.13. |
 | MC-032 | Detectar conflictos al guardar en lugar de que gane la última escritura | RND | 0.13 o 0.14 | 0.13 «datos que no se rompen» | Recomiendo 0.14 (L); en la 0.13 basta MC-030 y MC-033. |
 | MC-032.1 | Aceptar If-Match por documento en /api/db y responder 409 | RND | 0.13 o 0.14 | — | Recomiendo 0.14. |
 | MC-032.2 | Manejar el 409 en el editor | RND | 0.13 o 0.14 | — | Recomiendo 0.14. |
 | MC-032.3 | Decidir y aplicar X-OO-Mapas en la nube | RND | 0.13 o 0.14 | — | Recomiendo 0.14. |
 | MC-032.4 | Probar dos pestañas y MCP + editor sobre el mismo objeto | RND | 0.13 o 0.14 | — | Recomiendo 0.14. |
-| MC-033 | Que un error 400 no corte todo el guardado de la sesión | RND | 0.13 o 0.14 | 0.13 «datos que no se rompen» | Recomiendo 0.13: un error deja de guardar toda la sesión sin avisar. |
 | MC-034 | Podar el historial del servidor con una retención definida | RND | 0.13 o 0.14 | — | Recomiendo 0.14. |
 | MC-035 | Purgar la papelera de objetos de forma programada | RND | 0.13 o 0.14 | — | Puede esperar. |
-| MC-036 | Validar colecciones y forma de los documentos en /api/db | RND | 0.13 o 0.14 | MCP-02 | Recomiendo 0.13 junto con MCP-02 (validar entradas). |
 | MC-037 | Fijar un tope de gasto de la IA por defecto | MCP | 0.13 o 0.14 | — | Recomiendo 0.14, antes de la alfa: hoy el tope de gasto por defecto es 0 (sin límite). |
 | MC-040 | Correr tipos, build y pruebas en cada PR | RND | 0.13 o 0.14 | RND-05 | El oficial pide motor y MCP en cada PR; falta tipos, build y Python. Recomiendo 0.13 para lo sin servidor. |
-| MC-040.1 | Añadir tipos, build y pruebas sin servidor al CI | RND | 0.13 o 0.14 | RND-05 | Recomiendo 0.13 (S). |
 | MC-040.2 | Correr las pruebas de servidor con Postgres en CI | RND | 0.13 o 0.14 | RND-05 | Recomiendo 0.14. |
 | MC-040.3 | Correr las pruebas de navegador clave en CI | RND | 0.13 o 0.14 | RND-04 | Recomiendo 0.14, con la auditoría visual. |
-| MC-050 | Comprobar que los importadores de C# compilan en Unity 6 | INT | 0.13 o 0.14 | INT-01 | Recomiendo 0.13 (S, lo hace Mathias en Unity 6). |
 | MC-051 | Verificar la cuarta exportación del castillo en Unity | INT | 0.13 o 0.14 | 0.22 «escenas grandes probadas» | Recomiendo 0.14, junto con MC-050. |
 | MC-053 | Usar colorDeVertices en el importador de mapas | INT | 0.13 o 0.14 | TEX-09 | Recomiendo 0.14. |
 | MC-055 | Dar rampa de colisión a las escaleras viejas al exportar | INT | 0.13 o 0.14 | — | Recomiendo 0.14. |

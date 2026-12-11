@@ -9,8 +9,8 @@
   "50": "Desarrollo",
   "51": "QA / UAT"
  },
- "nota": "NO cargado. Solo el backlog oficial (más los bugs de la auditoría y los entregables de la 0.13 sin ID, con IDs provisionales AUD-xx y P13-xx). Las propuestas técnicas del anexo no van. Sin assigned_to. ref_externa = ID: cargarlo dos veces no duplica. story_points solo en las tareas de la 0.13 (estimadas).",
- "total": 184,
+ "nota": "NO cargado. El backlog oficial, más los bugs de la auditoría y los entregables de la 0.13 sin ID (IDs provisionales AUD-xx y P13-xx), más MC-004 y MC-031.1 (entregables del oficial en la 0.13) y las 10 técnicas del anexo aprobadas para la 0.13 el 11 dic (MC-*). Las propuestas sin decidir no van. Sin assigned_to. ref_externa = ID: cargarlo dos veces no duplica. story_points solo en las tareas de la 0.13 (estimadas).",
+ "total": 196,
  "tareas": [
   {
    "project_id": 9,
@@ -2049,6 +2049,150 @@
    "task_key": "MCP-02.2",
    "ref_externa": "MCP-02.2",
    "story_points": 3
+  },
+  {
+   "project_id": 9,
+   "title": "MC-030 Avisar al cerrar el editor con cambios sin guardar y no perderlos",
+   "description": "El editor no tiene `beforeunload` (el creador y personajes sí). Los cambios pendientes viven solo en memoria y, tras 6 intentos fallidos, quedan en «Error al guardar» y se pierden al recargar (editor.ts:849-865).\n\nCriterio de aceptación: Cerrar o recargar con cambios pendientes pide confirmación; los cambios no guardados se conservan en el navegador (IndexedDB) y se reintentan al volver; prueba de navegador con el servidor caído.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 3,
+   "task_key": "MC-030",
+   "ref_externa": "MC-030"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-033 Que un error 400 no corte todo el guardado de la sesión",
+   "description": "Un `invalid_argument` (JSON o id inválido, PATCH a un documento que no existe) pone `sinPermiso = true`: el editor deja de guardar todo y dice «Sin permiso para guardar» (editor.ts:850,860).\n\nCriterio de aceptación: Un 400 solo marca ese documento como fallido y lo informa; el resto se sigue guardando; prueba con un documento malo.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-033",
+   "ref_externa": "MC-033"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-036 Validar colecciones y forma de los documentos en /api/db",
+   "description": "`/api/db` acepta cualquier JSON en cualquier colección (editor_datos.py:38-53): datos corruptos pueden entrar y romper el editor o el MCP.\n\nCriterio de aceptación: Solo se aceptan las colecciones conocidas y los campos mínimos de cada una; un documento malo da 400 con el motivo.\n\nNota: Va con MCP-02.2 (validar entradas).\n\nÁrea: RND · Prioridad: P1 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "high",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 3,
+   "task_key": "MC-036",
+   "ref_externa": "MC-036"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-018 Evitar que borrar un usuario borre los mapas compartidos con otros",
+   "description": "Borrar un usuario borra sus mapas, también los que otras personas editan (admin.py, borrar_usuario): pérdida de datos para terceros.\n\nCriterio de aceptación: Antes de borrar una cuenta, el panel lista los mapas que comparte con otros y pide confirmarlo explícitamente; nada se borra sin pasar por la papelera. Caso en prueba_admin.py.\n\nNota: En la 0.13 basta con frenar y pasar por la papelera; transferir el mapa a otra persona es MC-017, que queda como propuesta.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 3,
+   "task_key": "MC-018",
+   "ref_externa": "MC-018"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-012 Exigir mapas:editar al importar un mapa",
+   "description": "Un lector con exportar:editar crea mapas importando: la regla de /api/proyectos/importar es de la sección exportar (permisos.py:121) y `plataforma.importar` no comprueba mapas:editar. Verificado: crear → 403, importar → 201. El MCP `importar_mapa` sí pide las dos.\n\nCriterio de aceptación: Importar sin mapas:editar da 403 en la API y en el editor; prueba_admin.py lo cubre.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-012",
+   "ref_externa": "MC-012"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-031.2 Respaldar el volumen de archivos",
+   "description": "Parte de MC-031.\n\nCriterio de aceptación: El volumen archivos se copia a diario (incremental) con la misma retención.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 3,
+   "task_key": "MC-031.2",
+   "ref_externa": "MC-031.2"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-031.3 Copiar los respaldos fuera del VPS",
+   "description": "Parte de MC-031. Requiere elegir destino (puede tener costo).\n\nCriterio de aceptación: Los respaldos llegan a un almacenamiento externo, cifrados.\n\nNota: Necesita que Mathias elija dónde guardarlos (otro servidor o un almacenamiento externo) y cree la credencial; puede costar dinero.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 3,
+   "task_key": "MC-031.3",
+   "ref_externa": "MC-031.3"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-031.4 Probar la restauración y documentarla",
+   "description": "Parte de MC-031.\n\nCriterio de aceptación: Un simulacro restaura base y archivos en una instancia de prueba; el paso a paso está en docs.\n\nNota: Depende de MC-031.3.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-031.4",
+   "ref_externa": "MC-031.4"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-040.1 Añadir tipos, build y pruebas sin servidor al CI",
+   "description": "Parte de MC-040.\n\nCriterio de aceptación: Workflow en PR con npm run tipos, build, prueba_espacio, prueba_mallas, prueba_construir, prueba_escaleras, etc.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-040.1",
+   "ref_externa": "MC-040.1"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-050 Comprobar que los importadores de C# compilan en Unity 6",
+   "description": "Ni `MapCreatorImportador.cs` (tras PR 89) ni `MapCreatorPersonajes_v1.cs` (PR 88) se han compilado: un error de compilación deja el paquete sin importar. CI no compila C#.\n\nCriterio de aceptación: Mathias importa el castillo y el Mago en Unity 6 sin errores de compilación ni avisos nuevos; queda anotado en ESTADO_UNITY.md.\n\nNota: Lo hace Mathias en Unity 6: aquí no hay Unity.\n\nÁrea: INT · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, aprobada por Mathias para la 0.13 (11 dic)",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-050",
+   "ref_externa": "MC-050"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-004 Crear tags de git por versión publicada",
+   "description": "El repo no tiene ningún tag: no se puede saber qué commit es cada versión ni volver a una. Crear el tag en cada despliegue a production (vX.Y.Z) y, si se quiere, los históricos sobre los merges de production.\n\nCriterio de aceptación: Cada versión publicada tiene su tag (v0.12.1 en adelante).\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, entregable del oficial 0.13 «un solo número de versión»",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-004",
+   "ref_externa": "MC-004"
+  },
+  {
+   "project_id": 9,
+   "title": "MC-031.1 Programar el pg_dump diario con retención",
+   "description": "Parte de MC-031.\n\nCriterio de aceptación: pg_dump diario con retención (por ejemplo 14 días), no solo al desplegar.\n\nÁrea: RND · Prioridad: P0 · Versión: 0.13 · Fase del roadmap: Cimientos · Origen: anexo técnico, entregable del oficial 0.13 «respaldo diario»",
+   "priority": "critical",
+   "status": "pending",
+   "phase_id": 50,
+   "sprint": "0.13",
+   "story_points": 1,
+   "task_key": "MC-031.1",
+   "ref_externa": "MC-031.1"
   }
  ]
 }

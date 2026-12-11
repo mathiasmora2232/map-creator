@@ -6,9 +6,9 @@
 | Archivo | Qué es |
 |---|---|
 | [ROADMAP_OFICIAL.md](ROADMAP_OFICIAL.md) | Roadmap oficial: diagnóstico, versiones, backlog por áreas, beta, monetización y MCP |
-| [VERSION_0.13.md](VERSION_0.13.md) | Lista concreta de la 0.13 «Datos que no se rompen», con IDs, esfuerzo y criterio de salida |
+| [VERSION_0.13.md](VERSION_0.13.md) | Lista concreta de la 0.13 «Datos que no se rompen», con IDs, esfuerzo y criterio de salida, incluidas las técnicas aprobadas el 11 dic |
 | [CRUCE.md](CRUCE.md) · [cruce.csv](cruce.csv) | Dónde va cada tarea del anexo técnico (MC-*) en el oficial: área, versión y relación |
-| [PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md) | Lo técnico que el oficial no cubre (permisos, respaldos, conflictos de guardado, CI e importadores de C#), como propuesta **sin decidir** |
+| [PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md) | Lo técnico que el oficial no cubre (permisos, respaldos, conflictos de guardado, CI e importadores de C#): 10 aprobadas para la 0.13, el resto **sin decidir** |
 | [stellarcode_oficial.json](stellarcode_oficial.json) | El backlog oficial con los campos de `create_roadmap_task` (proyecto 9). **Sin cargar** |
 | [anexo_tecnico/](anexo_tecnico/) | Auditoría técnica del 10 de diciembre: estado, backlog MC-* de 110 tareas y preguntas. Sus versiones y fechas quedan reemplazadas por las del oficial |
 
@@ -35,7 +35,8 @@ juntar las dos entradas.
 
 - Contiene las 171 tareas del backlog oficial, más 10 bugs de la auditoría del 10 de diciembre (`AUD-01` a `AUD-10`), la tarea
   `P13-01` (grupos que se disuelven) y 2 subtareas de MCP-02. Estos IDs son **provisionales**, porque el oficial no les pone uno.
-- Las propuestas técnicas del anexo **no** van en el JSON.
+- También van las tareas del anexo que son de la 0.13: MC-004 y MC-031.1, que son entregables del oficial, y las 10 técnicas
+  aprobadas el 11 de diciembre. Las propuestas sin decidir **no** van. En total son 196 tareas, 26 de ellas en la 0.13.
 - Prioridad: P1 → high, P2 → medium, P3 → low. En los bugs de la auditoría: Crítico → critical, Alto → high, Medio → medium,
   Bajo → low.
 - `sprint` es la versión del oficial (0.13 … 1.x).
@@ -47,9 +48,10 @@ juntar las dos entradas.
 
 1. La fila 0.13 nombra **«MC-02»**, que no es un ID del backlog oficial. ¿Es el bug n.º 2 de la lista del MCP, o MCP-02?
 2. ¿Puedo usar los IDs provisionales `AUD-xx` y `P13-xx`, o prefieres darles uno de tu backlog?
-3. La 0.13 no cabe entera en 10 días: son unos 19 días de trabajo de una persona (ver [VERSION_0.13.md](VERSION_0.13.md)). ¿Qué pasa
-   a la 0.14?
-4. ¿Qué propuestas técnicas entran en la 0.13 o la 0.14? Recomiendo meter en la 0.13 las de datos (MC-018, MC-030, MC-033 y los
-   respaldos fuera del VPS).
-5. ¿0.12.1, o juntarla con la 0.12.0?
-6. Necesito la lista de bugs del MCP (unos 20) para reproducir P13-01 y MCP-02.1.
+3. Con las técnicas aprobadas, la 0.13 suma unos 29 días de trabajo de una persona y hay 10. [VERSION_0.13.md](VERSION_0.13.md)
+   propone qué va primero y qué pasa a la 0.14 si no llega. ¿Te sirve ese orden?
+4. Respaldos fuera del VPS (MC-031.3): ¿dónde los guardamos? Hace falta que elijas el destino y crees la credencial, y puede costar
+   dinero.
+5. La detección de conflictos al guardar (MC-032) quedó en la 0.14, como recomendé por su tamaño. ¿La quieres en la 0.13?
+6. ¿0.12.1, o juntarla con la 0.12.0?
+7. Necesito la lista de bugs del MCP (unos 20) para reproducir P13-01 y MCP-02.1.

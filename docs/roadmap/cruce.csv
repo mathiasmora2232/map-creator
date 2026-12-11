@@ -8,7 +8,7 @@ MC-006,Arreglar el arnés de pruebas que no apaga el recorrido guiado,pruebas,P1
 MC-007,Corregir CLAUDE.md donde ya no coincide con el código,documentación,P2,S,RND,0.14,Se suma,,Riesgo «dependencia de una sola persona»: documentar antes de la beta.
 MC-010,Dejar que un lector salga de un mapa compartido,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,"Recomiendo 0.14, junto con la revisión de roles."
 MC-011,Mostrar al lector solo las acciones que puede hacer,permisos,P0,S,UI,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
-MC-012,Exigir mapas:editar al importar un mapa,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.13: hoy un lector puede crear mapas importando.
+MC-012,Exigir mapas:editar al importar un mapa,permisos,P0,S,RND,0.13,Aprobada,0.14 «roles revisados»,Aprobada por Mathias el 11 dic para la 0.13. hoy un lector puede crear mapas importando.
 MC-013,Preguntar el permiso de exportar en todas las descargas,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
 MC-014,Hacer coherente lo que el asistente y el MCP permiten a un lector,permisos,P0,M,MCP,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
 MC-015,Poner regla de sección a las lecturas del asistente,permisos,P3,S,RND,0.13 o 0.14,Propuesta,,Bajo; puede esperar a después de la 0.14.
@@ -17,7 +17,7 @@ MC-016.1,Añadir el nivel «ninguno» a la sección Mapas,permisos,P0,M,RND,0.13
 MC-016.2,Separar «publicar plantilla» de Biblioteca:publicar,permisos,P2,S,RND,0.13 o 0.14,Propuesta,,Puede esperar.
 MC-016.3,Separar exportar de importar,permisos,P2,M,RND,0.13 o 0.14,Propuesta,,Puede esperar.
 MC-017,Dar al admin acceso de soporte a mapas ajenos y transferir el dueño,permisos,P0,M,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14: soporte a los testers sin tocar la base.
-MC-018,Evitar que borrar un usuario borre los mapas compartidos con otros,permisos,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13: borrar una cuenta borra mapas que otros usan.
+MC-018,Evitar que borrar un usuario borre los mapas compartidos con otros,permisos,P0,M,RND,0.13,Aprobada,0.13 «datos que no se rompen»,Aprobada por Mathias el 11 dic para la 0.13. borrar una cuenta borra mapas que otros usan.
 MC-019,Permitir tokens personales con alcance limitado,permisos,P2,M,RND,0.13 o 0.14,Propuesta,,Puede esperar a la 0.25 (MCP 2.0).
 MC-020,"Probar la matriz de permisos por rol, acción por acción",permisos,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,"Recomiendo 0.14, junto con RND-05."
 MC-021,"Correr las pruebas de OAuth, clientes MCP y sesiones en CI",permisos,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
@@ -28,26 +28,26 @@ MC-022.3,Mostrar los ajustes en caliente en el panel de Administración,permisos
 MC-022.4,Incluir despliegues y respaldos en estado_servidor,MCP,P2,S,MCP,0.13 o 0.14,Propuesta,,Va con los respaldos (MC-031).
 MC-023,Rellenar el correo al invitar desde una solicitud de acceso,permisos,P3,S,UI,0.14,Se suma,0.14 «invitaciones revisadas»,
 MC-040,"Correr tipos, build y pruebas en cada PR",pruebas,P0,L,RND,0.13 o 0.14,Propuesta,RND-05,"El oficial pide motor y MCP en cada PR; falta tipos, build y Python. Recomiendo 0.13 para lo sin servidor."
-MC-040.1,"Añadir tipos, build y pruebas sin servidor al CI",pruebas,P0,S,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.13 (S).
+MC-040.1,"Añadir tipos, build y pruebas sin servidor al CI",pruebas,P0,S,RND,0.13,Aprobada,RND-05,Aprobada por Mathias el 11 dic para la 0.13. 
 MC-040.2,Correr las pruebas de servidor con Postgres en CI,pruebas,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
 MC-040.3,Correr las pruebas de navegador clave en CI,pruebas,P1,M,RND,0.13 o 0.14,Propuesta,RND-04,"Recomiendo 0.14, con la auditoría visual."
-MC-030,Avisar al cerrar el editor con cambios sin guardar y no perderlos,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13.
+MC-030,Avisar al cerrar el editor con cambios sin guardar y no perderlos,guardado,P0,M,RND,0.13,Aprobada,0.13 «datos que no se rompen»,Aprobada por Mathias el 11 dic para la 0.13. 
 MC-031,Respaldar base y archivos a diario y fuera del VPS,guardado,P0,L,RND,0.13,Cubierta,0.13 «respaldo diario»,El oficial pide respaldo diario; las subtareas .2–.4 lo completan.
 MC-031.1,Programar el pg_dump diario con retención,guardado,P0,S,RND,0.13,Cubierta,0.13 «respaldo diario»,
-MC-031.2,Respaldar el volumen de archivos,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,"Recomiendo 0.13: los archivos (modelos, adjuntos) no tienen respaldo."
-MC-031.3,Copiar los respaldos fuera del VPS,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,Recomiendo 0.13: hoy el respaldo queda en el mismo VPS.
-MC-031.4,Probar la restauración y documentarla,guardado,P0,S,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,Recomiendo 0.13.
+MC-031.2,Respaldar el volumen de archivos,guardado,P0,M,RND,0.13,Aprobada,0.13 «respaldo diario»,"Aprobada por Mathias el 11 dic para la 0.13. los archivos (modelos, adjuntos) no tienen respaldo."
+MC-031.3,Copiar los respaldos fuera del VPS,guardado,P0,M,RND,0.13,Aprobada,0.13 «respaldo diario»,Aprobada por Mathias el 11 dic para la 0.13. hoy el respaldo queda en el mismo VPS.
+MC-031.4,Probar la restauración y documentarla,guardado,P0,S,RND,0.13,Aprobada,0.13 «respaldo diario»,Aprobada por Mathias el 11 dic para la 0.13. 
 MC-032,Detectar conflictos al guardar en lugar de que gane la última escritura,guardado,P0,L,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.14 (L); en la 0.13 basta MC-030 y MC-033.
 MC-032.1,Aceptar If-Match por documento en /api/db y responder 409,guardado,P0,M,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
 MC-032.2,Manejar el 409 en el editor,guardado,P0,M,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
 MC-032.3,Decidir y aplicar X-OO-Mapas en la nube,guardado,P2,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
 MC-032.4,Probar dos pestañas y MCP + editor sobre el mismo objeto,guardado,P0,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
-MC-033,Que un error 400 no corte todo el guardado de la sesión,guardado,P0,S,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13: un error deja de guardar toda la sesión sin avisar.
+MC-033,Que un error 400 no corte todo el guardado de la sesión,guardado,P0,S,RND,0.13,Aprobada,0.13 «datos que no se rompen»,Aprobada por Mathias el 11 dic para la 0.13. un error deja de guardar toda la sesión sin avisar.
 MC-034,Podar el historial del servidor con una retención definida,guardado,P1,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
 MC-035,Purgar la papelera de objetos de forma programada,guardado,P3,S,RND,0.13 o 0.14,Propuesta,,Puede esperar.
-MC-036,Validar colecciones y forma de los documentos en /api/db,guardado,P1,M,RND,0.13 o 0.14,Propuesta,MCP-02,Recomiendo 0.13 junto con MCP-02 (validar entradas).
+MC-036,Validar colecciones y forma de los documentos en /api/db,guardado,P1,M,RND,0.13,Aprobada,MCP-02,Aprobada por Mathias el 11 dic para la 0.13. 
 MC-037,Fijar un tope de gasto de la IA por defecto,asistente,P0,S,MCP,0.13 o 0.14,Propuesta,,"Recomiendo 0.14, antes de la alfa: hoy el tope de gasto por defecto es 0 (sin límite)."
-MC-050,Comprobar que los importadores de C# compilan en Unity 6,exportación,P0,S,INT,0.13 o 0.14,Propuesta,INT-01,"Recomiendo 0.13 (S, lo hace Mathias en Unity 6)."
+MC-050,Comprobar que los importadores de C# compilan en Unity 6,exportación,P0,S,INT,0.13,Aprobada,INT-01,Aprobada por Mathias el 11 dic para la 0.13. 
 MC-051,Verificar la cuarta exportación del castillo en Unity,exportación,P0,S,INT,0.13 o 0.14,Propuesta,0.22 «escenas grandes probadas»,"Recomiendo 0.14, junto con MC-050."
 MC-052,"Exportar personajes colocados en un mapa con esqueleto, animaciones y color",exportación,P0,M,PER,0.22,Se suma,PER-09,Personajes colocados en un mapa salen sin esqueleto ni color (por confirmar).
 MC-053,Usar colorDeVertices en el importador de mapas,exportación,P0,S,INT,0.13 o 0.14,Propuesta,TEX-09,Recomiendo 0.14.

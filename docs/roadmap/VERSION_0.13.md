@@ -9,10 +9,11 @@ estimación sin reproducir los bugs (S ≈ medio día, M ≈ 1–2 días, L ≈ 
 Del oficial: **cero bugs críticos o altos abiertos y una semana sin pérdida de datos.** En concreto:
 
 1. AUD-01 a AUD-04 (críticos y altos) cerrados, cada uno con su prueba que fallaba antes y pasa ahora.
-2. Todo lo de la tabla de abajo cerrado o movido a la 0.14 por decisión explícita (no por olvido).
+2. Todo lo de las dos tablas de abajo cerrado o movido a la 0.14 por decisión explícita (no por olvido).
 3. `npm run novedades:comprobar` pasa con la 0.13.0 y su tag existe.
-4. El respaldo diario corrió 7 días seguidos y se probó restaurar uno.
-5. Una semana (desde el 14 de diciembre) sin reportes de datos perdidos o cambiados sin aviso.
+4. El respaldo diario de base y archivos corrió 7 días seguidos, hay copia fuera del VPS y se probó restaurar uno (MC-031.1 a MC-031.4).
+5. Cerrar o recargar el editor con cambios pendientes no pierde nada (MC-030), y un documento malo no corta el guardado del resto (MC-033).
+6. Una semana (desde el 14 de diciembre) sin reportes de datos perdidos o cambiados sin aviso.
 
 ## Tareas del oficial
 
@@ -35,33 +36,39 @@ Del oficial: **cero bugs críticos o altos abiertos y una semana sin pérdida de
 | MC-004 | RND | Crear tags de git por versión publicada | P0 (anexo) | S | Cada versión publicada tiene su tag (v0.12.1 en adelante). | El cambio de número (MC-001 a MC-003) ya está preparado en el PR 92. |
 | MC-031.1 | RND | Programar el pg_dump diario con retención | P0 (anexo) | S | pg_dump diario con retención (por ejemplo 14 días), no solo al desplegar. | El oficial pide «respaldo diario». |
 
-Total aproximado: **38 puntos** (S 1, M 3, L 8; MCP-02 cuenta por sus dos subtareas), unos **19 días** de trabajo de una persona.
+Total del oficial: **38 puntos** (S 1, M 3, L 8; MCP-02 cuenta por sus dos subtareas), unos **19 días**. Con las técnicas aprobadas
+(abajo, 20 puntos más, unos 10 días): **58 puntos, unos 29 días de trabajo de una persona.**
 
 **Riesgo de calendario: no cabe entera.** Del 11 al 21 de diciembre hay 10 días, y el criterio pide además una semana sin pérdida
-de datos antes del lunes. Propongo este orden: primero lo crítico y alto (AUD-01 a AUD-04), el respaldo (MC-031.1), GEO-04 y TEX-02,
-en producción hacia el 14 (unos 7 días de trabajo, así que el 14 ya es justo). Después AUD-05, AUD-06, P13-01 y MCP-02. BIB-07 y
-MCP-03 son lo más grande: si no llegan, pasan a la 0.14, como dice la regla del oficial.
+de datos antes del lunes. Propongo este orden, por lo que más protege los datos:
+
+1. **Hacia el 14 en producción** (unos 8 días de trabajo): AUD-01 a AUD-04, MC-030, MC-033, MC-031.1 y MC-031.2 (respaldo diario de
+   base y archivos), MC-012 y MC-040.1 (CI sin servidor, para no romper nada con el resto).
+2. **Antes del 21:** MC-018, MC-031.3 y MC-031.4 (si Mathias ya eligió dónde van los respaldos), GEO-04, TEX-02, AUD-05, AUD-06 y MC-050.
+3. **Si no llegan, a la 0.14** (regla del oficial): P13-01, MCP-02, MC-036, BIB-07 y MCP-03.
 
 **Ya hecho (preparado, sin fusionar):** un solo número de versión. El PR 92 pasa la versión de 1.12 a 0.12 y la deja en 0.12.1 con
 las entradas de los PR 86–93 (MC-001, MC-002 y MC-003 del anexo).
 
-## Propuestas técnicas que el oficial no cubre (sin decidir: 0.13 o 0.14)
+## Técnicas aprobadas para la 0.13 (11 de diciembre)
 
-Recomiendo meter estas en la 0.13 porque son del mismo tema (datos que se pierden o cambian sin aviso). Detalle y el resto en
-[PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md).
+Mathias aprobó meter en la 0.13 las propuestas técnicas de datos que recomendé. El oficial no las tenía: guardado, respaldos, permisos
+que dejan crear o borrar datos, CI y compilar los importadores de C#. El resto de propuestas sigue sin decidir en
+[PROPUESTAS_0.13_0.14.md](PROPUESTAS_0.13_0.14.md). La detección de conflictos al guardar (MC-032, If-Match y 409) quedó recomendada
+para la 0.14 por su tamaño (L). En la 0.13 entran MC-030 y MC-033, que evitan perder cambios sin aviso.
 
-| ID | Tarea | Esfuerzo | Por qué |
-|---|---|---|---|
-| MC-018 | Evitar que borrar un usuario borre los mapas compartidos con otros | M | Recomiendo 0.13: borrar una cuenta borra mapas que otros usan. |
-| MC-030 | Avisar al cerrar el editor con cambios sin guardar y no perderlos | M | Recomiendo 0.13. |
-| MC-033 | Que un error 400 no corte todo el guardado de la sesión | S | Recomiendo 0.13: un error deja de guardar toda la sesión sin avisar. |
-| MC-031.2 | Respaldar el volumen de archivos | M | Recomiendo 0.13: los archivos (modelos, adjuntos) no tienen respaldo. |
-| MC-031.3 | Copiar los respaldos fuera del VPS | M | Recomiendo 0.13: hoy el respaldo queda en el mismo VPS. |
-| MC-031.4 | Probar la restauración y documentarla | S | Recomiendo 0.13. |
-| MC-012 | Exigir mapas:editar al importar un mapa | S | Recomiendo 0.13: hoy un lector puede crear mapas importando. |
-| MC-036 | Validar colecciones y forma de los documentos en /api/db | M | Recomiendo 0.13 junto con MCP-02 (validar entradas). |
-| MC-040.1 | Añadir tipos, build y pruebas sin servidor al CI | S | Recomiendo 0.13 (S). |
-| MC-050 | Comprobar que los importadores de C# compilan en Unity 6 | S | Recomiendo 0.13 (S, lo hace Mathias en Unity 6). |
+| ID | Área | Tarea | Prioridad | Esfuerzo | Criterio de aceptación | Nota |
+|---|---|---|---|---|---|---|
+| MC-030 | RND | Avisar al cerrar el editor con cambios sin guardar y no perderlos | P0 (anexo) | M | Cerrar o recargar con cambios pendientes pide confirmación; los cambios no guardados se conservan en el navegador (IndexedDB) y se reintentan al volver; prueba de navegador con el servidor caído. |  |
+| MC-033 | RND | Que un error 400 no corte todo el guardado de la sesión | P0 (anexo) | S | Un 400 solo marca ese documento como fallido y lo informa; el resto se sigue guardando; prueba con un documento malo. |  |
+| MC-036 | RND | Validar colecciones y forma de los documentos en /api/db | P1 (anexo) | M | Solo se aceptan las colecciones conocidas y los campos mínimos de cada una; un documento malo da 400 con el motivo. | Va con MCP-02.2 (validar entradas). |
+| MC-018 | RND | Evitar que borrar un usuario borre los mapas compartidos con otros | P0 (anexo) | M | Antes de borrar una cuenta, el panel lista los mapas que comparte con otros y pide confirmarlo explícitamente; nada se borra sin pasar por la papelera. Caso en prueba_admin.py. | En la 0.13 basta con frenar y pasar por la papelera; transferir el mapa a otra persona es MC-017, que queda como propuesta. |
+| MC-012 | RND | Exigir mapas:editar al importar un mapa | P0 (anexo) | S | Importar sin mapas:editar da 403 en la API y en el editor; prueba_admin.py lo cubre. |  |
+| MC-031.2 | RND | Respaldar el volumen de archivos | P0 (anexo) | M | El volumen archivos se copia a diario (incremental) con la misma retención. |  |
+| MC-031.3 | RND | Copiar los respaldos fuera del VPS | P0 (anexo) | M | Los respaldos llegan a un almacenamiento externo, cifrados. | Necesita que Mathias elija dónde guardarlos (otro servidor o un almacenamiento externo) y cree la credencial; puede costar dinero. |
+| MC-031.4 | RND | Probar la restauración y documentarla | P0 (anexo) | S | Un simulacro restaura base y archivos en una instancia de prueba; el paso a paso está en docs. | Depende de MC-031.3. |
+| MC-040.1 | RND | Añadir tipos, build y pruebas sin servidor al CI | P0 (anexo) | S | Workflow en PR con npm run tipos, build, prueba_espacio, prueba_mallas, prueba_construir, prueba_escaleras, etc. |  |
+| MC-050 | INT | Comprobar que los importadores de C# compilan en Unity 6 | P0 (anexo) | S | Mathias importa el castillo y el Mago en Unity 6 sin errores de compilación ni avisos nuevos; queda anotado en ESTADO_UNITY.md. | Lo hace Mathias en Unity 6: aquí no hay Unity. |
 
 ## Por confirmar
 
