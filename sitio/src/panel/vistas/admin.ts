@@ -1,5 +1,5 @@
 /* #admin (solo administradores): resumen, usuarios (buscador y filtros; rol, permisos por sección, IA, suspender, sesiones, borrar), tabla
-   de roles, enlaces de registro (admin_enlaces.ts), solicitudes y registro de lo que pasa en la plataforma (filtrable). La ficha de cada
+   de roles, enlaces de registro (admin_enlaces.ts), solicitudes, tokens de desarrollo del MCP admin (admin_tokens.ts) y registro de lo que pasa en la plataforma (filtrable). La ficha de cada
    usuario se abre en un diálogo propio (#dlgUsuario). Chips y tabla de permisos: admin_comun.ts. */
 import { api, aviso, esc, fechaRel } from '../../comun';
 import { ls } from '../../dom';
@@ -8,6 +8,7 @@ import { principal, tamano, yo } from '../estado';
 import { cabecera } from '../piezas';
 import { chipRol, iniciales, leerPermisos, repintarComoRol, ROL_AYUDA, ROLES, selectsPermisos, tablaEfectiva, tablaRoles } from './admin_comun';
 import { abrirEnlace, clicEnlaces, pintarEnlaces } from './admin_enlaces';
+import { clicTokens, pintarTokens } from './admin_tokens';
 
 const dato = (n: string | number, t: string): string => `<div class="cifra"><b>${n}</b><span>${t}</span></div>`;
 const TIPOS: Record<string, string> = { sesion: 'Sesiones', admin: 'Administración', plataforma: 'Plataforma' };
@@ -38,7 +39,7 @@ export async function vistaAdmin(): Promise<void> {
   const activos = enlaces.filter(i => i.estado === 'activa').length;
   const pest = [['usuarios', `Usuarios <span class="mono tenue">${us.length}</span>`], ['roles', 'Roles y permisos'],
     ['enlaces', `Enlaces de registro <span class="mono tenue">${activos}</span>`], ['solicitudes', `Solicitudes${sol.pendientes ? ` <span class="insignia acc">${sol.pendientes}</span>` : ''}`],
-    ['registro', 'Registro de actividad']];
+    ['registro', 'Registro de actividad'], ['tokens', 'Tokens de desarrollo']];
   principal.innerHTML = cab + `
     <div class="cifras">${dato(r.usuarios, 'usuarios')}${dato(r.activos_7d, 'activos esta semana')}${r.suspendidos ? dato(r.suspendidos, 'suspendidos') : ''}${dato(r.proyectos, 'mapas')}${r.ia ? dato(usd(r.gasto_ia_mes), `IA este mes · ${r.llamadas_ia_mes} llamadas`) : ''}${dato(tamano(r.bytes_archivos), 'en archivos')}${dato(tamano(r.bytes_base), 'base de datos')}</div>
     <div class="nota-reg ${r.registro_abierto ? 'abierto' : ''}">${r.registro_abierto
@@ -54,6 +55,8 @@ export async function vistaAdmin(): Promise<void> {
     pintarRoles();
   } else if (pestana === 'solicitudes') {
     pintarSolicitudes();
+  } else if (pestana === 'tokens') {
+    await pintarTokens($c());
   } else if (pestana === 'registro') {
     pintarFiltros(); await cargarRegistro(false);
   } else pintarUsuarios();
@@ -322,5 +325,5 @@ export function clicAdmin(a: string, id: string, b: HTMLElement): boolean {
       return true;
     }
   }
-  return clicEnlaces(a, id, b);
+  return clicTokens(a, id) || clicEnlaces(a, id, b);
 }

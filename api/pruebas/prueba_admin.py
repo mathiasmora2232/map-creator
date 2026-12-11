@@ -63,6 +63,9 @@ eb = f"bea-{suf}@prueba.test"
 # ── solo el administrador entra al panel
 comprobar(bea.j("GET", "/api/admin/usuarios")[0] == 403 and bea.j("PATCH", f"/api/admin/usuarios/{bea_id}", {"rol": "admin"})[0] == 403,
           "quien no es administrador no ve ni cambia nada del panel")
+comprobar(bea.j("GET", "/api/admin/tokens-desarrollo")[0] == 403 and bea.j("POST", "/api/admin/tokens-desarrollo", {"nombre": "x", "scopes": ["registros"]})[0] == 403
+          and bea.j("DELETE", "/api/admin/tokens-desarrollo/00000000-0000-0000-0000-000000000000")[0] == 403,
+          "los tokens de desarrollo (MCP admin) son solo del administrador")
 st, op = adm.j("GET", "/api/admin/opciones")
 comprobar(st == 200 and {s["id"] for s in op["secciones"]} >= {"mapas", "biblioteca", "assets", "juegos", "personajes", "exportar", "mcp", "asistente"},
           "el panel recibe las secciones y sus niveles")

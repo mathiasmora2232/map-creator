@@ -15,10 +15,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db
-from .rutas import acceso, adjuntos, admin, asistente, biblioteca, cuenta, editor_datos, encargos, historial, intercambio, invitaciones, juegos, personajes, piezas, plantillas, proyectos, sesiones_asistente, tokens
+from . import codigos, config, db
+from .rutas import acceso, adjuntos, admin, asistente, tokens_admin, biblioteca, cuenta, editor_datos, encargos, historial, intercambio, invitaciones, juegos, personajes, piezas, plantillas, proyectos, sesiones_asistente, tokens
 from . import personajes as personajes_base
-from . import mcp_servidor, oauth
+from . import mcp_servidor, mcp_admin, oauth
+from . import ajustes, errores
 from . import permisos
 from . import novedades
 from .seguridad import auditar, borrar_cookies, poner_cookies, usuario_opcional, usuario_sesion, verificado
@@ -29,7 +30,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def vida(_app):
     config.DIR_ARCHIVOS.mkdir(parents=True, exist_ok=True)
+    errores.instalar()       # errores recientes para el MCP de administración
     await db.abrir()
+    try:
+        await ajustes.cargar()   # ajustes cambiados en caliente (tabla ajustes)
+    except Exception:
+        logging.getLogger("ajustes").exception("no se pudieron cargar los ajustes guardados")
     try:
         n = await biblioteca.sincronizar_sistema()
         if n:
@@ -48,7 +54,7 @@ async def vida(_app):
         logging.getLogger("personajes").exception("no se pudieron cargar los personajes de la base")
     encargos.arrancar()      # trabajador del asistente: los encargos corren en el servidor
     try:
-        async with mcp_servidor.mcp.session_manager.run():   # servidor MCP en /mcp
+        async with mcp_servidor.mcp.session_manager.run(), mcp_admin.mcp.session_manager.run():   # MCP en /mcp y /mcp/admin
             yield
     finally:
         await encargos.parar()
@@ -64,8 +70,16 @@ async def cabeceras_y_origen(request: Request, siguiente):
     """Un solo middleware (encadenar dos de Starlette a veces truncaba las respuestas que corta el primero):
     - defensa CSRF además de SameSite=Lax: lo que escribe tiene que venir de esta misma web;
     - los .js y .css de /sitio se revalidan siempre (con ?v= cambian de URL en cada despliegue y sin él no se quedan viejos)."""
-    if request.scope["path"] == "/mcp":   # el servidor MCP vive en /mcp/: los clientes suelen llamar sin la barra final
-        request.scope["path"] = "/mcp/"
+    if request.scope["path"] in ("/mcp", "/mcp/admin"):   # los servidores MCP viven en /mcp/ y /mcp/admin/: los clientes suelen llamar sin la barra
+        request.scope["path"] += "/"
+    await ajustes.refrescar()      # ajustes en caliente que cambió otro proceso (como mucho cada 30 s)
+    es_admin_mcp = request.scope["path"].startswith("/mcp/admin/")
+    if es_admin_mcp:
+        # MCP de administración: IP para los tokens limitados por IP y límite propio de peticiones por token
+        mcp_admin.ip_peticion.set(codigos.ip_cliente(request) or (request.client.host if request.client else None))
+        if not mcp_admin.limitar(request.headers.get("authorization", "")):
+            return JSONResponse({"error": "Demasiadas peticiones al MCP de administración: espera un minuto.", "code": "resource_exhausted"}, 429,
+                                headers={"Retry-After": "60"})
     # /mcp/ no entra con cookies, solo con «Authorization: Bearer» (lo exige el SDK), así que el CSRF no aplica: claude.ai llama desde su
     # servidor con «Origin: https://claude.ai» y esta defensa lo cortaba con 403 «permission_denied». Token, registro y revocar de OAuth
     # los llaman otras webs y clientes y llevan su propia comprobación; aceptar en /oauth/authorize, también (token CSRF de cookie y campo).
@@ -88,7 +102,7 @@ async def cabeceras_y_origen(request: Request, siguiente):
     respuesta = await siguiente(request)
     _cookies_sesion(request, respuesta)
     if ruta.startswith("/mcp/") and respuesta.status_code == 401 and oauth.base():
-        respuesta.headers["WWW-Authenticate"] = oauth.www_authenticate()   # descubrimiento OAuth (RFC 9728), con el scope
+        respuesta.headers["WWW-Authenticate"] = oauth.www_authenticate(admin=es_admin_mcp)   # descubrimiento OAuth (RFC 9728), con el scope
 
     if usuario is not None and respuesta.status_code < 400:
         ev = permisos.evento(request.method, ruta)
@@ -146,11 +160,13 @@ app.include_router(personajes.router)
 app.include_router(piezas.router)
 app.include_router(historial.router)
 app.include_router(tokens.router)
+app.include_router(tokens_admin.router)
 app.include_router(oauth.router)
 app.include_router(oauth.conexiones)
 app.include_router(intercambio.router)
 app.include_router(juegos.carpetas)
 app.include_router(juegos.juegos)
+app.mount("/mcp/admin", mcp_admin.app)     # antes que /mcp: si no, /mcp se lo quedaría
 app.mount("/mcp", mcp_servidor.app)
 
 

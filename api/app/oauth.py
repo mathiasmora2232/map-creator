@@ -10,7 +10,7 @@
   60 días que rota (reusar uno ya cambiado revoca la conexión entera).
 - `POST /oauth/revoke` (RFC 7009) y Cuenta → Conexiones (`/api/cuenta/conexiones`).
 
-Un solo scope, `mapas`: lo que puede hacer el token son los permisos del usuario en el panel en ese momento (los aplica el MCP en cada
+Scopes: `mapas` (el MCP normal) y `admin` (el de administración, /mcp/admin, solo con rol admin: oauth_conexiones.admin). Con `mapas`: lo que puede hacer el token son los permisos del usuario en el panel en ese momento (los aplica el MCP en cada
 herramienta). Publicar es aparte: cada conexión lleva `publicar` (apagado; la persona lo activa en Cuenta → Conexiones, migración 026). De los tokens y códigos solo se guarda el sha256.
 """
 import base64
@@ -31,6 +31,7 @@ from .codigos import ip_cliente
 from .seguridad import COLS_USUARIO, auditar, parsear_uuid, usuario_actual, usuario_opcional, verificado
 
 SCOPE = "mapas"
+SCOPE_ADMIN = "admin"      # MCP de administración (/mcp/admin): solo cuentas con rol admin (docs/mcp/ADMIN.md)
 ACCESO = timedelta(hours=1)
 RENOVAR = timedelta(days=60)
 CODIGO = timedelta(minutes=10)
@@ -61,6 +62,14 @@ def metadatos_recurso_url() -> str:
     return base() + "/.well-known/oauth-protected-resource/mcp"
 
 
+def recurso_admin() -> str:
+    return base() + "/mcp/admin"
+
+
+def metadatos_recurso_admin_url() -> str:
+    return base() + "/.well-known/oauth-protected-resource/mcp/admin"
+
+
 def _h(t: str) -> bytes:
     return hashlib.sha256(t.encode()).digest()
 
@@ -89,7 +98,7 @@ def _servidor_doc() -> dict:
     b = base()
     return {"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token",
             "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke",
-            "scopes_supported": [SCOPE], "response_types_supported": ["code"],
+            "scopes_supported": [SCOPE, SCOPE_ADMIN], "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"], "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
             # RFC 9207: la vuelta lleva siempre «iss» (= issuer). Anunciarlo hace que ChatGPT use su vuelta fija y que Gemini CLI y Codex
@@ -106,6 +115,19 @@ for _ruta in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-prote
     async def _meta_recurso():
         _apagado()
         return JSONResponse(_recurso_doc(), headers=_CORS)
+
+@router.get("/.well-known/oauth-protected-resource/mcp/admin")
+async def _meta_recurso_admin():
+    _apagado()
+    return JSONResponse({"resource": recurso_admin(), "authorization_servers": [base()], "scopes_supported": [SCOPE_ADMIN],
+                         "bearer_methods_supported": ["header"], "resource_name": "Map Creator (administración)"}, headers=_CORS)
+
+
+@router.get("/.well-known/oauth-authorization-server/mcp/admin")
+async def _meta_servidor_admin():
+    _apagado()
+    return JSONResponse(_servidor_doc(), headers=_CORS)
+
 
 for _ruta in ("/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"):
     @router.get(_ruta)
@@ -239,7 +261,12 @@ CAMPOS = ("response_type", "client_id", "redirect_uri", "code_challenge", "code_
 
 def _recurso_ok(r: str | None) -> bool:
     """RFC 8707: `resource` es opcional. Sin él, el token es para este MCP (algunos clientes no lo mandan); si viene, tiene que ser este."""
-    return not r or r.rstrip("/") == recurso()
+    return not r or r.rstrip("/") in (recurso(), recurso_admin())
+
+
+def pide_admin(q: dict) -> bool:
+    """¿La app pide el MCP de administración? (scope «admin» o resource = /mcp/admin)."""
+    return SCOPE_ADMIN in (q.get("scope") or "").split() or (q.get("resource") or "").rstrip("/") == recurso_admin()
 
 
 async def _validar(con, q: dict) -> tuple[dict | None, str | None, str | None]:
@@ -257,7 +284,7 @@ async def _validar(con, q: dict) -> tuple[dict | None, str | None, str | None]:
         return c, None, "invalid_request"      # PKCE S256 obligatorio
     if not _recurso_ok(q.get("resource")):
         return c, None, "invalid_target"
-    if q.get("scope") and set(q["scope"].split()) - {SCOPE} - SCOPES_IGNORADOS:
+    if q.get("scope") and set(q["scope"].split()) - {SCOPE, SCOPE_ADMIN} - SCOPES_IGNORADOS:
         return c, None, "invalid_scope"
     return c, None, None
 
@@ -319,9 +346,14 @@ async def autorizar(request: Request):
         return RedirectResponse("/verificar?siguiente=" + quote(request.url.path + "?" + request.url.query, safe=""), 302)
     if not permisos.puede(u, "mcp", "editar"):
         return _error_pagina("Tu cuenta no tiene acceso al MCP. Pídeselo a quien administra Map Creator.", 403)
+    admin = pide_admin(q)
+    if admin and permisos.rol_de(u) != "admin":
+        return _error_pagina("El MCP de administración solo lo puede conectar una cuenta con rol de administrador.", 403)
     csrf = secrets.token_urlsafe(24)
     ocultos = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v or "")}">' for k, v in q.items())
-    lista = "".join(f"<li>{html.escape(t)}</li>" for t in _que_podra(u))
+    cosas = _que_podra(u) if not admin else ["ADMINISTRAR Map Creator como tú: usuarios, invitaciones, tokens, configuración, registros, "
+                                                "novedades y mantenimiento (todo queda en el registro de actividad)"] + _que_podra(u)
+    lista = "".join(f"<li>{html.escape(t)}</li>" for t in cosas)
     destino = urlparse(q["redirect_uri"]).hostname or ""
     cuerpo = f"""<h1>{html.escape(c["nombre"])} quiere usar tu Map Creator</h1>
 <p class="sub">Entraste como <b>{html.escape(u["email"])}</b>. Si aceptas, la aplicación podrá, con tus permisos de ahora:</p>
@@ -360,10 +392,14 @@ async def autorizar_respuesta(request: Request):
             return _volver(q, error="access_denied")
         if not permisos.puede(u, "mcp", "editar"):
             return _error_pagina("Tu cuenta no tiene acceso al MCP.", 403)
+        admin = pide_admin(q)
+        if admin and permisos.rol_de(u) != "admin":
+            return _error_pagina("El MCP de administración solo lo puede conectar una cuenta con rol de administrador.", 403)
         codigo = PRE_CODIGO + secrets.token_urlsafe(32)
-        await con.execute("INSERT INTO oauth_codigos (hash, cliente_id, usuario_id, uri_vuelta, reto, recurso, vence) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-                          _h(codigo), c["id"], u["id"], q["redirect_uri"], q["code_challenge"], recurso(), _ahora() + CODIGO)
-        await auditar(con, "plataforma", "oauth_conectar", request, usuario_id=u["id"], detalle={"app": c["nombre"], "cliente": c["id"]})
+        await con.execute("INSERT INTO oauth_codigos (hash, cliente_id, usuario_id, uri_vuelta, reto, recurso, vence, admin) "
+                          "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", _h(codigo), c["id"], u["id"], q["redirect_uri"], q["code_challenge"],
+                          recurso_admin() if admin else recurso(), _ahora() + CODIGO, admin)
+        await auditar(con, "plataforma", "oauth_conectar", request, usuario_id=u["id"], detalle={"app": c["nombre"], "cliente": c["id"], "admin": admin})
     r = _volver(q, code=codigo)
     r.delete_cookie(COOKIE_CSRF, path="/oauth")
     return r
@@ -397,12 +433,13 @@ def _cliente_ok(c: dict | None, d: dict) -> bool:
     return hmac.compare_digest(_h(d.get("client_secret", "")), bytes(c["secreto_hash"]))
 
 
-async def _emitir(con, conexion_id) -> dict:
+async def _emitir(con, conexion_id, admin: bool = False) -> dict:
     acceso, renovar = PRE_ACCESO + secrets.token_urlsafe(32), PRE_RENOVAR + secrets.token_urlsafe(32)
     ahora = _ahora()
     await con.executemany("INSERT INTO oauth_tokens (hash, conexion_id, tipo, vence) VALUES ($1, $2, $3, $4)",
                           [(_h(acceso), conexion_id, "acceso", ahora + ACCESO), (_h(renovar), conexion_id, "renovar", ahora + RENOVAR)])
-    return {"access_token": acceso, "token_type": "Bearer", "expires_in": int(ACCESO.total_seconds()), "refresh_token": renovar, "scope": SCOPE}
+    return {"access_token": acceso, "token_type": "Bearer", "expires_in": int(ACCESO.total_seconds()), "refresh_token": renovar,
+            "scope": SCOPE + (" " + SCOPE_ADMIN if admin else "")}
 
 
 async def _revocar_conexion(con, conexion_id) -> None:
@@ -440,12 +477,15 @@ async def token(request: Request):
                 return _error("invalid_grant", "code_verifier no coincide (PKCE).")
             if not await con.fetchval("SELECT 1 FROM usuarios WHERE id = $1 AND suspendido IS NULL", f["usuario_id"]):
                 return _error("invalid_grant", "La cuenta no está activa.")
-            conexion = await con.fetchval("INSERT INTO oauth_conexiones (cliente_id, usuario_id, ultimo_uso) VALUES ($1, $2, now()) RETURNING id",
-                                          c["id"], f["usuario_id"])
+            admin = bool(f["admin"])
+            if admin and not await con.fetchval("SELECT 1 FROM usuarios WHERE id = $1 AND rol = 'admin'", f["usuario_id"]):
+                return _error("invalid_grant", "La cuenta ya no es administradora.")
+            conexion = await con.fetchval("INSERT INTO oauth_conexiones (cliente_id, usuario_id, ultimo_uso, admin) VALUES ($1, $2, now(), $3) RETURNING id",
+                                          c["id"], f["usuario_id"], admin)
             await con.execute("UPDATE oauth_codigos SET conexion_id = $1 WHERE hash = $2", conexion, f["hash"])
-            return JSONResponse(await _emitir(con, conexion), headers={"Cache-Control": "no-store", "Pragma": "no-cache", **_CORS})
+            return JSONResponse(await _emitir(con, conexion, admin), headers={"Cache-Control": "no-store", "Pragma": "no-cache", **_CORS})
         if tipo == "refresh_token":
-            f = await con.fetchrow("SELECT t.hash, t.vence, t.usado, t.conexion_id, k.cliente_id, k.revocado, k.usuario_id FROM oauth_tokens t "
+            f = await con.fetchrow("SELECT t.hash, t.vence, t.usado, t.conexion_id, k.cliente_id, k.revocado, k.usuario_id, k.admin FROM oauth_tokens t "
                                    "JOIN oauth_conexiones k ON k.id = t.conexion_id WHERE t.hash = $1 AND t.tipo = 'renovar' FOR UPDATE OF t",
                                    _h(d.get("refresh_token", "")))
             if not f or f["cliente_id"] != c["id"] or f["revocado"] is not None:
@@ -462,7 +502,7 @@ async def token(request: Request):
             await con.execute("DELETE FROM oauth_tokens WHERE conexion_id = $1 AND (vence < now() OR (usado IS NOT NULL AND usado < now() - interval '1 day'))",
                               f["conexion_id"])
             await con.execute("UPDATE oauth_conexiones SET ultimo_uso = now() WHERE id = $1", f["conexion_id"])
-            return JSONResponse(await _emitir(con, f["conexion_id"]), headers={"Cache-Control": "no-store", "Pragma": "no-cache", **_CORS})
+            return JSONResponse(await _emitir(con, f["conexion_id"], bool(f["admin"])), headers={"Cache-Control": "no-store", "Pragma": "no-cache", **_CORS})
     return _error("unsupported_grant_type", "grant_type: authorization_code o refresh_token.")
 
 
@@ -490,7 +530,7 @@ async def usuario_de_acceso(token: str):
         return None
     async with db.pool.acquire() as con:
         f = await con.fetchrow(
-            f"SELECT k.id AS conexion_id, k.ultimo_uso AS k_uso, k.publicar AS token_publicar, c.nombre AS app, {COLS_USUARIO} FROM oauth_tokens t "
+            f"SELECT k.id AS conexion_id, k.ultimo_uso AS k_uso, k.publicar AS token_publicar, k.admin AS conexion_admin, c.nombre AS app, {COLS_USUARIO} FROM oauth_tokens t "
             "JOIN oauth_conexiones k ON k.id = t.conexion_id JOIN oauth_clientes c ON c.id = k.cliente_id JOIN usuarios u ON u.id = k.usuario_id "
             "WHERE t.hash = $1 AND t.tipo = 'acceso' AND t.vence > now() AND k.revocado IS NULL AND u.suspendido IS NULL", _h(token))
         if f and (f["k_uso"] is None or _ahora() - f["k_uso"] > timedelta(minutes=1)):
@@ -498,7 +538,9 @@ async def usuario_de_acceso(token: str):
     return f
 
 
-def www_authenticate(error: str = "invalid_token") -> str:
+def www_authenticate(error: str = "invalid_token", admin: bool = False) -> str:
+    if admin:
+        return 'Bearer error="%s", resource_metadata="%s", scope="%s"' % (error, metadatos_recurso_admin_url(), SCOPE_ADMIN)
     return 'Bearer error="%s", resource_metadata="%s", scope="%s"' % (error, metadatos_recurso_url(), SCOPE)
 
 

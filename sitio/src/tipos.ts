@@ -480,3 +480,12 @@ export interface PuntoNovedad { titulo: string; texto: string }
 export interface SeccionNovedad { nombre: 'Agregado' | 'Cambiado' | 'Arreglado' | 'Eliminado' | 'Seguridad'; puntos: PuntoNovedad[] }
 export interface VersionApp { version: string; fecha: string; secciones: SeccionNovedad[] }
 export interface Novedades { version: string; fecha: string | null; commit: string; vista: string | null; versiones: VersionApp[] }
+
+/* Administración → Tokens de desarrollo (MCP de administración, /api/admin/tokens-desarrollo) */
+export interface TokenDesarrollo {
+  id: string; nombre: string; prefijo: string; scopes: string[]; ips: string[]; vence: string; creado: string;
+  ultimo_uso: string | null; revocado: string | null; estado: 'activo' | 'vencido' | 'revocado'; dueno: string; dueno_id: string;
+}
+export interface ConexionMcpAdmin { url_mcp: string; comando: string; enlace_claude: string }
+export interface ListaTokensDesarrollo extends ConexionMcpAdmin { tokens: TokenDesarrollo[]; scopes: { id: string; que: string }[]; dias_max: number }
+export interface TokenDesarrolloNuevo extends TokenDesarrollo, ConexionMcpAdmin { token: string }
