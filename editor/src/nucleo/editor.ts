@@ -2019,6 +2019,11 @@ function capturaMiniatura(W = 480, H = 270) {
   } catch (e) { console.warn('miniatura: no se pudo sacar la vista', e); return null; }
   finally { ocultos.forEach((o?) => { o.visible = true; }); scene.fog = niebla; renderer.localClippingEnabled = corte; renderer.setRenderTarget(antes); sucio = true; }
 }
+/* «Reportar un fallo»: la vista tal como se ve ahora (se dibuja y se lee en el mismo paso: no hace falta preserveDrawingBuffer) */
+function capturaVista() {
+  if (!D || !renderer || !window.OOFallos) return null;
+  try { renderer.render(scene, cam); return window.OOFallos.deLienzo(renderer.domElement); } catch (e) { return null; }
+}
 /* respaldo sin WebGL: las cajas de las piezas, de la más baja a la más alta (lo de arriba tapa lo de abajo, como visto desde arriba) */
 function minimapaCajas(g?, L?, esc2?, ox?, oz?) {
   const lista = [];
@@ -3438,7 +3443,7 @@ Object.assign(window.OOEditor, {
   api: {
     get P() { return P; }, get N() { return N; }, get D() { return D; }, get autos() { return autos; }, get sel() { return sel; }, get vista() { return vista; }, get herramienta() { return herramienta; },
     get cam() { return cam; }, get gizmoModo() { return gizmoModo; }, get AJ() { return AJ; }, get capaActiva() { return capaActiva; }, get secOn() { return secOn; }, get secLock() { return secLock; }, get ocultos() { return ocultos; }, get verCol() { return verCol; }, get verLuces() { return verLuces; },
-    get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, capturaMiniatura, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
+    get limitesMapa() { return limitesMapa; }, get mmFondo() { return mmFondo; }, programarMinimapa, capturaMiniatura, capturaVista, get catActual() { return catActual; }, set catActual(v) { catActual = v; }, get params() { return params; }, get dom() { return dom; }, get zonasEtq() { return zonas; },
     camP, camO, ctl3, ctlP, scene, renderer, sol, hemi, cielo, cieloMat, grid3, clip, THREE, ICON, CATEGORIAS, ITEMS, OBJ, MATERIALES, MAT_MURO, MAT_SUELO, DEG,
     esc, fmt, fmtInt, r3, clon, ahora, svg, tipoBase, nombreTipo, nombreEntidades, autoActivo, autoDe: (k?) => autoDe.get(k), grupoDe: (k?) => grupoDe.get(k), expandirGrupos,
     efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,

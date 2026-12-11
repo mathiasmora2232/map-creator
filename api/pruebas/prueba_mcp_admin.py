@@ -22,12 +22,12 @@ from prueba_oauth import autorizar, form, pkce, qs, registrar  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client  # noqa: E402
 
-TODOS = ["usuarios", "enlaces", "tokens", "config", "registros", "novedades", "mantenimiento"]
+TODOS = ["usuarios", "enlaces", "tokens", "config", "registros", "novedades", "mantenimiento", "fallos"]
 ADMIN_TOOLS = ["listar_usuarios", "ver_usuario", "editar_usuario", "cerrar_sesiones_usuario", "listar_enlaces_registro", "crear_enlace_registro",
                "editar_enlace_registro", "revocar_enlace_registro", "listar_solicitudes_acceso", "aceptar_solicitud_acceso",
                "rechazar_solicitud_acceso", "listar_tokens", "revocar_token", "ver_registro_actividad", "ver_errores_recientes",
                "ver_configuracion", "editar_configuracion", "estado_servidor", "ver_novedades", "proponer_novedad", "reconstruir_miniaturas",
-               "recalcular_consumo", "limpiar_papelera_vieja", "forzar_reindexado"]
+               "recalcular_consumo", "limpiar_papelera_vieja", "forzar_reindexado", "listar_fallos", "ver_fallo", "cambiar_fallo"]
 
 
 def comprobar(cond, texto, extra=None):

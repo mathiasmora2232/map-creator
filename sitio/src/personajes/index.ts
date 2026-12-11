@@ -11,6 +11,7 @@ import { api, aviso, esc, fechaRel, rutaSegura } from '../comun';
 import { $, $$ } from '../dom';
 import type { ParametrosPersonaje, Personaje, Prenda, Proyecto, TablaPersonajes, Usuario, VersionPersonaje } from '../tipos';
 import { armar, exportarJuego } from './motor';
+import { botonFallos, deLienzo } from '../fallos';
 import { ANIMACIONES, CALIDADES, ETIQUETAS, GRUPOS, OPCION, PALETAS, ROLES, UNA_VEZ, ZONAS, azar } from './tabla';
 
 /** Tamaño de celda del motor: 0,006 m es el fino (el que se guarda). Mientras se arrastra un deslizador se usa uno más grueso. */
@@ -553,3 +554,8 @@ async function iniciar(): Promise<void> {
   cargarMapas();
 }
 iniciar().catch(ex => aviso(ex.message, 'err'));
+
+/* «Reportar un fallo» (sitio/src/fallos.ts): con la vista del personaje y el guardado abierto */
+document.querySelector('.cr-acciones')?.prepend(botonFallos({
+  donde: 'personajes', contexto: () => ({ personaje: actual ? { id: actual.id } : undefined }), captura: () => deLienzo(renderer.domElement),
+}, 'btn icono fantasma', ''));
