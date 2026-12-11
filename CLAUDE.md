@@ -190,6 +190,10 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
+- Hojas y marcos de puertas (`docs/PUERTAS_MARCOS.md`): toda pieza de hoja sale de `hojaGirada` (catalogo.ts o aberturas_pro.ts), que le pone
+  `gz` = [x, z, sentido] de su eje de giro (arista de la cara de fuera); lo que no lo lleva es marco y nunca se mueve. Caminar abre con
+  `o.aperturaViva` y `juego_unity.ts` separa las hojas por `gz`: un estilo nuevo tiene que pasar su hoja por `hojaGirada`. Prueba:
+  `node editor/pruebas/prueba_puertas_marco_nav.mjs <url>` (marco fuera del vano, hoja abierta sin cortar el marco, caminar y Unity).
 - Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y
   aspillera): `catalogo/aberturas_pro.ts` (`OOAberturasPro`), que llena el vano entero que abre `huecoDe`. La IA las pone con `construir`
   (`puertas[].hojas`, `ventanas`): las ventanas solo en muros exteriores y mirando afuera (`lado_exterior`/`datos_ventana` en
@@ -343,6 +347,12 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   [tamaño]` recorre el panel (todas las vistas y diálogos) y el editor (barra, cada menú, Ajustes, Atajos, asistente, menú contextual)
   y avisa de textos cortados, montados o fuera de la pantalla. Las barras flotantes de la vista 3D usan container queries sobre `#vista`
   (lo que cuenta es el espacio de la vista, no la ventana). `prueba_pantallas.mjs` es la rápida del menú Exportar y la barra lateral.
+- Cabecera del editor (`#barra`): la compacta `editor/src/nucleo/cabecera.ts` (`OOCabecera`). Nada se encoge salvo el nombre del mapa
+  (recortado con «…», entero en el tooltip); si no cabe, aplica `PASOS` en orden: textos a íconos y después los botones menos usados al
+  menú «⋯» (`#menuMas`, se mueven con sus ids). Guardado, 3D/Planta/Caminar, deshacer/rehacer y Exportar no se van nunca. Un botón nuevo
+  en la barra: decide si va en `PASOS` (y su texto en `TEXTO_MENU` si es solo un ícono). El Asistente del editor es solo la burbuja
+  (`#asisBurbuja`) y Ctrl+I (atajo configurable en `productividad.ts`): no vuelvas a poner un botón arriba. La barra del catálogo cambia
+  las fichas de filtro por una lista con el panel estrecho (`@container catder`). Prueba: `node editor/pruebas/prueba_cabecera_nav.mjs <url> [capturas]`.
 
 ## Juegos y carpetas
 

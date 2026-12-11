@@ -3140,13 +3140,13 @@ function actualizarEstado() {
   const el = $('#estado'), sp = el.querySelector('span'); let cls = '', txt = '', tit = '';
   switch (estadoBD) {
     case 'cargando': cls = 'carg'; txt = 'Conectando… ' + segCarga + ' s'; tit = 'Conectando con el servidor.'; break;
-    case 'ok': cls = 'ok'; txt = pendientes > 0 ? 'Guardando…' : 'Guardado'; tit = 'Cada cambio se guarda al soltar, en datos_usuario/*.json.'; break;
+    case 'ok': cls = 'ok'; txt = pendientes > 0 ? 'Guardando…' : 'Guardado'; tit = window.OONube ? 'Cada cambio se guarda solo, al soltar.' : 'Cada cambio se guarda al soltar, en datos_usuario/*.json.'; break;
     case 'local': cls = 'aviso'; txt = 'Sin servidor: solo esta sesión'; tit = 'No hay servidor de datos: los cambios no se guardan. Usa «Copiar» o «Descargar».'; break;
     case 'perm': cls = 'aviso'; txt = 'Sin permiso para guardar'; tit = 'No se pudo guardar: los cambios quedan en esta sesión.'; break;
     case 'sinresp': cls = 'err'; txt = 'El servidor no responde'; tit = 'No llegó respuesta en 10 s.'; break;
     default: cls = 'err'; txt = 'Error al guardar'; tit = errMsg || 'Error';
   }
-  el.className = 'estado ' + cls; sp.textContent = txt; el.title = tit + (errMsg && estadoBD === 'err' ? ' ' + errMsg : '');
+  el.className = 'estado ' + cls; sp.textContent = txt; el.title = txt + ' · ' + tit + (errMsg && estadoBD === 'err' ? ' ' + errMsg : '');   /* con la cabecera estrecha solo se ve el punto: el texto va también en el tooltip */
 }
 async function iniciarClaude() {
   actualizarEstado();

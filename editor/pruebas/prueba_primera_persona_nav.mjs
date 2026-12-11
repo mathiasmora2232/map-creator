@@ -31,9 +31,10 @@ let mal = 0; function ok(c, t) { console.log((c ? 'BIEN  ' : 'FALLA ') + t); if 
 const J = `const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t);return t?JSON.parse(t):null};`;
 async function fin() { console.log('fallos=' + mal); try { await cmd('session.end'); } catch { } ff.kill(); fs.rmSync(perfil, { recursive: true, force: true }); process.exit(0); }
 async function cuentaYMapa(nombre = 'Prueba', plantilla = 'vacio') {
-  await ir('/entrar');
+  /* la página de inicio de Firefox (Fedora) a veces llega después y se queda: hasta estar de verdad en /entrar */
+  for (let i = 0; i < 4; i++) { await ir('/entrar'); if (await hasta(`return location.pathname === '/entrar' && location.origin === ${JSON.stringify(new URL(B).origin)}`, 5000)) break; }
   return await js(J + `await pe('/api/cuenta/registro','POST',{nombre:${JSON.stringify(nombre)},email:'p'+Date.now()+'@prueba.test',clave:'clave-segura-1'});
-    await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}).catch(()=>0);
+    await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}).catch(()=>0);
     return (await pe('/api/proyectos','POST',{nombre:'Mapa',plantilla:${JSON.stringify(plantilla)},ancho:60,largo:40})).id`);
 }
 async function abrirEditor(pid, mapa) {

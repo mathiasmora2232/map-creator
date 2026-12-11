@@ -67,6 +67,9 @@
     const cc = $('#catCats'); if (!cc) return;
     cc.innerHTML = categorias().map(([k, n, c]) => `<li><button data-cat="${esc(k)}" class="${k === cat && pestana === 'todo' ? 'on' : ''}">${svg(ICONO_CAT[k] || 'carpeta')}<span>${esc(n)}</span><small>${A.fmtInt(c)}</small></button></li>`).join('');
     $('#catFiltros').innerHTML = FILTROS.map(([k, n]) => `<button class="chip${k === filtroTipo ? ' on' : ''}" data-filtro="${k}">${esc(n)}</button>`).join('');
+    /* con el panel estrecho los filtros se eligen en una lista en vez de fichas (estilo.css, @container catder) */
+    const fs = $('#catFiltroSel') as HTMLSelectElement | null;
+    if (fs) { if (!fs.options.length) { fs.innerHTML = FILTROS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join(''); fs.addEventListener('change', () => { filtroTipo = fs.value; render(); }); } fs.value = filtroTipo; }
     document.querySelectorAll('[data-ctab]').forEach((b?) => b.setAttribute('aria-selected', String(b.dataset.ctab === pestana)));
     document.querySelectorAll('[data-a="cat-modo"]').forEach((b?) => b.classList.toggle('on', b.dataset.v === modo));
     const cont = $('#catItems'); cont.classList.toggle('lista', modo === 'lista');

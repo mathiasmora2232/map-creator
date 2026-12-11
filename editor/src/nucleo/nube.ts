@@ -19,11 +19,12 @@
     const marca = document.querySelector('#barra .marca');
     if (marca) {
       marca.innerHTML = `<a class="nube-volver" href="/app" title="Volver a Mis mapas">←</a>`
-        + `<span class="nube-nombre" title="${esc(p.descripcion || p.nombre)}">${esc(p.nombre)}</span>`
+        + `<span class="nube-nombre" title="${esc(p.nombre + (p.descripcion ? ' — ' + p.descripcion : ''))}">${esc(p.nombre)}</span>`
         + `<span class="nube-rol rol-${esc(p.rol)}">${esc(ROLES[p.rol] || p.rol)}</span>`
         + (p.juego ? juegoHtml(p.juego) : '')
-        + `<button class="nube-guia" type="button" title="Recorrido guiado por el editor">Guía</button>`;
+        + `<button class="nube-guia" type="button" title="Recorrido guiado por el editor"><span class="ic-mas" data-ic="info"></span>Guía</button>`;
       marca.querySelector('.nube-guia').addEventListener('click', () => recorrido(p));
+      if (window.OOUI && OOUI.pintarIconos) OOUI.pintarIconos(marca);
     }
     if (EXPORTAR) { cuandoCargue(() => exportarParaJuego(p)); return; }
     if (p.rol === 'lector') {
@@ -89,6 +90,7 @@
   async function recorrido(p?) {
     try { await cargarRecorrido(); } catch (e) { return; }
     const lector = p.rol === 'lector';
+    const cab = (sel: string): string => (window.OOCabecera ? OOCabecera.visible(sel) : sel);   /* si el botón se fue al menú «⋯», se señala el «⋯» */
     const pasos = [
       { titulo: 'Bienvenido al editor', texto: 'Un recorrido rápido por lo esencial. Todo lo que hagas <b>se guarda solo</b>. Puedes repetirlo con el botón <b>Guía</b> de arriba.' },
       { el: '#barra .marca', titulo: 'Tu proyecto', texto: 'El nombre del mapa y tu permiso. La flecha <b>←</b> te devuelve a Mis mapas.' },
@@ -100,7 +102,8 @@
       { el: '[data-pnl=jerarquia]', titulo: 'Jerarquía y capas', texto: 'Todo lo que hay en la escena, por grupos. Busca, oculta o bloquea partes para trabajar más cómodo.' },
       { el: '#estado', titulo: 'Guardado automático', texto: 'Aquí ves si tus cambios ya están guardados. Si hay más personas en el mapa, sus cambios aparecen en unos segundos.' },
       lector ? null : { el: '#bDeshacer', titulo: 'Deshacer sin miedo', texto: '<kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace y <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace. El contador de cambios guarda el historial completo.' },
-      { el: '#bAtajos', titulo: 'Atajos', texto: 'Pulsa <kbd>?</kbd> en cualquier momento para ver todos los atajos de teclado.' },
+      { el: cab('#bAtajos'), titulo: 'Atajos', texto: 'Pulsa <kbd>?</kbd> en cualquier momento para ver todos los atajos de teclado.' + (cab('#bAtajos') === '#bMas' ? ' Con la pantalla estrecha, los botones que no caben están en <b>⋯</b>.' : '') },
+      window.OOAsistente && document.getElementById('asisBurbuja') && !document.getElementById('asisBurbuja').hidden ? { el: '#asisBurbuja', titulo: 'Asistente', texto: 'Pídele al asistente que construya o cambie cosas del mapa. También se abre con <kbd>Ctrl</kbd>+<kbd>I</kbd>.' } : null,
       { el: '#bExportar', titulo: 'Exportar', texto: 'Descarga el mapa en <b>GLB</b>, para <b>Godot</b> o para <b>Unity</b>, o como JSON para guardarlo aparte.' }
     ];
     MCRecorrido.iniciar(pasos, {

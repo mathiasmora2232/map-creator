@@ -40,7 +40,7 @@ try {
   await ir('/entrar');
   const d = await js(PE + `
     await pe('/api/cuenta/registro', 'POST', { nombre: 'Nav', email: 'nav' + Date.now() + '@prueba.test', clave: 'clave-segura-1' });
-    await pe('/api/cuenta/preferencias', 'PATCH', { sin_recorridos: true }).catch(() => 0);
+    await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}).catch(() => 0);
     const p = await pe('/api/proyectos', 'POST', { nombre: 'Mapa nav', plantilla: 'vacio', ancho: 40, largo: 30 });
     const m = await pe('/api/biblioteca/modelos', 'POST', { nombre: 'Buzón nav', piezas: [{ forma: 'caja', centro: [0, 0.5, 0], tamano: [1, 1, 1], color: '#c0392b' }] });
     return { pid: p.id, aid: m.asset.id }`);

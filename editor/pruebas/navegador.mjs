@@ -36,7 +36,7 @@ export async function abrir(B, prefijo = 'mc-prueba-', ancho = 1400, alto = 900)
   async function cuentaYMapa(nombre = 'Prueba', plantilla = 'vacio') {
     await ir('/entrar');
     return await js(J + `await pe('/api/cuenta/registro','POST',{nombre:${JSON.stringify(nombre)},email:'p'+Date.now()+Math.random().toString(36).slice(2,6)+'@prueba.test',clave:'clave-segura-1'});
-      await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}).catch(()=>0);
+      await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}).catch(()=>0);
       return (await pe('/api/proyectos','POST',{nombre:'Mapa',plantilla:${JSON.stringify(plantilla)},ancho:60,largo:40})).id`);
   }
   async function abrirEditor(pid, mapa) {
