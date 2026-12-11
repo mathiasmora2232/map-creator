@@ -387,12 +387,11 @@ async def main():
     tr = nuevo_token(adm, "Ráfaga", ["registros"])
     estados = [rpc(tr["token"])[0] for _ in range(6)]
     comprobar(estados[:4] == [200] * 4 and estados[-1] == 429, "pasado el límite por minuto responde 429", estados)
-    if os.environ.get("DATABASE_URL"):
-        import asyncpg
-        con = await asyncpg.connect(os.environ["DATABASE_URL"])
-        await con.execute("DELETE FROM ajustes WHERE clave = 'mcp_admin_limite_min'")
-        await con.close()
-    for x in (t, ts, ti, tl, tr):
+    tv = nuevo_token(adm, "Vuelta", ["config"])        # el límite es por token: con uno nuevo se vuelve al valor del .env al momento
+    async with Mcp(tv["token"]) as m:
+        r = await m.llamar("editar_configuracion", cambios={"mcp_admin_limite_min": None})
+        comprobar(r.get("ok"), "vuelve el límite del .env", r)
+    for x in (t, ts, ti, tl, tr, tv):
         adm.j("DELETE", "/api/admin/tokens-desarrollo/" + x["id"])
 
 
