@@ -1,8 +1,10 @@
 /* Editor del mapa (2.1): primera persona («Caminar») para revisar interiores.
    editor.js deja en moverAndar() el gancho OOCaminar.mover(dt); el resto (teclas, ratón, interfaz) vive aquí.
    - Colisión con paredes y objetos (rayos a la altura de rodilla, pecho y ojos contra las mismas cajas que se eligen con el ratón),
-     se desliza a lo largo de la pared. «Atravesar paredes» (G) vuelve al vuelo libre de antes (Espacio sube, C o Ctrl baja).
-   - Gravedad, suelo y escalones de hasta 50 cm: ojos a 1,65 m del suelo; agacharse con Ctrl o C (ojos a 1,0 m); Espacio salta.
+     se desliza a lo largo de la pared. «Atravesar paredes» (G) vuelve al vuelo libre de antes (Espacio sube, C baja).
+   - Gravedad, suelo y escalones de hasta 50 cm: ojos a 1,65 m del suelo; agacharse con C (ojos a 1,0 m); Espacio salta.
+     Nunca Ctrl: Ctrl+W cierra la pestaña. Todas las teclas se cambian en Ajustes → Teclas (OOTeclas, nucleo/teclas.ts); las de esta
+     cabecera son las de fábrica.
    - Puertas (las del mapa, grupo «puerta:…», y las puestas en el editor): E o clic las abre o las cierra (la hoja gira 90° sobre la
      bisagra, hacia el lado contrario al jugador) y empujarlas un momento las abre solas. Una puerta abierta no choca.
    - Techos: en primera persona se ven SIEMPRE (techos, techos falsos, cubiertas inclinadas y pisos de arriba): al entrar se quita el
@@ -12,7 +14,8 @@
    - Punto de mira con el nombre de lo que se mira; clic = elegirlo y verlo en el inspector sin salir; Tab o Esc sueltan el ratón.
    - «Teletransportarse aquí» en el menú del clic derecho (3D y planta): entra en primera persona en ese punto mirando hacia donde
      miraba la cámara. N pone una nota donde se mira.
-   - Minimapa con la posición y ayuda de teclas plegable.
+   - Panel compacto: una barra con íconos (tooltip con la tecla), «?» abre la lista de teclas (cerrada siempre al entrar) y la tuerca los
+     ajustes rápidos (campo de visión, sensibilidad) y «Teclas…». Minimapa con la posición.
    API (pruebas): OOCaminar.mover(dt), estado(), teletransportar(p, yaw), usar(), puertaDe(key), alternarPuerta(key), abierta(key),
    ponerAtravesar(v), ponerLinterna(v), ponerTechos(v), notaAqui(), mirando(). */
 (function () {
@@ -24,11 +27,12 @@
   /* `techos` = ocultar el techo de encima (apagado por defecto). Se guarda como `cortaTechos`: el `techos: true` que guardaban las
      versiones anteriores (cuando venía encendido de fábrica) no cuenta. */
   const guardado = leer('oo-caminar') || {};
-  const st = Object.assign({ vel: 4, fov: 75, atravesar: false, ayuda: false }, guardado, { techos: guardado.cortaTechos === true });
-  const guardarSt = () => { try { localStorage.setItem('oo-caminar', JSON.stringify({ vel: st.vel, fov: st.fov, atravesar: st.atravesar, cortaTechos: st.techos, ayuda: st.ayuda })); } catch (e) { } };
+  const st = Object.assign({ vel: 4, fov: 75, atravesar: false }, guardado, { techos: guardado.cortaTechos === true });
+  const guardarSt = () => { try { localStorage.setItem('oo-caminar', JSON.stringify({ vel: st.vel, fov: st.fov, atravesar: st.atravesar, cortaTechos: st.techos })); } catch (e) { } };
+  const TK = () => window.OOTeclas, tecla = (id?, def?) => TK() ? TK().primera(id) : def;
   const OJOS = 1.65, OJOS_AG = 1.0, RADIO = 0.3, PASO = 0.5, GRAV = 20, ALCANCE = 3.5;
   const ABAJO = new V3(0, -1, 0), ARRIBA = new V3(0, 1, 0);
-  const j: any = { pies: 0, vy: 0, alto: OJOS, ctrl: false, enSuelo: true, fovAntes: null, corteAntes: null, corte: null, cajaTecho: null, empuje: null, tEmp: 0, mira: null, tMira: 0, tTecho: 0, linterna: false, activo: false };
+  const j: any = { pies: 0, vy: 0, alto: OJOS, ctrl: false /* agachado a la fuerza (API de pruebas), ya no la tecla Ctrl */, ag: false, enSuelo: true, fovAntes: null, corteAntes: null, corte: null, cajaTecho: null, empuje: null, tEmp: 0, mira: null, tMira: 0, tTecho: 0, linterna: false, activo: false };
 
   /* ---------- rayos (las cajas de elegir del editor: A.pickRayo) ---------- */
   const rc = new T.Raycaster();
@@ -80,8 +84,18 @@
     const toca = new Set<any>();
     const poner = (mesh?, slot?, base?) => { mesh.getMatrixAt(slot, _m); if (Math.abs(_m.determinant()) < 1e-12) return; _m.copy(base).premultiply(_mr); mesh.setMatrixAt(slot, _m); toca.add(mesh); };
     if (a.p.o) {
-      const o = a.p.o; const inst = (o.partes || []).filter((pt?) => pt.f !== 't' && pt.f !== 'poly');
-      (o.slots || []).forEach((sl?, k?) => { if (k < 3 || !inst[k] || !M[sl[0]]) return; poner(M[sl[0]].mesh, sl[1], inst[k].m); }); /* las 3 primeras: el marco */
+      const o = nv().get(String(a.p.o.id)) || a.p.o; a.p.o = o;   /* el objeto de ahora (un repintado del servidor puede cambiarlo) */
+      const inst = (o.partes || []).filter((pt?) => pt.f !== 't' && pt.f !== 'poly' && pt.f !== 'def');   /* las mismas que tienen slot (sinInst de editor.ts) */
+      if (inst.some((pt?) => pt.gz)) {
+        /* puertas con bisagra marcada (`gz`, hojaGirada): se dibujan abiertas como «Apertura», con o.aperturaViva (igual que las de
+           garaje de puertas_auto.ts). Solo gira la hoja, sobre su bisagra; marco, tapajuntas, umbral, sillares y arco quedan quietos, y
+           cualquier repintado del mapa ya la dibuja abierta (antes se giraban matrices y giraba todo menos las 3 primeras piezas). */
+        const g = -a.ang * 180 / Math.PI;
+        if (Math.abs(g) < 1e-6) { if (o.aperturaViva == null) return; delete o.aperturaViva; } else if (o.aperturaViva === g) return; else o.aperturaViva = g;
+        if (!A.animarNuevo(o)) A.renderNuevo(o);
+        return;
+      }
+      (o.slots || []).forEach((sl?, k?) => { if (k < 3 || !inst[k] || !M[sl[0]]) return; poner(M[sl[0]].mesh, sl[1], inst[k].m); }); /* sin bisagra marcada: como antes, las 3 primeras son el marco */
     } else for (const i of a.p.idx) {
       const z = P[i]; if (!z || z.slot < 0 || !M[z.mesh]) continue;
       A.matrizPieza(i, _mb); poner(M[z.mesh].mesh, z.slot, _mb);
@@ -90,7 +104,8 @@
     for (const m of toca) m.instanceMatrix.needsUpdate = true;
   }
   function reaplicar() { for (const a of abiertas.values()) aplicarPuerta(a); if (abiertas.size) A.marcar(); }
-  E.on('render', () => setTimeout(reaplicar, 0)); E.on('seleccion', () => setTimeout(reaplicar, 0));
+  /* al repintar el mapa (también cuando el servidor devuelve lo guardado) las puertas abiertas vuelven a quedar abiertas en el mismo aviso */
+  E.on('render', () => { reaplicar(); setTimeout(reaplicar, 0); }); E.on('seleccion', () => setTimeout(reaplicar, 0));
   function alternarPuerta(key?, abrir?) {
     const p = puertaDe(key); if (!p) return false;
     if (p.o && window.OOPuertasAuto && OOPuertasAuto.maneja(p.o)) { const ok = OOPuertasAuto.alternar(p.o, abrir); if (ok) A.pista((OOPuertasAuto.abierta(p.o) ? 'Cerrando: ' : 'Abriendo: ') + p.nombre + '.'); return ok; } /* no giran: suben, corren o se levantan */
@@ -99,7 +114,9 @@
     if (abrir == null) abrir = !a0 || a0.obj === 0;
     const g = geometriaPuerta(p);
     let obj = 0;
-    if (abrir) { /* hacia el lado contrario al jugador */ const yo = camP.position, c = g.cen.clone().sub(g.bis); const lado = (s?) => c.clone().applyAxisAngle(ARRIBA, s * Math.PI / 2).add(g.bis).distanceToSquared(yo); obj = lado(1) >= lado(-1) ? Math.PI / 2 : -Math.PI / 2; }
+    const conBisagra = p.o && (p.o.partes || []).some((pt?) => pt.gz);
+    if (abrir && conBisagra) obj = -Math.PI / 2;   /* hacia la cara donde va la hoja (como «Apertura»): hacia el otro lado cruzaría la jamba */
+    else if (abrir) { /* hacia el lado contrario al jugador */ const yo = camP.position, c = g.cen.clone().sub(g.bis); const lado = (s?) => c.clone().applyAxisAngle(ARRIBA, s * Math.PI / 2).add(g.bis).distanceToSquared(yo); obj = lado(1) >= lado(-1) ? Math.PI / 2 : -Math.PI / 2; }
     const a = a0 || { p, g, ang: 0, obj: 0 }; a.p = p; a.g = g; a.obj = obj; abiertas.set(p.id, a); sucioExcl();
     if (!abrir && a.ang === 0) abiertas.delete(p.id);
     A.pista((abrir ? 'Abierta: ' : 'Cerrada: ') + p.nombre + '.'); A.marcar(); return true;
@@ -144,14 +161,16 @@
   const ladera = (x?, z?) => { const yt = terreno(x, z); return yt != null && yt > j.pies + PASO + 1e-3 && yt < j.pies + j.alto; };
   function mover(dt?) {
     const K = andar.teclas; dt = Math.min(dt, 0.1);
-    const ag = (j.ctrl || K.has('KeyC')) && !st.atravesar, corre = K.has('ShiftLeft') || K.has('ShiftRight');
+    const ten = (id?) => TK() ? TK().pulsada(id, K) : false;
+    const ag = (j.ctrl || ten('agacharse')) && !st.atravesar, corre = ten('correr');
+    if (ag !== !!j.ag) { j.ag = ag; estadoHud(); }
     const sp = st.vel * (corre ? 2.5 : 1) * (ag ? 0.45 : 1);
     const f = new V3(-Math.sin(andar.yaw), 0, -Math.cos(andar.yaw)), r = new V3(Math.cos(andar.yaw), 0, -Math.sin(andar.yaw)), d = new V3();
-    if (K.has('KeyW') || K.has('ArrowUp')) d.add(f); if (K.has('KeyS') || K.has('ArrowDown')) d.sub(f);
-    if (K.has('KeyD') || K.has('ArrowRight')) d.add(r); if (K.has('KeyA') || K.has('ArrowLeft')) d.sub(r);
+    if (ten('adelante')) d.add(f); if (ten('atras')) d.sub(f);
+    if (ten('derecha')) d.add(r); if (ten('izquierda')) d.sub(r);
     let mov = false; const p = camP.position, y0 = p.y;
     if (st.atravesar) {
-      if (K.has('Space')) d.y += 1; if (K.has('KeyC') || j.ctrl) d.y -= 1;
+      if (ten('saltar')) d.y += 1; if (ten('agacharse') || j.ctrl) d.y -= 1;
       if (d.lengthSq() > 0) { d.normalize().multiplyScalar(sp * dt); p.add(d); mov = true; }
       j.pies = p.y - j.alto; j.vy = 0;
     } else {
@@ -161,7 +180,7 @@
         if (h !== true) { empujar(h, dt); intentar(d.x, 0); intentar(0, d.z); } else { j.empuje = null; j.tEmp = 0; }
         if (p.x !== x0 || p.z !== z0) mov = true;
       } else { j.empuje = null; j.tEmp = 0; }
-      if (K.has('Space') && j.enSuelo) { j.vy = 4.6; j.enSuelo = false; }
+      if (ten('saltar') && j.enSuelo) { j.vy = 4.6; j.enSuelo = false; }
       const fy = suelo(), piso = fy == null ? Math.min(0, j.pies) : fy;
       if (j.vy > 0 || j.pies > piso + 0.001) { j.vy -= GRAV * dt; j.pies += j.vy * dt; if (j.pies <= piso) { j.pies = piso; j.vy = 0; j.enSuelo = true; } else j.enSuelo = false; }
       else { j.pies = piso; j.vy = 0; j.enSuelo = true; }
@@ -212,7 +231,7 @@
     if (!h) { el.hidden = true; return; }
     const keys = A.expandirGrupos([h.key]); const pu = puertaDe(h.key); let n = pu ? pu.nombre : (A.nombreEntidades(keys) || '');
     if (h.key[0] === 'n') { const o = nv().get(h.key.slice(1)); if (o && tb(o.tipo) === 'nota') n = 'Nota: ' + (o.texto || '(vacía)').slice(0, 40); }
-    let extra = ''; if (pu && h.t <= ALCANCE) extra = abierta(h.key) ? ' · E cierra' : ' · E abre';
+    let extra = ''; if (pu && h.t <= ALCANCE) extra = ' · ' + tecla('usar', 'E') + (abierta(h.key) ? ' cierra' : ' abre');
     el.innerHTML = `<b>${esc(n || 'Objeto')}</b> <small>${A.fmt(h.t, 1)} m${esc(extra)}</small>`; el.hidden = false;
   }
   function elegirMirado() {
@@ -282,40 +301,66 @@
     const r = menu.getBoundingClientRect(); if (r.bottom > innerHeight - 6) menu.style.top = Math.max(6, innerHeight - r.height - 6) + 'px';
   });
 
-  /* ---------- interfaz: panel, mira, minimapa y ayuda ---------- */
+  /* ---------- interfaz: barra compacta, mira, minimapa y ayuda ---------- */
   let hud = null;
+  const svg = (k?) => (window.OOUI ? OOUI.svg(k) : '');
+  /* [data-cam] / [data-camv] (los de caminar_vivo.ts), acción de OOTeclas, ícono y nombre */
+  const BOTONES = [['cam', 'atravesar', 'atravesar', 'atravesar', 'Atravesar paredes'], ['cam', 'linterna', 'linterna', 'linterna', 'Linterna'], ['cam', 'techos', 'techos', 'techo', 'Ocultar techos'],
+    ['camv', 'sonido', 'sonido', 'sonido', 'Sonido: pasos, puertas y ambiente'], ['camv', 'camara', 'camara', 'video', 'Cámara viva: balanceo al andar y viñeta'], ['camv', 'foto', 'foto', 'foto', 'Foto de lo que ves']];
   function crearHud() {
     const v = A.vistaEl; const div = document.createElement('div'); div.id = 'caminarHud'; div.className = 'flot cam-hud'; div.hidden = true;
-    div.innerHTML = `<div class="cam-fila"><b>Primera persona</b><span id="camModo"></span><span id="camVel" title="Rueda o + / −"></span><button data-cam="salir" title="Volver a la vista 3D (Esc)">Salir</button></div>
-      <div class="cam-fila chips"><button data-cam="atravesar" title="Atravesar paredes (G)">Atravesar paredes <kbd>G</kbd></button><button data-cam="linterna" title="Linterna (F)">Linterna <kbd>F</kbd></button><button data-cam="techos" title="Ocultar el techo de encima al entrar (T)">Ocultar techos <kbd>T</kbd></button></div>
-      <label class="cam-fov">Campo de visión <input type="range" min="40" max="110" step="1" data-cam="fov" aria-label="Campo de visión"><output id="camFov"></output></label>
-      <details class="cam-ayuda"${st.ayuda ? ' open' : ''}><summary>Teclas</summary><ul>
-        <li><kbd>W A S D</kbd> andar · <kbd>Mayús</kbd> correr · <kbd>Espacio</kbd> saltar</li>
-        <li><kbd>Rueda</kbd> o <kbd>+</kbd> <kbd>−</kbd> velocidad · <kbd>[</kbd> <kbd>]</kbd> campo de visión</li>
-        <li><kbd>Ctrl</kbd> o <kbd>C</kbd> agacharse (bajar si atraviesas)</li>
-        <li><kbd>E</kbd> o clic: abrir o cerrar la puerta (empujarla también la abre)</li>
-        <li><kbd>Clic</kbd> elegir lo que miras (sale en el inspector)</li>
-        <li><kbd>G</kbd> atravesar paredes · <kbd>F</kbd> linterna · <kbd>T</kbd> techos · <kbd>N</kbd> nota aquí</li>
-        <li><kbd>Tab</kbd> o <kbd>Esc</kbd> soltar el ratón · <kbd>Esc</kbd> otra vez: salir</li></ul></details>`;
+    div.innerHTML = `<div class="cam-barra"><span class="cam-tit" title="Primera persona">${svg('caminar')}</span><span id="camModo"></span><span id="camVel" title="Velocidad (rueda del ratón)"></span>
+      <span class="cam-ics chips" role="group" aria-label="Primera persona">${BOTONES.map(([d, k, , ic, n]) => `<button data-${d}="${k}" aria-label="${esc(n)}">${svg(ic)}</button>`).join('')}</span>
+      <span class="cam-der"><button data-cam="ajustes" aria-expanded="false" title="Campo de visión, sensibilidad y teclas">${svg('ajustes')}</button><button data-cam="ayuda" aria-expanded="false" title="Teclas de primera persona">${svg('ayuda')}</button><button data-cam="salir" title="Salir de primera persona (Esc)" aria-label="Salir">${svg('cerrar')}</button></span></div>
+      <div class="cam-pop cam-aj" hidden>
+        <label class="cam-fov">Campo de visión <input type="range" min="40" max="110" step="1" data-cam="fov" aria-label="Campo de visión"><output id="camFov"></output></label>
+        <label class="cam-fov">Sensibilidad <input type="range" min="0.2" max="3" step="0.1" data-cam="sens" aria-label="Sensibilidad del ratón"><output id="camSens"></output></label>
+        <div class="cam-fila"><label class="chk"><input type="checkbox" data-cam="invy"> Invertir Y</label><button data-cam="teclas">Cambiar teclas…</button></div></div>
+      <div class="cam-pop cam-ayuda" hidden><ul id="camTeclas"></ul></div>`;
     v.appendChild(div);
     const mira = document.createElement('div'); mira.id = 'caminarMira'; mira.className = 'cam-mira'; mira.hidden = true; v.appendChild(mira);
     const mm = document.createElement('canvas'); mm.id = 'caminarMapa'; mm.className = 'cam-mapa'; mm.width = 200; mm.height = 200; mm.hidden = true; mm.title = 'Minimapa: tu posición'; v.appendChild(mm);
-    div.querySelector('.cam-ayuda').addEventListener('toggle', (e?) => { st.ayuda = e.target.open; guardarSt(); });
     div.querySelector('[data-cam="fov"]').addEventListener('input', (e?) => ponerFov(+e.target.value));
+    div.querySelector('[data-cam="sens"]').addEventListener('input', (e?) => { A.AJ.sensCaminar = +e.target.value; if (TK()) TK().guardar(); else A.guardarAjustes(); estadoHud(); });
+    div.querySelector('[data-cam="invy"]').addEventListener('change', (e?) => { A.AJ.invertirY = !!e.target.checked; if (TK()) TK().guardar(); else A.guardarAjustes(); });
     hud = { div, mira, mm }; estadoHud();
+  }
+  /* la lista de teclas sale de las que tiene puestas cada persona */
+  function htmlAyuda() {
+    const k = (id?, def?) => `<kbd>${esc(TK() ? TK().primera(id) : def)}</kbd>`;
+    return `<li>${k('adelante', 'W')} ${k('izquierda', 'A')} ${k('atras', 'S')} ${k('derecha', 'D')} andar · ${k('correr', 'Mayús')} correr · ${k('saltar', 'Espacio')} saltar</li>
+      <li>${k('agacharse', 'C')} agacharse (bajar si atraviesas)</li>
+      <li><kbd>Rueda</kbd>, ${k('masVel', '+')} y ${k('menosVel', '−')} velocidad · ${k('menosFov', '[')} ${k('masFov', ']')} campo de visión</li>
+      <li>${k('usar', 'E')} o clic: abrir o cerrar la puerta; sobre una luz, encenderla o apagarla</li>
+      <li><kbd>Clic</kbd> elegir lo que miras (sale en el inspector)</li>
+      <li>${k('atravesar', 'G')} atravesar paredes · ${k('linterna', 'F')} linterna · ${k('techos', 'T')} techos · ${k('nota', 'N')} nota aquí</li>
+      <li>${k('acercar', 'Z')} (mantener) acercar · ${k('foto', 'P')} foto · ${k('sonido', 'M')} sonido · ${k('camara', 'B')} cámara viva</li>
+      <li>${k('soltar', 'Tab')} o <kbd>Esc</kbd> soltar el ratón · <kbd>Esc</kbd> otra vez: salir</li>`;
+  }
+  function abrirPop(cual?, v?) {
+    if (!hud) return; const pop = hud.div.querySelector('.cam-' + cual), b = hud.div.querySelector(`[data-cam="${cual}"]`);
+    const abrir = v == null ? pop.hidden : !!v;
+    for (const o of ['aj', 'ayuda']) { const p = hud.div.querySelector('.cam-' + o); if (p && p !== pop) { p.hidden = true; const bb = hud.div.querySelector(`[data-cam="${o === 'aj' ? 'ajustes' : 'ayuda'}"]`); if (bb) { bb.setAttribute('aria-expanded', 'false'); bb.classList.remove('on'); } } }
+    pop.hidden = !abrir; if (b) { b.setAttribute('aria-expanded', String(abrir)); b.classList.toggle('on', abrir); }
+    if (abrir && cual === 'ayuda') hud.div.querySelector('#camTeclas').innerHTML = htmlAyuda();
   }
   function estadoHud() {
     if (!hud) return; const q = (s?) => hud.div.querySelector(s);
-    q('#camModo').textContent = st.atravesar ? 'Volando (atraviesa paredes)' : (j.ctrl ? 'Agachado' : 'Andando');
+    q('#camModo').textContent = st.atravesar ? 'Volando' : (j.ag ? 'Agachado' : 'Andando');
+    q('#camModo').title = st.atravesar ? 'Atraviesas paredes (vuelo libre)' : '';
     q('#camVel').textContent = A.fmt(st.vel, 1) + ' m/s';
     q('[data-cam="atravesar"]').classList.toggle('on', st.atravesar); q('[data-cam="linterna"]').classList.toggle('on', j.linterna); q('[data-cam="techos"]').classList.toggle('on', st.techos);
-    q('[data-cam="techos"]').title = st.techos ? (j.corte != null ? 'Techo oculto por encima de ' + A.fmt(j.corte, 2) + ' m (T)' : 'Ocultar el techo de encima al entrar (T)') : 'Los techos se ven (T para ocultarlos)';
+    for (const [d, k, id, , n] of BOTONES) { const b = q(`[data-${d}="${k}"]`); if (!b) continue; let t = n; if (k === 'techos') t = st.techos ? (j.corte != null ? 'Techo oculto por encima de ' + A.fmt(j.corte, 2) + ' m' : 'Ocultar el techo de encima al entrar') : 'Los techos se ven: ocultarlos'; b.title = t + ' (' + tecla(id, '') + ')'; }
     q('[data-cam="fov"]').value = st.fov; q('#camFov').textContent = Math.round(st.fov) + '°';
+    const sens = A.AJ.sensCaminar != null ? A.AJ.sensCaminar : A.AJ.sens; q('[data-cam="sens"]').value = sens; q('#camSens').textContent = A.fmt(sens, 1);
+    q('[data-cam="invy"]').checked = !!A.AJ.invertirY;
+    const ay = q('.cam-ayuda'); if (ay && !ay.hidden) q('#camTeclas').innerHTML = htmlAyuda();
   }
-  function mostrarHud(v?) { if (!hud) crearHud(); hud.div.hidden = !v; hud.mm.hidden = !v; if (!v) hud.mira.hidden = true; estadoHud(); }
-  function ponerFov(v?) { st.fov = Math.max(40, Math.min(110, v)); if (A.vista === 'caminar') { camP.fov = st.fov; camP.updateProjectionMatrix(); A.marcar(); } guardarSt(); estadoHud(); }
-  function ponerVel(v?) { st.vel = Math.max(0.5, Math.min(40, Math.round(v * 10) / 10)); guardarSt(); estadoHud(); A.pista('Velocidad: ' + A.fmt(st.vel, 1) + ' m/s'); }
-  function ponerAtravesar(v?) { st.atravesar = v == null ? !st.atravesar : !!v; j.vy = 0; guardarSt(); estadoHud(); A.pista(st.atravesar ? 'Atravesar paredes: sí (vuelo libre; Espacio sube, C baja).' : 'Atravesar paredes: no (chocas con paredes y objetos).'); return st.atravesar; }
+  /* al entrar, la barra sola: la ayuda y los ajustes cerrados */
+  function mostrarHud(v?) { if (!hud) crearHud(); hud.div.hidden = !v; hud.mm.hidden = !v; if (!v) hud.mira.hidden = true; abrirPop('ayuda', false); abrirPop('aj', false); estadoHud(); }
+  function ponerFov(v?, callado?) { st.fov = Math.max(40, Math.min(110, v)); if (A.vista === 'caminar') { camP.fov = st.fov; camP.updateProjectionMatrix(); A.marcar(); } guardarSt(); estadoHud(); if (!callado && TK()) TK().guardar(); }
+  function ponerVel(v?, callado?) { st.vel = Math.max(0.5, Math.min(40, Math.round(v * 10) / 10)); guardarSt(); estadoHud(); if (!callado) { A.pista('Velocidad: ' + A.fmt(st.vel, 1) + ' m/s'); if (TK()) TK().guardar(); } }
+  function ponerAtravesar(v?) { st.atravesar = v == null ? !st.atravesar : !!v; j.vy = 0; guardarSt(); estadoHud(); A.pista(st.atravesar ? `Atravesar paredes: sí (vuelo libre; ${tecla('saltar', 'Espacio')} sube, ${tecla('agacharse', 'C')} baja).` : 'Atravesar paredes: no (chocas con paredes y objetos).'); return st.atravesar; }
   function ponerTechos(v?) {
     st.techos = v == null ? !st.techos : !!v;
     if (!st.techos) quitarTecho();
@@ -336,24 +381,22 @@
   const enCampo = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
   document.addEventListener('keydown', (e?) => {
     if (A.vista !== 'caminar' || enCampo() || !document.getElementById('modal').hidden) return;
-    if (e.code === 'ControlLeft' || e.code === 'ControlRight') { j.ctrl = true; estadoHud(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key.toLowerCase(); let hecho = true;
-    if (e.code === 'KeyE') usar();
-    else if (e.code === 'KeyG') ponerAtravesar();
-    else if (e.code === 'KeyF') ponerLinterna();
-    else if (e.code === 'KeyT') ponerTechos();
-    else if (e.code === 'KeyN') notaAqui();
-    else if (e.key === 'Tab') { try { if (document.pointerLockElement) document.exitPointerLock(); } catch (er) { } A.pista('Ratón suelto: usa los paneles. Clic en la vista para volver a mirar.'); }
-    else if (e.key === '+' || e.code === 'NumpadAdd' || (k === '=' && !e.shiftKey)) ponerVel(st.vel * 1.25);
-    else if (e.key === '-' || e.code === 'NumpadSubtract') ponerVel(st.vel / 1.25);
-    else if (e.key === '[') ponerFov(st.fov - 5);
-    else if (e.key === ']') ponerFov(st.fov + 5);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;   /* nada con Ctrl, Alt ni Cmd: el navegador se queda con Ctrl+W (cierra la pestaña), Ctrl+T… */
+    const a = TK() ? TK().accion(e) : null; let hecho = true;
+    if (a === 'usar') usar();
+    else if (a === 'atravesar') ponerAtravesar();
+    else if (a === 'linterna') ponerLinterna();
+    else if (a === 'techos') ponerTechos();
+    else if (a === 'nota') notaAqui();
+    else if (a === 'soltar') { try { if (document.pointerLockElement) document.exitPointerLock(); } catch (er) { } A.pista('Ratón suelto: usa los paneles. Clic en la vista para volver a mirar.'); }
+    else if (a === 'masVel') ponerVel(st.vel * 1.25);
+    else if (a === 'menosVel') ponerVel(st.vel / 1.25);
+    else if (a === 'menosFov') ponerFov(st.fov - 5);
+    else if (a === 'masFov') ponerFov(st.fov + 5);
     else hecho = false;
     if (hecho) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
-  window.addEventListener('keyup', (e?) => { if (e.code === 'ControlLeft' || e.code === 'ControlRight') { j.ctrl = false; estadoHud(); } }, true);
-  window.addEventListener('blur', () => { j.ctrl = false; });
+  if (TK()) TK().alCambiar(() => estadoHud());
   window.addEventListener('wheel', (e?) => {
     if (A.vista !== 'caminar' || !A.vistaEl.contains(e.target) || (hud && hud.div.contains(e.target))) return;
     e.preventDefault(); e.stopImmediatePropagation(); ponerVel(st.vel * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
@@ -367,9 +410,10 @@
     if (a === 'tele') { if (A.cerrarMenu) A.cerrarMenu(); if (evMenu) teleDesde(evMenu); }
     if (a === 'salir') A.ponerVista('3d');
     if (a === 'atravesar') ponerAtravesar(); if (a === 'linterna') ponerLinterna(); if (a === 'techos') ponerTechos();
+    if (a === 'ayuda') abrirPop('ayuda'); if (a === 'ajustes') abrirPop('aj'); if (a === 'teclas' && TK()) { abrirPop('aj', false); TK().abrir('caminar'); }
   });
 
-  window.OOCaminar = { mover, estado: () => ({ pies: j.pies, ojos: camP.position.y - j.pies, alto: j.alto, vel: st.vel, fov: st.fov, atravesar: st.atravesar, linterna: j.linterna, techos: st.techos, corte: j.corte, enSuelo: j.enSuelo, abiertas: [...abiertas.keys()], pos: camP.position.toArray(), activo: j.activo }),
+  window.OOCaminar = { mover, estado: () => ({ pies: j.pies, ojos: camP.position.y - j.pies, alto: j.alto, vel: st.vel, fov: st.fov, atravesar: st.atravesar, linterna: j.linterna, techos: st.techos, corte: j.corte, enSuelo: j.enSuelo, abiertas: [...abiertas.keys()], puertas: [...abiertas.values()].map((x?) => ({ id: x.p.id, ang: x.ang, obj: x.obj })), pos: camP.position.toArray(), activo: j.activo }),
     teletransportar, teleDesde, usar, puertaDe, alternarPuerta, abierta, ponerAtravesar, ponerLinterna, ponerTechos, ponerVel, ponerFov, notaAqui, mirando: () => { actualizarMira(); return j.mira ? { key: j.mira.key, t: j.mira.t } : null; },
-    set agachado(v) { j.ctrl = !!v; }, get agachado() { return j.ctrl; }, quitarTecho };
+    set agachado(v) { j.ctrl = !!v; }, get agachado() { return !!(j.ctrl || j.ag); }, abrirPop, quitarTecho };
 })();

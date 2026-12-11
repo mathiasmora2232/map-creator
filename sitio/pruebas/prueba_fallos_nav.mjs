@@ -53,6 +53,17 @@ ok(f1.numero == n1 && d1.captura && d1.gravedad === 'bloquea' && d1.contexto.map
   'en el servidor: captura, gravedad, mapa y errores', JSON.stringify(d1).slice(0, 300));
 await js(`document.querySelector('.mcf-dlg [data-mcf="cerrar"]').click(); return 1`);
 ok(await hasta(`return !document.querySelector('dialog.mcf-dlg')`), 'Cerrar quita el formulario');
+/* pantalla justa (1366×768 al 125 %): la cabecera (cabecera.ts) lo lleva al «⋯» con su texto y sigue funcionando */
+await N.vista(1093, 526, 1.25); await dormir(800);
+ok(await hasta(`return OOCabecera.enMenu().includes('bFallos') && /Reportar un fallo/.test(document.querySelector('#menuMas #bFallos')?.textContent || '')`),
+  'en una pantalla justa el bicho pasa al menú «⋯» como «Reportar un fallo»', await js(`return OOCabecera.enMenu()`));
+ok(await js(`const b = document.getElementById('barra'); return b.scrollWidth <= b.clientWidth + 1`), 'y la cabecera sigue cabiendo');
+await clicEn('#bMas'); await dormir(300);
+await clicEn('#menuMas #bFallos');
+ok(await hasta(dialogoAbierto), 'desde el «⋯» también abre el formulario');
+await js(`document.querySelector('.mcf-dlg [data-mcf="cerrar"]').click(); return 1`);
+await N.vista(1400, 900, 1); await dormir(800);
+ok(await js(`return !!document.querySelector('#barra #bFallos')`), 'en una pantalla grande vuelve a la barra');
 
 /* ── 2. panel: menú Ayuda → Reportar un fallo, con imagen adjunta ── */
 await N.ir('/app#inicio');

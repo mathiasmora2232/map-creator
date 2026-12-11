@@ -179,12 +179,21 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar` de `plataforma.py` y `_ops_de_cambio` (`editar_objetos` del MCP) y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+- Teclas configurables (`docs/PRIMERA_PERSONA.md`): `nucleo/teclas.ts` (`OOTeclas`) tiene las acciones de primera persona (teclas físicas,
+  nunca Ctrl/Alt/Cmd: Ctrl+W cierra la pestaña), la ventana «Teclas y primera persona» (también los atajos del editor de `productividad.ts`,
+  sin las combinaciones del navegador: `RESERVADAS`) y lo guarda en la cuenta (`preferencias.teclas_editor`) o en el navegador. Una tecla
+  nueva de Caminar va en `CAMINAR` y se pregunta con `OOTeclas.accion(e)`/`pulsada(id, teclas)`, nunca por `e.code` fijo. Panel compacto
+  (barra de íconos, «?» y tuerca cerrados al entrar) en `caminar_pro.ts`. Prueba: `node editor/pruebas/prueba_primera_persona_nav.mjs <url>`.
 - Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
   Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
   y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),
   Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
+- Hojas y marcos de puertas (`docs/PUERTAS_MARCOS.md`): toda pieza de hoja sale de `hojaGirada` (catalogo.ts o aberturas_pro.ts), que le pone
+  `gz` = [x, z, sentido] de su eje de giro (arista de la cara de fuera); lo que no lo lleva es marco y nunca se mueve. Caminar abre con
+  `o.aperturaViva` y `juego_unity.ts` separa las hojas por `gz`: un estilo nuevo tiene que pasar su hoja por `hojaGirada`. Prueba:
+  `node editor/pruebas/prueba_puertas_marco_nav.mjs <url>` (marco fuera del vano, hoja abierta sin cortar el marco, caminar y Unity).
 - Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y
   aspillera): `catalogo/aberturas_pro.ts` (`OOAberturasPro`), que llena el vano entero que abre `huecoDe`. La IA las pone con `construir`
   (`puertas[].hojas`, `ventanas`): las ventanas solo en muros exteriores y mirando afuera (`lado_exterior`/`datos_ventana` en
@@ -269,7 +278,7 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
 - Botón y formulario: `sitio/src/fallos.ts` (registro de los últimos errores de consola y de red al importarlo, captura reducida, contexto
   técnico, «Qué se envía»). Panel: menú Ayuda («Reportar un fallo» y «Mis reportes», `panel/vistas/fallos.ts`, punto `#puntoFallos`);
   creador y Personajes: bicho en `.cr-acciones`; editor: `editor/lib/fallos.ts` (→ `editor/js/lib/fallos.js`, primer script de
-  `index.html`) y `nucleo/fallos_editor.ts` (bicho `#bFallos`, captura con `OOEditor.api.capturaVista`).
+  `index.html`) y `nucleo/fallos_editor.ts` (bicho `#bFallos` junto a Atajos, captura con `OOEditor.api.capturaVista`; si no cabe, `cabecera.ts` lo pasa al «⋯» como «Reportar un fallo»).
 - Servidor: `api/app/fallos.py` (limpia otra vez el contexto, imágenes con `adjuntos.procesar_imagen`, topes por persona, avisos) y
   `rutas/fallos.py` (`/api/fallos` para cualquiera con cuenta; `/api/admin/fallos` solo admin). Tablas `fallos` y `fallo_comentarios`
   (migración 028). Administración → Fallos reportados: `panel/vistas/admin_fallos.ts`. MCP admin: scope `fallos` (`listar_fallos`,
@@ -351,6 +360,12 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   [tamaño]` recorre el panel (todas las vistas y diálogos) y el editor (barra, cada menú, Ajustes, Atajos, asistente, menú contextual)
   y avisa de textos cortados, montados o fuera de la pantalla. Las barras flotantes de la vista 3D usan container queries sobre `#vista`
   (lo que cuenta es el espacio de la vista, no la ventana). `prueba_pantallas.mjs` es la rápida del menú Exportar y la barra lateral.
+- Cabecera del editor (`#barra`): la compacta `editor/src/nucleo/cabecera.ts` (`OOCabecera`). Nada se encoge salvo el nombre del mapa
+  (recortado con «…», entero en el tooltip); si no cabe, aplica `PASOS` en orden: textos a íconos y después los botones menos usados al
+  menú «⋯» (`#menuMas`, se mueven con sus ids). Guardado, 3D/Planta/Caminar, deshacer/rehacer y Exportar no se van nunca. Un botón nuevo
+  en la barra: decide si va en `PASOS` (y su texto en `TEXTO_MENU` si es solo un ícono). El Asistente del editor es solo la burbuja
+  (`#asisBurbuja`) y Ctrl+I (atajo configurable en `productividad.ts`): no vuelvas a poner un botón arriba. La barra del catálogo cambia
+  las fichas de filtro por una lista con el panel estrecho (`@container catder`). Prueba: `node editor/pruebas/prueba_cabecera_nav.mjs <url> [capturas]`.
 
 ## Juegos y carpetas
 

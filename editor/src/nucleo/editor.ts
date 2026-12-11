@@ -1355,7 +1355,8 @@ function moverAndar(dt?) {
 }
 document.addEventListener('pointerlockchange', () => { andar.lock = document.pointerLockElement === dom; actualizarPista(); });
 document.addEventListener('pointerlockerror', () => { andar.sinLock = true; actualizarPista(); });
-function mirar(dx?, dy?) { const s = 0.0026 * AJ.sens * (AJ.invertirGiro ? -1 : 1); andar.yaw -= dx * s; andar.pitch = Math.max(-1.5, Math.min(1.5, andar.pitch - dy * s)); andar.cambio = true; }
+/* primera persona: sensibilidad propia (Ajustes → Teclas; sin ella, la de la cámara) e invertir Y */
+function mirar(dx?, dy?) { const s = 0.0026 * (AJ.sensCaminar != null ? AJ.sensCaminar : AJ.sens) * (AJ.invertirGiro ? -1 : 1); andar.yaw -= dx * s; andar.pitch = Math.max(-1.5, Math.min(1.5, andar.pitch - dy * s * (AJ.invertirY ? -1 : 1))); andar.cambio = true; }
 
 /* ====================== elegir con el ratón (rayos propios, rápidos) ====================== */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -2285,7 +2286,7 @@ function abrirMenu(e?) {
     if (sel.length > 1) items.push(['Agrupar', 'Ctrl+G', 'ctx-agrupar']);
     if (sel.some((k?) => grupoDe.has(k) || autoActivo(k))) items.push(['Desagrupar', 'Ctrl+Mayús+G', 'ctx-desagrupar']);
     items.push(['Guardar como componente', '', 'ctx-componente']);
-    if (window.OOPiezas) items.push(['Guardar como pieza reutilizable', 'Ctrl+Mayús+P', 'ctx-pieza']);
+    if (window.OOPiezas) items.push(['Guardar como pieza reutilizable', window.OOProductividad ? OOProductividad.atajo('guardar-pieza').replace('Shift+', 'Mayús+') : 'Mayús+P', 'ctx-pieza']);
     const o1 = sel.length === 1 && sel[0][0] === 'n' ? nuevos.get(sel[0].slice(1)) : null;
     if (o1 && tipoBase(o1.tipo) === 'habitacion') items.push(['Generar techo', '', 'ctx-techo']);
     items.push(['Pintar con ' + (MATERIALES[params.pintar.material] || {}).n, 'B', 'ctx-pintar']);
@@ -2383,7 +2384,7 @@ window.addEventListener('keydown', (e?) => {
   if (!$('#modal').hidden) { if (e.key === 'Escape') cerrarModal(null); if (e.key === 'Enter' && e.target && e.target.id === 'nomComp') { e.preventDefault(); cerrarModal(true); } return; }
   if (!menuEl.hidden && e.key === 'Escape') { cerrarMenu(); return; }
   const enCampo = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
-  if (vista === 'caminar' && !enCampo) { if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { andar.teclas.add(e.code); e.preventDefault(); return; } if (e.key === 'Escape' && !andar.lock) { ponerVista('3d'); return; } }
+  if (vista === 'caminar' && !enCampo) { if (!(e.ctrlKey || e.metaKey || e.altKey) && (window.OOTeclas ? OOTeclas.esMovimiento(e.code) : ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code))) { andar.teclas.add(e.code); e.preventDefault(); return; } if (e.key === 'Escape' && !andar.lock) { ponerVista('3d'); return; } }
   if (enCampo) return;
   /* (editor v2) medida escrita con el teclado mientras se dibuja una pared: 4,5 y Enter hace un tramo de 4,5 m hacia el ratón */
   if (herramienta === 'pared' && paredEst && !(e.ctrlKey || e.metaKey)) {
@@ -2858,8 +2859,9 @@ function copiarManual(texto?) {
 function hojaAtajos() {
   const g = (t?, l?) => `<h4>${t}</h4>` + l.map(([a, b]) => `<li><span>${b}</span><kbd>${a}</kbd></li>`).join('');
   abrirModal(`<div class="cab">Atajos de teclado y ratón</div><div class="cont"><ul class="atajos">${g('Cámara', [['Rueda', 'Zoom hacia el cursor'], ['Botón central', 'Desplazar (arrastrar)'], ['Botón derecho', 'Orbitar alrededor del cursor (arrastrar)'], ['Inicio', 'Ver todo el mapa'], ['Flechas / W A S D', 'Mover la cámara'], ['Mayús', 'Más rápido'], ['Q / E', 'Girar alrededor'], ['R / RePág', 'Subir'], ['V / AvPág', 'Bajar'], ['Doble clic', 'Centrar en el objeto'], ['F', 'Encuadrar selección (o todo)'], ['1 2 3 4 5', 'Planta, frente, lateral, iso, 1.ª persona']])}
+  ${window.OOTeclas ? g('Primera persona', OOTeclas.CAMINAR.map((x?) => [esc(OOTeclas.nombre(x.id)), esc(x.n)])) : ''}
   ${g('Selección y edición', [['Clic', 'Seleccionar'], ['Mayús+clic', 'Añadir / quitar'], ['Ctrl+clic', 'Una pieza dentro de un grupo'], ['Doble clic en un grupo', 'Entrar al grupo (Esc sale)'], ['Tab', 'Editar puntos de un suelo, losa o techo'], ['K + asa de una cara', 'Escalar solo ese lado (Alt: centro, Mayús: proporcional; escribe +20 y Enter)'], ['Arrastrar →', 'Selección por ventana (dentro)'], ['Arrastrar ←', 'Selección por cruce'], ['Arrastrar selección', 'Mover sobre el suelo'], ['Alt+arrastrar', 'Copiar y mover'], ['M / G / K', 'Gizmo: mover, girar, escalar'], ['Supr', 'Borrar'], ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'], ['Ctrl+C / Ctrl+V', 'Copiar / pegar en el ratón'], ['Ctrl+D', 'Duplicar'], ['Ctrl+G / Ctrl+Mayús+G', 'Agrupar / desagrupar'], ['Clic derecho corto', 'Menú contextual'], ['Esc', 'Cancelar'], ['?', 'Esta hoja']])}
-  ${g('Herramientas', [['Espacio', 'Seleccionar'], ['L', 'Pared'], ['H', 'Habitación'], ['U', 'Puerta'], ['I', 'Ventana'], ['J', 'Suelo / calle'], ['X', 'Techo'], ['B', 'Pintar (Alt+clic: cuentagotas)'], ['P', 'Empujar / tirar'], ['T', 'Medir / guía'], ['C', 'Catálogo'], ['N', 'Nota'], ['R o rueda', 'Girar al colocar'], ['Enter', 'Terminar pared o polígono']])}</ul></div><div class="pie"><button data-a="m-no" class="prim">Cerrar</button></div>`);
+  ${g('Herramientas', [['Espacio', 'Seleccionar'], ['L', 'Pared'], ['H', 'Habitación'], ['U', 'Puerta'], ['I', 'Ventana'], ['J', 'Suelo / calle'], ['X', 'Techo'], ['B', 'Pintar (Alt+clic: cuentagotas)'], ['P', 'Empujar / tirar'], ['T', 'Medir / guía'], ['C', 'Catálogo'], ['N', 'Nota'], ['R o rueda', 'Girar al colocar'], ['Enter', 'Terminar pared o polígono']])}</ul></div><div class="pie"><button data-a="aj-teclas">Cambiar teclas…</button><button data-a="m-no" class="prim">Cerrar</button></div>`);
 }
 function abrirAjustes() {
   const c = (k?, l?, kind?, ops?) => { const v = AJ[k]; if (kind === 'chk') return `<label class="chk"><input type="checkbox" data-aj="${k}" ${v ? 'checked' : ''}> ${l}</label>`; if (kind === 'sel') return `<label class="campo"><span>${l}</span><select data-aj="${k}">${ops.map(([a, b]) => `<option value="${a}"${String(v) === String(a) ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`; if (kind === 'color') return `<label class="campo"><span>${l}</span><input type="color" data-aj="${k}" value="${esc(v)}"></label>`; return `<label class="campo"><span>${l}: <output>${fmt(v, 2)}</output></span><input type="range" data-aj="${k}" min="${ops[0]}" max="${ops[1]}" step="${ops[2]}" value="${v}"></label>`; };
@@ -2868,6 +2870,7 @@ function abrirAjustes() {
   <h4>Edición</h4>${c('ajuste', 'Ajuste a rejilla', 'chk')}${c('inferencias', 'Inferencias (imantar a extremos, medios y ejes)', 'chk')}${c('paso', 'Paso de la rejilla', 'sel', [[0.05, '5 cm'], [0.1, '10 cm'], [0.25, '25 cm'], [0.5, '50 cm'], [1, '1 m'], [5, '5 m']])}${c('angulo', 'Paso del giro', 'sel', [[5, '5°'], [15, '15°'], [45, '45°'], [90, '90°']])}${c('unidades', 'Unidades de las medidas', 'sel', [['m', 'metros'], ['cm', 'centímetros']])}
   <h4>Gráficos y rendimiento</h4>${c('calidad', 'Calidad de imagen', 'sel', [['baja', 'Baja (más fluido)'], ['media', 'Media'], ['alta', 'Alta']])}${c('color', 'Color (al recargar)', 'sel', [['realista', 'Realista (como en un motor de juego)'], ['clasico', 'Clásico (como antes)']])}${c('resolucion', 'Resolución de la vista', 'sel', [[0.5, '50 % (muy fluido)'], [0.75, '75 %'], [1, '100 %']])}${c('distancia', 'Distancia de dibujado', 'sel', [[600, 'Corta (600 m)'], [1200, 'Media (1,2 km)'], [2800, 'Larga (2,8 km)'], [5000, 'Muy larga (5 km)']])}${c('sombras', 'Sombras del sol', 'chk')}${c('mallasReales', 'Mallas reales del juego (puertas, coches, objetos)', 'chk')}
   <h4>Vista</h4>${c('cotas', 'Cotas de lo seleccionado', 'chk')}${c('etiquetas', 'Etiquetas de zonas y habitaciones', 'chk')}${c('minimapa', 'Minimapa', 'chk')}${c('fondo', 'Color del cielo', 'color')}${c('tema', 'Tema', 'sel', [['auto', 'Según el sistema'], ['claro', 'Claro'], ['oscuro', 'Oscuro']])}
+  <h4>Teclas</h4><p class="ayuda">Atajos del editor y teclas de primera persona (andar, agacharse, linterna…), sensibilidad, velocidad, campo de visión e invertir Y.</p><div class="fila"><button data-a="aj-teclas">Teclas y primera persona…</button></div>
   </div><p class="ayuda">Se guardan en este navegador.</p></div><div class="pie"><button data-a="disp-restablecer" title="Vuelve a poner los paneles en su sitio de fábrica">Restablecer disposición</button><button data-a="aj-reset">Restablecer ajustes</button><button data-a="m-no" class="prim">Cerrar</button></div>`);
 }
 function cambiarAjuste(el?) {
@@ -3142,13 +3145,13 @@ function actualizarEstado() {
   const el = $('#estado'), sp = el.querySelector('span'); let cls = '', txt = '', tit = '';
   switch (estadoBD) {
     case 'cargando': cls = 'carg'; txt = 'Conectando… ' + segCarga + ' s'; tit = 'Conectando con el servidor.'; break;
-    case 'ok': cls = 'ok'; txt = pendientes > 0 ? 'Guardando…' : 'Guardado'; tit = 'Cada cambio se guarda al soltar, en datos_usuario/*.json.'; break;
+    case 'ok': cls = 'ok'; txt = pendientes > 0 ? 'Guardando…' : 'Guardado'; tit = window.OONube ? 'Cada cambio se guarda solo, al soltar.' : 'Cada cambio se guarda al soltar, en datos_usuario/*.json.'; break;
     case 'local': cls = 'aviso'; txt = 'Sin servidor: solo esta sesión'; tit = 'No hay servidor de datos: los cambios no se guardan. Usa «Copiar» o «Descargar».'; break;
     case 'perm': cls = 'aviso'; txt = 'Sin permiso para guardar'; tit = 'No se pudo guardar: los cambios quedan en esta sesión.'; break;
     case 'sinresp': cls = 'err'; txt = 'El servidor no responde'; tit = 'No llegó respuesta en 10 s.'; break;
     default: cls = 'err'; txt = 'Error al guardar'; tit = errMsg || 'Error';
   }
-  el.className = 'estado ' + cls; sp.textContent = txt; el.title = tit + (errMsg && estadoBD === 'err' ? ' ' + errMsg : '');
+  el.className = 'estado ' + cls; sp.textContent = txt; el.title = txt + ' · ' + tit + (errMsg && estadoBD === 'err' ? ' ' + errMsg : '');   /* con la cabecera estrecha solo se ve el punto: el texto va también en el tooltip */
 }
 async function iniciarClaude() {
   actualizarEstado();
@@ -3364,7 +3367,9 @@ const ACCIONES = {
   'ctx-centrar': () => { const e = menuCtxEvento; if (!e) return; const h = pickEvento(e); const p = h ? h.point : puntoPlano(e, 0); if (!p) return; if (vista === 'planta') { const dx = p.x - camO.position.x, dz = p.z - camO.position.z; camO.position.x += dx; camO.position.z += dz; ctlP.target.x += dx; ctlP.target.z += dz; ctlP.update(); } else volarA(p, p.clone().add(camP.position.clone().sub(ctl3.target))); sucio = true; },
   'ctx-nota': () => { const e = menuCtxEvento; if (!e) return; const p = puntoSuelo(e); if (!p) return; const id = crearNuevo('nota', { x: p.x, y: p.y, z: p.z, giroY: 0, sx: 0.5, sy: 2.3, sz: 0.5 }); if (id) { seleccionar(['n' + id]); setTimeout(() => { const t = $('#notaTexto'); if (t) t.focus(); }, 50); } },
   'ctx-medir': () => { const e = menuCtxEvento; ponerHerramienta('medir'); params.medir.modo = 'distancia'; if (e) { const p = puntoMedir(e); if (p) medirEst = { modo: 'distancia', puntos: [p] }; } renderPanel(); },
-  'aj-reset': () => { AJ = Object.assign({}, AJ_DEF); guardarAjustes(); aplicarAjustes(); cerrarModal(null); abrirAjustes(); },
+  /* en el mismo objeto (los módulos guardan A.AJ) y sin tocar teclas, atajos ni versiones automáticas: esas tienen su «Restaurar» */
+  'aj-reset': () => { const quedan = { atajos: AJ.atajos, teclasCaminar: AJ.teclasCaminar, sensCaminar: AJ.sensCaminar, invertirY: AJ.invertirY, autoVersiones: AJ.autoVersiones }; for (const k of Object.keys(AJ)) delete AJ[k]; Object.assign(AJ, AJ_DEF, quedan); guardarAjustes(); aplicarAjustes(); cerrarModal(null); abrirAjustes(); },
+  'aj-teclas': () => { cerrarModal(null); if (window.OOTeclas) setTimeout(() => OOTeclas.abrir('caminar'), 0); },
   'm-no': () => cerrarModal(null), 'm-si': () => cerrarModal(true), 'm-elegir': () => cerrarModal('elegir'), 'm-al-ok': () => cerrarModal('al-ok'),
   'm-al-reiniciar': () => { if (alinearPts) alinearPts.length = 0; const c = $('#alImg'); if (c) c.querySelectorAll('.pt').forEach((x?) => x.remove()); const b = $('#alOk'); if (b) b.disabled = true; },
   'm-toggle': (el?) => { const st = galElegirEstado; if (!st) return; const id = el.dataset.id; if (!st.multiple) { st.elegidas.clear(); $$('#galElegir button').forEach((b?) => b.classList.remove('elegida')); } if (st.elegidas.has(id)) { st.elegidas.delete(id); el.classList.remove('elegida'); } else { st.elegidas.add(id); el.classList.add('elegida'); } },
@@ -3443,7 +3448,7 @@ Object.assign(window.OOEditor, {
     esc, fmt, fmtInt, r3, clon, ahora, svg, tipoBase, nombreTipo, nombreEntidades, autoActivo, autoDe: (k?) => autoDe.get(k), grupoDe: (k?) => grupoDe.get(k), expandirGrupos,
     efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
     seleccionar, ponerHerramienta, pista, renderTodo: () => { if (D) renderTodo(); }, recompute, renderPanel, renderSecciones, renderCapas, renderCatalogo, mostrarTab, encuadrarCaja, cajaEntidades, cajaEntidad, matricesEntidad, partesMundo, estadoEnt, ponerEstado, existe, visible, seleccionable,
-    confirmarEdicion, abrirModal, cerrarModal, confirmar, puntoPlano, puntoSuelo, pickEvento, inferir, ocultarInferencia, mostrarPrevia, limpiarPrevia, ponerVista, vistaRapida, todoElMapa, aplicarFondo, aplicarAjustes, guardarAjustes, ponerAjuste,
+    confirmarEdicion, abrirModal, cerrarModal, confirmar, puntoPlano, puntoSuelo, pickEvento, inferir, ocultarInferencia, mostrarPrevia, limpiarPrevia, ponerVista, vistaRapida, todoElMapa, aplicarFondo, aplicarAjustes, guardarAjustes, ponerAjuste, mirarAndar: mirar,
     matrizObjeto, propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, marcarCam: () => { sucioCam = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },
     ponerSecOn: (j?, v?) => { secOn[j] = v; renderSecciones(); renderTodo(); }, ponerSecLock: (j?, v?) => { secLock[j] = v; renderSecciones(); if (v) seleccionar(sel.filter(seleccionable)); },
     ocultar: (keys?, v?) => { for (const k of keys) { if (v) ocultos.add(k); else ocultos.delete(k); } $('#bOcultos').hidden = !ocultos.size; renderTodo(); },

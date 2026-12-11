@@ -187,20 +187,25 @@
     const x = trs(m);
     return { f: pt.oculta ? 'b' : (pt.f === 'c' ? 'c' : pt.f === 's' ? 's' : 'b'), p: x.p, q: x.q, s: x.s, k: mats.k(descMat(o, pt, mp)) };
   }
-  /* puertas: ángulo entreabierto con el que el editor dibuja cada estilo (catalogo.js, hojasPuerta) y bisagra en el marco */
-  const ANG_HOJA = { metal_oficina: -0.22, bano_gris: -0.22, madera: -0.22, vidrio_aluminio: -0.18, simple: -1.2 };
-  const TIPO_SONIDO = { metal_oficina: 'metal', bano_gris: 'bano', madera: 'madera', vidrio_aluminio: 'cristal', simple: 'madera' };
+  /* puertas: las piezas de cada hoja llevan su bisagra (`gz` = [x, z, sentido], de hojaGirada en catalogo.ts y aberturas_pro.ts); lo demás
+     (marco, tapajuntas, umbral, sillares, arco) es marco y queda fijo. Cada hoja sale CERRADA: se deshace la «Apertura» con que se dibuja. */
+  const TIPO_SONIDO = { metal_oficina: 'metal', bano_gris: 'bano', madera: 'madera', paneles: 'madera', doble: 'madera', simple: 'madera', medieval: 'madera', porton_castillo: 'madera', moderna: 'metal', vidrio_aluminio: 'cristal', vidrio: 'cristal' };
   function comportamientoPuerta(o?) { const cs = (o.props && o.props.comportamientos) || []; return cs.find((c?) => c && c.tipo === 'puerta') || null; }
   function hojasPuerta(o?, parts?, mats?, mp?, out?) {
     const d = o.datos || {}, est = d.estilo || 'metal_oficina';
-    if (!(est in ANG_HOJA)) { out.no_soportado.push({ id: 'n' + o.id, nombre: A.nombreEntidades(['n' + o.id]), motivo: 'puerta «' + est + '»: en el juego queda fija (solo se abren las abatibles)' }); return null; }
-    const w = +d.sx || 0.9, g = (+d.sz || 0.2) + 0.03, h = new T.Vector3(-w / 2, 0, est === 'simple' ? g / 2 : g / 2 + 0.005);
-    const Mo = matrizObjeto(d), Mi = Mo.clone().invert();
-    const corr = new T.Matrix4().multiplyMatrices(Mo, new T.Matrix4().makeTranslation(h.x, h.y, h.z)).multiply(new T.Matrix4().makeRotationY(-ANG_HOJA[est])).multiply(new T.Matrix4().makeTranslation(-h.x, -h.y, -h.z)).multiply(Mi);
-    const hoja = [], marco = [];
-    parts.forEach((pt?, j?) => { const x = parteJSON(o, pt, mats, mp, out, j >= 3 ? corr : null); if (x) (j >= 3 ? hoja : marco).push(x); });
-    const bis = trs(new T.Matrix4().multiplyMatrices(Mo, new T.Matrix4().makeTranslation(h.x, h.y, h.z)));
-    return { marco, hojas: [{ p: bis.p, q: bis.q, sentido: -1, tipo: TIPO_SONIDO[est] || '', partes: hoja }] };
+    const grupos = new Map<any, any>(); for (const pt of parts) if (pt.gz && !grupos.has(pt.gz)) grupos.set(pt.gz, []);
+    if (!grupos.size) { out.no_soportado.push({ id: 'n' + o.id, nombre: A.nombreEntidades(['n' + o.id]), motivo: 'puerta «' + est + '»: en el juego queda fija (solo se abren las abatibles)' }); return null; }
+    const Mo = matrizObjeto(d), Mi = Mo.clone().invert(), ap = (+d.apertura || 0) * Math.PI / 180;
+    const corr = new Map<any, any>(), bis = new Map<any, any>();
+    for (const gz of grupos.keys()) {
+      const h = new T.Vector3(gz[0], 0, gz[1]);
+      corr.set(gz, new T.Matrix4().multiplyMatrices(Mo, new T.Matrix4().makeTranslation(h.x, h.y, h.z)).multiply(new T.Matrix4().makeRotationY(gz[2] * ap)).multiply(new T.Matrix4().makeTranslation(-h.x, -h.y, -h.z)).multiply(Mi));
+      bis.set(gz, trs(new T.Matrix4().multiplyMatrices(Mo, new T.Matrix4().makeTranslation(h.x, h.y, h.z))));
+    }
+    const marco = [];
+    parts.forEach((pt?, j?) => { const x = parteJSON(o, pt, mats, mp, out, pt.gz ? corr.get(pt.gz) : null); if (x) (pt.gz ? grupos.get(pt.gz) : marco).push(x); });
+    const hojas = [...grupos.entries()].map(([gz, partes]) => ({ p: bis.get(gz).p, q: bis.get(gz).q, sentido: -gz[2], tipo: TIPO_SONIDO[est] || '', partes }));
+    return hojas.length > 1 ? { marco, hojas, par: true } : { marco, hojas };
   }
   /* objeto con el comportamiento «puerta» (portón, hoja suelta…): bisagra en un lado de su caja, o dos hojas si es doble */
   function hojasGenericas(o?, parts?, mats?, mp?, out?, cp?) {

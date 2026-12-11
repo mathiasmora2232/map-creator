@@ -163,9 +163,14 @@
   /* (2.1) Puertas como las reales de las fotos (referencias/fotos_2026-10-30): hojas en un marco propio con la bisagra en x = 0 y la
      cara de fuera hacia +Z; luego se giran un poco sobre la bisagra (entreabiertas) y se llevan al hueco (x de -w/2 a w/2). */
   const ACERO = '#b8bcc0', ALU = '#c9ced3', VIDRIO = '#8fb3c9', NEGRO = '#202428';
-  function hojaGirada(partes?, xBis?, zBis?, ang?) {
-    const c = Math.cos(ang), s = Math.sin(ang);
-    return partes.map((p?) => { const x = p.p[0], z = p.p[2]; const q = Object.assign({}, p); q.p = [xBis + x * c + z * s, p.p[1], zBis - x * s + z * c]; q.r = [0, ang + ((p.r && p.r[1]) || 0), 0]; if (p.r && p.r[0]) q.r[0] = p.r[0]; return q; });
+  /* La hoja gira sobre la arista de su cara de fuera (x = 0, z = +grueso/2), como una bisagra de verdad: abierta, queda dentro del vano
+     sin meterse en la jamba ni en el tapajuntas. `gz` = [x, z, sentido] de ese eje (coordenadas del objeto): marca la pieza como HOJA.
+     Caminar gira solo esas, cada una sobre su eje (sentido −1: la hoja derecha de una doble); lo que no la lleva es marco y no se mueve
+     (caminar_pro.ts, aplicarPuerta; también juego_unity.ts). */
+  function hojaGirada(partes?, xBis?, zBis?, ang?, sg?) {
+    const tall = partes.reduce((m?, p?) => Math.max(m, p.s ? p.s[1] : 0), 0), t = partes.reduce((m?, p?) => (p.f === 'b' && p.s && p.s[1] >= tall / 2 ? Math.max(m, p.s[2]) : m), 0) / 2;
+    const c = Math.cos(ang), s = Math.sin(ang), gz = [xBis, zBis + t, sg || 1];
+    return partes.map((p?) => { const x = p.p[0], z = p.p[2] - t; const q = Object.assign({}, p); q.p = [xBis + x * c + z * s, p.p[1], zBis + t - x * s + z * c]; q.r = [0, ang + ((p.r && p.r[1]) || 0), 0]; if (p.r && p.r[0]) q.r[0] = p.r[0]; q.gz = gz; return q; });
   }
   function hojaMetal(w?, h?, col?, conPaneles?) {
     const t = 0.045, k = oscuro(col, 0.86), cl = oscuro(col, 1.1), a = [B(w / 2, h / 2, 0, w, h, t, col)];
@@ -185,7 +190,8 @@
     a.push(B(w - 0.075, yl, t / 2 + 0.004, 0.035, 0.035, 0.008, ACERO)); // bocallave
     return a;
   }
-  const bisagras = (h?, t?) => [0.22, h / 2, h - 0.22].map((y?) => Cy(0, y, 0, 0.022, 0.11, ACERO));
+  /* en el eje de giro (arista de la cara de fuera, ver hojaGirada), no en medio del canto: así no se meten en la jamba */
+  const bisagras = (h?, t?) => [0.22, h / 2, h - 0.22].map((y?) => Cy(0.012, y, t / 2, 0.022, 0.11, ACERO));
   /* (puertas) `abre`: ángulo de apertura en radianes (0 = cerrada, lo que se ve al colocarla) */
   /* vidrio y perfiles de cada modelo de ventana; '' es la de siempre (vidrio con parteluz) */
   function modeloVentana(m?, w?, h?, al?, g?, col?, hoja?) {
@@ -266,7 +272,7 @@
         for (const s of [1, -1]) { /* s = 1: hoja izquierda (bisagra en −w/2); s = −1: derecha, en espejo */
           const a = [B(s * wh / 2, h / 2, 0, wh - 0.004, h, t, col), B(s * (wh - 0.08), 1.0, t / 2 + 0.02, 0.025, 0.25, 0.02, '#c8a94a')];
           for (const [y0, y1] of [[0.2, 0.95], [1.15, h - 0.15]]) for (const sz of [-1, 1]) a.push(B(s * wh / 2, (y0 + y1) / 2, sz * (t / 2 + 0.002), wh * 0.62, y1 - y0, 0.004, k));
-          out.push(...hojaGirada(a, -s * w / 2, zb, s * ang)); }
+          out.push(...hojaGirada(a, -s * w / 2, zb, s * ang, s)); }
         return out;
       }
       case 'paneles': {
@@ -297,15 +303,13 @@
         return a;
       }
       case 'reja': {
-        const a = [], hh = h - 0.04;
-        for (const [xa, xb] of [[-w / 2, 0], [0, w / 2]]) {
-          const cx = (xa + xb) / 2, ww = xb - xa - 0.02;
-          a.push(B(cx, hh / 2 + 0.02, 0, ww, 0.05, 0.05, NEGRO, { }), B(xa + 0.035, hh / 2 + 0.02, 0, 0.05, hh, 0.05, NEGRO), B(xb - 0.035, hh / 2 + 0.02, 0, 0.05, hh, 0.05, NEGRO), B(cx, hh - 0.005, 0, ww, 0.05, 0.05, NEGRO), B(cx, 0.06, 0, ww, 0.05, 0.05, NEGRO));
-          const n = Math.max(2, Math.floor(ww / 0.12));
-          for (let i = 1; i < n; i++) a.push(B(xa + 0.01 + i * ww / n, hh / 2 + 0.02, 0, 0.02, hh - 0.08, 0.02, NEGRO));
-        }
-        a.push(B(-0.04, 1.05, 0.04, 0.05, 0.12, 0.03, '#8a8f94'));
-        return a;
+        /* dos hojas de barrotes, cada una con su bisagra en su lado (antes era una pieza fija y Caminar la giraba entera) */
+        const hh = h - 0.04, W = w / 2 - 0.01, a = [B(W / 2, hh / 2 + 0.02, 0, W, 0.05, 0.05, NEGRO), B(0.035, hh / 2 + 0.02, 0, 0.05, hh, 0.05, NEGRO), B(W - 0.035, hh / 2 + 0.02, 0, 0.05, hh, 0.05, NEGRO), B(W / 2, hh - 0.005, 0, W, 0.05, 0.05, NEGRO), B(W / 2, 0.06, 0, W, 0.05, 0.05, NEGRO)];
+        const n = Math.max(2, Math.floor(W / 0.12));
+        for (let i = 1; i < n; i++) a.push(B(i * W / n, hh / 2 + 0.02, 0, 0.02, hh - 0.08, 0.02, NEGRO));
+        const der = a.map((p?) => Object.assign({}, p, { p: [-p.p[0], p.p[1], p.p[2]] }));
+        a.push(B(W - 0.03, 1.05, 0.04, 0.05, 0.12, 0.03, '#8a8f94'));   /* cerrojo, en la hoja izquierda */
+        return hojaGirada(a, x0, 0, ang).concat(hojaGirada(der, w / 2, 0, -ang, -1));
       }
       case 'persiana': {
         const a = [B(0, h + 0.18, 0, w + 0.16, 0.36, 0.36, '#9aa1a8'), B(-w / 2 - 0.04, h / 2, 0, 0.06, h, 0.1, '#7d848b'), B(w / 2 + 0.04, h / 2, 0, 0.06, h, 0.1, '#7d848b')];
@@ -366,7 +370,7 @@
         else if (e.estilo === 'simple') { /* hoja de madera con dos tableros por cara, manija y bisagras (misma hoja de 4 cm que antes) */
           const ang = -apertura * Math.PI / 180, col2 = e.hoja || '#8b6a4a', t = 0.04, k = oscuro(col2, 0.84), hj = [B(w / 2, (h - 0.02) / 2, 0, w, h - 0.02, t, col2)];
           for (const sz of [-1, 1]) for (const [y0, y1] of [[0.12, 0.42], [0.5, 0.93]].map(([p, q]) => [p * h, q * h])) hj.push(B(w / 2, (y0 + y1) / 2, sz * (t / 2 + 0.003), w - 0.2, y1 - y0, 0.006, k));
-          a.push(...hojaGirada(hj.concat(manija(w, t, true, h), bisagras(h, t)), -w / 2, ang ? g / 2 : 0, ang)); }
+          a.push(...hojaGirada(hj.concat(manija(w, t, true, h), bisagras(h, t)), -w / 2, g / 2, ang)); }   /* en la cara, cerrada o abierta (antes saltaba del centro a la cara al abrir) */
         else { if (['vidrio_aluminio', 'corrediza', 'vidrio'].includes(e.estilo)) for (const p of a) p.c = '#c9ced3'; a.push(...hojasPuerta(e.estilo || 'metal_oficina', w, h, g, e.hoja, apertura * Math.PI / 180)); } /* cerradas por defecto; «Apertura» las muestra abiertas (las automáticas se animan con o.aperturaViva: puertas_auto.js) */
         return a;
       }

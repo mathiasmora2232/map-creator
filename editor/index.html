@@ -24,7 +24,7 @@
     <div class="seg seg-vista" role="group" aria-label="Tipo de vista">
       <button data-vista="3d" class="on" title="Vista 3D (tecla 4 = isométrica)">3D</button>
       <button data-vista="planta" title="Planta desde arriba (tecla 1)">Planta</button>
-      <button data-vista="caminar" title="Caminar en primera persona (tecla 5)"><span data-ic="caminar"></span>Caminar</button>
+      <button data-vista="caminar" title="Caminar en primera persona (tecla 5)" aria-label="Caminar"><span data-ic="caminar"></span><span class="lbl">Caminar</span></button>
     </div>
     <div class="grupo-btn">
       <button id="bDeshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><span data-ic="deshacer"></span></button>
@@ -33,11 +33,12 @@
     <span class="esp"></span>
     <span id="estado" class="estado carg" title=""><i></i><span>Conectando…</span></span>
     <button id="bContador" class="contador" title="Ver la lista de cambios">0 cambios</button>
-    <button id="bAtajos" title="Hoja de atajos (tecla ?)"><span data-ic="teclado"></span><span class="lbl">Atajos</span></button>
-    <button id="bAjustes" title="Ajustes"><span data-ic="ajustes"></span><span class="lbl">Ajustes</span></button>
+    <span class="cab-sep" aria-hidden="true"></span>
+    <button id="bAtajos" title="Hoja de atajos (tecla ?)" aria-label="Atajos"><span data-ic="teclado"></span><span class="lbl">Atajos</span></button>
+    <button id="bAjustes" title="Ajustes" aria-label="Ajustes"><span data-ic="ajustes"></span><span class="lbl">Ajustes</span></button>
     <button id="bTema" title="Tema claro u oscuro" aria-label="Cambiar tema"><span data-ic="tema"></span></button>
     <button id="bPanel" aria-expanded="true" title="Mostrar u ocultar los paneles (clic derecho: elegir paneles)" data-menu="menuPaneles"><span data-ic="panel"></span></button>
-    <button id="bExportar" class="prim" data-menu="menuExportar" title="Exportar e importar"><span class="lbl">Exportar</span><span data-ic="abajo"></span></button>
+    <button id="bExportar" class="prim" data-menu="menuExportar" title="Exportar e importar" aria-label="Exportar"><span data-ic="exportar" class="ic-corto"></span><span class="lbl">Exportar</span><span data-ic="abajo"></span></button>
   </header>
   <div id="cuerpo">
     <nav id="herramientas" aria-label="Herramientas"></nav>
@@ -138,8 +139,9 @@
             <ul id="catCats" class="cat-cats" aria-label="Categorías"></ul>
             <div class="cat-der">
               <div class="cat-barra">
-                <label class="buscador-ic"><span data-ic="buscar"></span><input type="search" id="catBuscar" placeholder="Buscar en el catálogo…" aria-label="Buscar en el catálogo" autocomplete="off"></label>
+                <label class="buscador-ic"><span data-ic="buscar"></span><input type="search" id="catBuscar" placeholder="Buscar…" aria-label="Buscar en el catálogo" autocomplete="off"></label>
                 <div class="chips" id="catFiltros" role="group" aria-label="Filtros"></div>
+                <select id="catFiltroSel" class="cat-filtro-sel" aria-label="Filtrar por tipo" title="Filtrar por tipo"></select>
                 <span class="esp"></span>
                 <div class="seg" role="group" aria-label="Vista del catálogo"><button data-a="cat-modo" data-v="rejilla" title="Rejilla" class="on"><span data-ic="rejilla"></span></button><button data-a="cat-modo" data-v="lista" title="Lista"><span data-ic="lista"></span></button></div>
                 <input type="range" id="catTam" min="70" max="150" step="5" value="96" aria-label="Tamaño de las tarjetas" title="Tamaño de las tarjetas">
@@ -357,6 +359,7 @@
 <script src="js/escena/jerarquia_pro.js"></script>
 <script src="js/mapa/terreno_pro.js"></script>
 <script src="js/mapa/terreno_procedural.js"></script>
+<script src="js/nucleo/teclas.js"></script>
 <script src="js/nucleo/productividad.js"></script>
 <script src="js/notas/notas_pro.js"></script>
 <script src="js/notas/notas_editor.js"></script>
@@ -375,5 +378,6 @@
 <script src="js/nucleo/asistente.js"></script>
 <script src="js/construccion/ordenar.js"></script>
 <script src="js/nucleo/fallos_editor.js"></script>
+<script src="js/nucleo/cabecera.js"></script>
 </body>
 </html>
