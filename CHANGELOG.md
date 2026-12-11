@@ -2,7 +2,25 @@
 
 Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 
-## [1.12.0] - 2026-12-10
+## [0.12.1] - 2026-12-11
+<!-- production: #90 #94 #95 · main: #86 #87 #88 #89 #91 #92 #93 -->
+### Agregado
+- **Página Novedades.** En Ayuda → Novedades ves lo que cambió en cada versión, con la fecha y las versiones que todavía no habías visto marcadas. La primera vez que entras después de una versión nueva aparece un aviso con lo principal, y el número de versión se ve en el pie del menú y de la portada.
+- **Publicar desde una conexión con IA, solo si tú lo permites.** Cada conexión (Claude, ChatGPT y otras) tiene la casilla «Puede publicar», apagada de inicio. Antes de publicar se revisa la ficha, la miniatura y el modelo, y si algo falta se explica qué. Cada publicación queda en el historial del asset.
+- **Personajes listos para Unity.** Al exportar eliges la calidad (alta, media o baja) y el personaje sale más liviano, con su color, como Humanoid, con las animaciones en bucle y cuatro nuevas: atacar, lanzar hechizo, recibir un golpe y morir. En la nueva pestaña Juego del creador pones su rol, clase y vida.
+- **Bajar al punto caminable.** Si pones una llave, un cofre o un enemigo en una ladera demasiado empinada, el editor te avisa y un botón de la pestaña Juego lo baja al sitio caminable más cercano.
+- **Aviso de paso estrecho.** El revisor de la construcción avisa cuando un objeto deja menos de 80 cm delante de una puerta, y el aviso también llega a Unity.
+- **Catálogo con mejores modelos.** Muebles de oficina y cocina, vegetación, vehículos y piezas de calle tienen un modelo nuevo más detallado, con acabados de madera, metal, tela o piedra y texturas con relieve. Lo que ya habías colocado no cambia hasta que pulses «Actualizar al modelo nuevo» en el inspector, y siempre puedes volver al anterior.
+- **Paredes con zócalo y cubiertas con textura.** Las paredes nuevas llevan un zócalo, el remate es opcional y las cubiertas de tejas o chapa se ven con su textura real.
+- **Herramientas de administración para la IA.** Los administradores pueden crear tokens de desarrollo que vencen, se revocan y se limitan por IP, para que una IA ayude a administrar la plataforma. Todo lo que hace queda en el registro de actividad.
+### Cambiado
+- **La versión pasa a 0.x.** Map Creator todavía es una base en construcción hacia la 1.0, así que su número pasa de 1.12 a 0.12. Las versiones anteriores conservan sus notas con el número nuevo (la 1.12.0 es ahora la 0.12.0).
+- **Mapas en Unity sin espejo.** El modelo del mapa ya llega a Unity con la misma orientación que en el editor. Si tenías scripts propios que corregían el espejo, hay que quitarles esa corrección.
+### Arreglado
+- **La barra de vida va aparte en Unity.** Se separa del modelo al exportar, también en los modelos guardados antes, y Unity la apaga al importar.
+- **Escaleras que no llegaban al piso.** El editor y el asistente las recolocan solas, y el revisor de la construcción marca las que quedan con hueco, con un botón «Arreglar».
+
+## [0.12.0] - 2026-12-10
 <!-- production: #82 #83 #85 · main: #78 #81 #84 -->
 ### Agregado
 - **Armas, vehículos y otros objetos utilizables.** Ahora se distinguen los objetos de decoración de los que se usan en el juego (armas, vehículos, herramientas, llaves, consumibles y recogibles), cada uno con sus datos: daño, munición, asientos, velocidad y más. Se editan en la nueva pestaña Juego del inspector o con el botón «Uso en el juego» del creador, y se pueden filtrar en Mis assets, la Biblioteca y el editor.
@@ -17,7 +35,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **El editor respeta siempre el permiso de exportar.** Sin ese permiso, el botón Exportar ya no aparece ni por un momento y tampoco se puede exportar desde otros menús.
 - **El panel en el móvil.** Una tabla ancha ya no estira toda la página.
 
-## [1.11.0] - 2026-12-10
+## [0.11.0] - 2026-12-10
 <!-- production: #79 #80 · main: #75 #76 #77 -->
 ### Agregado
 - **Conectar con Claude en un clic.** En Cuenta → Conexiones, el botón abre claude.ai con el conector de Map Creator ya rellenado: solo hay que pulsar Añadir, Conectar y Aceptar. También está el comando listo para copiar en Claude Code, sin token.
@@ -29,7 +47,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Avisos más claros.** Al borrar un objeto de un grupo de dos se avisa que el grupo se deshace, y un estilo de puerta desconocido muestra la lista de los válidos.
 - **Partir paredes dentro de un grupo.** Con «Puntos de pared» activo, el doble clic parte la pared aunque esté agrupada.
 
-## [1.10.0] - 2026-12-10
+## [0.10.0] - 2026-12-10
 <!-- production: #71 #74 · main: #70 #72 #73 -->
 ### Agregado
 - **Todo lo que guardas se puede deshacer desde el historial.** Los cambios hechos en el editor, a mano o con su asistente, quedan en el historial junto con los de las conexiones externas.
@@ -41,7 +59,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Asas en muros finos y modelos.** La esquina de un muro fino ya no agarra la de atrás, y las asas siguen al modelo cuando cambia de tamaño.
 - **Revisión y copias más acertadas.** El revisor clasifica los objetos por su tipo y no por su nombre, analiza lo construido, no avisa de uniones normales entre muros y torres, y actualizar una copia de pieza ya no pierde sus cambios.
 
-## [1.9.1] - 2026-12-10
+## [0.9.1] - 2026-12-10
 <!-- production: #67 #69 · main: #66 #68 -->
 ### Arreglado
 - **Exportar a Unity sin cajas ni colores raros.** Se espera a que carguen todos los modelos antes de exportar (y se avisa de los que faltan), los colores salen bien y las texturas de suelos y terreno se conservan.
@@ -49,7 +67,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Importación en Unity más limpia.** Las colisiones se ponen solo donde hacen falta, las barras de vida dibujadas se apagan, los datos de juego llegan como campos y hay avisos para llaves o enemigos en laderas muy empinadas.
 - **Personajes vuelve a abrir.** Ya no muestra «El motor es de otra versión: recarga la página».
 
-## [1.9.0] - 2026-12-10
+## [0.9.0] - 2026-12-10
 <!-- production: #60 #61 #63 #65 · main: #58 #59 #62 #64 -->
 ### Agregado
 - **Portada nueva.** Con video y capturas reales, las funciones principales, preguntas frecuentes y modo oscuro. El botón «Pedir acceso» envía una solicitud que los administradores ven en Administración → Solicitudes.
@@ -62,7 +80,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 ### Arreglado
 - **Conectar desde claude.ai.** Ya no aparece «Permission denied» tras aceptar ni «Origen no permitido» al pulsar Aceptar.
 
-## [1.8.0] - 2026-12-09
+## [0.8.0] - 2026-12-09
 <!-- production: #56 #57 · main: #54 #55 -->
 ### Agregado
 - **Editar paredes por puntos.** Con Tab en una pared puedes mover sus extremos, partirla con doble clic, curvarla arrastrando el cubo verde y quitar un punto con Supr; las paredes unidas, el piso y el techo la siguen.
@@ -70,7 +88,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 ### Seguridad
 - **Las conexiones externas respetan los permisos.** El conector y el chat del panel solo dejan hacer lo que permite cada sección de la cuenta, y todo lo que cambian queda en el registro de actividad.
 
-## [1.7.0] - 2026-12-09
+## [0.7.0] - 2026-12-09
 <!-- production: #53 · main: #51 #52 -->
 ### Agregado
 - **Escalar por un lado.** En el modo Escalar (K) hay asas en caras y esquinas: el lado opuesto queda fijo, Alt escala desde el centro, Mayús de forma proporcional, y puedes escribir la medida (por ejemplo «+20») y pulsar Enter. Incluye el panel «Tamaño por lado».
@@ -82,7 +100,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Losas y plataformas con textura** se eligen otra vez con un clic.
 - **Pantallas de laptop.** El menú Exportar, el menú del clic derecho, la barra lateral, el botón «Nuevo mapa» y las tarjetas de mapas ya no se aplastan ni se salen de la pantalla.
 
-## [1.6.0] - 2026-12-09
+## [0.6.0] - 2026-12-09
 <!-- production: #48 #49 #50 · main: #45 #46 #47 -->
 ### Agregado
 - **Piezas reutilizables.** Guarda una selección como pieza, insértala con vista previa y sus copias quedan enlazadas: si cambias la pieza, puedes actualizarlas todas. Se administran en el panel → Piezas y también funcionan en el creador; el asistente las reutiliza antes de construir de cero.
@@ -93,7 +111,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Creador de personajes.** Personas realistas con cuerpo, cara, colores, peinados, barbas, ropa y accesorios, un botón «Al azar» y cinco animaciones. Se guardan con historial, se exportan a GLB, FBX y Unity, y se llevan a un mapa, donde se mueven animados.
 - **El asistente crea juegos y personajes.** Puede armar juegos y crear o cambiar personajes, pero nunca publica nada.
 
-## [1.5.0] - 2026-12-09
+## [0.5.0] - 2026-12-09
 <!-- production: #43 #44 · main: #39 #41 -->
 ### Agregado
 - **Escaleras nuevas.** Eliges un estilo (madera, caracol, castillo, industrial y más), haces clic en la salida y en la llegada, y la escalera siempre sale cómoda y posible. Si no cabe, te propone las formas que sí caben; las barandas se eligen por lado.
@@ -107,7 +125,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 ### Arreglado
 - **Caminar sobre terreno con relieve.** Ya no se camina bajo tierra y se suben bien las escaleras y rampas apoyadas en lomas, incluidos los escalones altos.
 
-## [1.4.0] - 2026-12-09
+## [0.4.0] - 2026-12-09
 <!-- production: #42 · main: #40 -->
 ### Agregado
 - **Panel de administración.** Roles de administrador, editor y solo lectura, más permisos por sección (mapas, biblioteca, assets, juegos, personajes, exportar, conexiones y asistente).
@@ -118,14 +136,14 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Sesiones más seguras.** La sesión se renueva sola y se cierra tras 2 horas sin uso, o tras 7 días si eliges «Mantener sesión 7 días». Puedes ver y cerrar tus sesiones abiertas y revisar tus inicios de sesión.
 - **Límite de intentos al entrar.** Se frenan los intentos repetidos de adivinar contraseñas. Con esta versión todos tuvieron que volver a entrar una vez.
 
-## [1.3.1] - 2026-12-09
+## [0.3.1] - 2026-12-09
 <!-- production: #38 · main: #36 -->
 ### Arreglado
 - **Los techos se ven en Caminar.** En primera persona los techos se muestran siempre; «Ocultar techos» (T) queda como opción y se recuerda.
 - **Habitaciones sin 0 m².** Las habitaciones que hace el asistente muestran su superficie real, y sus paredes se juntan solas cuando casi se tocan.
 - **El revisor avisa de habitaciones abiertas.** Detecta habitaciones sin superficie y paredes que no llegan a cerrar.
 
-## [1.3.0] - 2026-12-09
+## [0.3.0] - 2026-12-09
 <!-- production: #33 #37 · main: #32 #34 #35 -->
 ### Agregado
 - **Proponer mejoras.** Pide «mejora este mapa» y el asistente muestra una lista priorizada con casillas y un botón «Ver»; solo aplica lo que eliges y se puede deshacer. Funciona en el editor, el panel y el creador.
@@ -134,7 +152,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 ### Cambiado
 - **Menú Exportar más claro.** Una línea por destino; si algo falla, ofrece el GLB de siempre.
 
-## [1.2.0] - 2026-12-08
+## [0.2.0] - 2026-12-08
 <!-- production: #29 #30 · main: #28 #31 -->
 ### Agregado
 - **Versiones en vez de duplicados.** Pedirle al asistente que mejore un asset cambia ese mismo asset y guarda una versión. En Mis assets → Historial ves cada versión con su miniatura y puedes volver a cualquiera.
@@ -147,7 +165,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Minimapa real.** Ahora es una foto desde arriba con texturas, materiales y modelos, con el norte arriba, también en Caminar.
 - **Encargos que se quedaban esperando al editor.** Ya siguen solos cuando la pestaña termina lo anterior.
 
-## [1.1.0] - 2026-12-04
+## [0.1.0] - 2026-12-04
 <!-- production: #26 · main: #24 -->
 ### Agregado
 - **El asistente sigue trabajando aunque cierres la pestaña.** El trabajo continúa si cambias de página o se corta la conexión, y al volver ves lo que ya hizo y cómo sigue en vivo.
@@ -155,7 +173,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **Topes por mensaje.** Cada mensaje tiene un límite de pasos y de gasto; al llegar, el asistente se detiene y basta con escribirle «sigue».
 - **Se recupera solo.** Si la IA está saturada reintenta sola, y si algo falla muestra un mensaje claro con Reintentar. Funciona igual en el editor, el panel y el creador.
 
-## [1.0.1] - 2026-12-04
+## [0.0.1] - 2026-12-04
 <!-- production: #22 #25 · main: #23 #27 -->
 ### Arreglado
 - **Conversaciones viejas con el asistente.** Vuelven a funcionar después de una actualización en lugar de dar error.
@@ -163,7 +181,7 @@ Lo que cambia en Map Creator en cada versión, de la más nueva a la más vieja.
 - **El asistente del editor ya no se corta** con «se agotó el tiempo» en tareas largas, y los errores se explican con un texto claro.
 - **Enlaces de los assets.** Llevan a Mis assets con el asset marcado, y al salir del creador vuelves a donde estabas.
 
-## [1.0.0] - 2026-12-04
+## [0.0.0] - 2026-12-04
 <!-- production: #21 · main: #18 #19 #20 -->
 ### Agregado
 - **Asistente más realista.** Burbuja flotante, modelos más realistas, medidas exactas y un revisor automático que corrige antes de terminar.

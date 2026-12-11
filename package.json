@@ -1,7 +1,7 @@
 {
   "name": "map-creator",
   "private": true,
-  "version": "2.0.0",
+  "version": "0.12.1",
   "description": "Map Creator: sitio y editor en TypeScript (compilado con esbuild, tipos comprobados con tsc)",
   "type": "module",
   "scripts": {

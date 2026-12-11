@@ -358,6 +358,7 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   para usuarios). La leen `api/app/novedades.py` (`/api/salud`, `/api/novedades`) y su gemela `leer` de `scripts/novedades.mjs`: si
   cambias una, cambia la otra (`prueba_novedades.py` las compara). Panel: `sitio/src/panel/vistas/novedades.ts` (página, aviso, punto rojo,
   versión del pie). Guía y flujo de publicación en `docs/VERSIONES.md`.
+- Números 0.x hasta la 1.0 (lanzamientos quincenales 0.13, 0.14…; parches solo con arreglos); `package.json` lleva el mismo número.
 - Antes de cada PR a `production`: `npm run novedades` (borrador desde los PRs de `main` que faltan), revisarlo y quitar la marca
   «borrador». El flujo `version.yml` frena el PR si la versión no sube. El reporte a StellarCode está preparado en `deploy.yml`.
 
