@@ -19,7 +19,7 @@ pub mod textura;
 pub use nucleo::crc32;
 
 /// Versión de la interfaz: el editor comprueba que coincide antes de usar el motor.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 #[no_mangle]
 pub extern "C" fn version() -> u32 {
@@ -191,8 +191,8 @@ pub unsafe extern "C" fn textura_generar(tam: usize, semilla: u32, tipo: u32) ->
     lado
 }
 
-/// Genera la textura de un material de suelo (`tipo`: 2 tierra, 3 césped, 4 roca, 5 adoquín, 6 madera, 7 arena, 8 grava, 9 nieve,
-/// 10 losas) con el tono `rgb` (0xRRGGBB): color con la rugosidad en el alfa y normales. Devuelve el tamaño real, o 0 si el tipo no existe.
+/// Genera la textura de un material (`tipo`: 2 tierra, 3 césped, 4 roca, 5 adoquín, 6 madera, 7 arena, 8 grava, 9 nieve,
+/// 10 losas, 11 ladrillo, 12 bloque, 13 enlucido, 14 hormigón, 15 tejas, 16 chapa, 17 metal cepillado, 18 tela, 19 veta de mueble) con el tono `rgb` (0xRRGGBB): color con la rugosidad en el alfa y normales. Devuelve el tamaño real, o 0 si el tipo no existe.
 ///
 /// # Safety
 /// Solo desde el hilo del editor (el módulo WASM no tiene hilos): lee o cambia el último resultado guardado.

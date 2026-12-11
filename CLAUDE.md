@@ -246,6 +246,24 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
 - **Pruebas.** `cargo test`, `api/pruebas/prueba_componentes.py` (con `puerta`), `node sitio/pruebas/prueba_componentes.mjs` y
   `node editor/pruebas/prueba_efectos_nav.mjs <url> [capturas]` (editor y creador).
 
+## Catálogo mejorado (modelos de fábrica v2)
+
+- Inventario y estado en `docs/CATALOGO.md`; capturas de antes y después con `node editor/pruebas/prueba_catalogo_nav.mjs <url> <carpeta> [filtro]`
+  (también comprueba que la v2 cabe en la huella de la v1, Actualizar/Volver y una caja de colisión por objeto v2 en Godot).
+- Versión del modelo en `datos.mv`: `catalogo/catalogo_v2.ts` pone `mv: 2` en las fichas de `OO.ITEMS` (de ahí lo toman Colocar, el asistente y
+  el MCP por `catalogo_items.json`) y dibuja la v2 solo si el objeto la pide. **Nunca cambies lo ya colocado sin `mv`**: sigue en v1 hasta
+  «Actualizar al modelo nuevo» (`catalogo/actualizar_modelos.ts`, inspector y «Actualizar todo el mapa»). Cada v2 pasa por `encajar` (cabe en
+  la caja de la ficha). Las mallas reales del juego (`OOModelos`) mandan sobre la v2. `localStorage['oo-catalogo-v1']='1'` dibuja todo como antes.
+- Acabados PBR (`apariencia/acabados.ts`, `OOAcabados`): pieza con `a: 'madera'|'metal'|…` → malla instanciada `'<base>@<a>'` con textura del
+  motor de 1024 px (generada en segundo plano: material liso provisional hasta tenerla) y canto suave en el sombreado; `bv: true` = canto suave
+  sin textura (`boxB`). Paredes, cubiertas y fundaciones lo toman solos de su material (`deObra`). Calidad «baja» lo apaga. Exportar no cambia:
+  las piezas son las mismas con su color. Texturas nuevas del motor (`textura.rs`): ladrillo, bloque, enlucido, hormigón, tejas, chapa, metal,
+  tela y veta (11–19).
+- Paredes nuevas con zócalo de 10 cm (`params.pared`) y remate opcional (`datos.remate`, `revestimientos.ts`). Cubierta con forma sin color
+  pedido → el de su cubierta (gemelas: `datos_losa` de `plataforma.py` y `construir` de `asistente.ts`).
+- Modelos de sistema de la Biblioteca (`api/biblioteca/*.glb`): `sincronizar_sistema` guarda una versión fija (`asset_versiones`) cada vez
+  que cambia el archivo; prueba `api/pruebas/prueba_sistema_versiones.py` (dentro del contenedor).
+
 ## Rendimiento del editor
 
 - Medición y decisiones en `docs/RENDIMIENTO.md`; prueba `node editor/pruebas/prueba_rendimiento.mjs <url> [carpeta] [salida.json]` (escena grande

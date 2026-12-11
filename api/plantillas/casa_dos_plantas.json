@@ -432,7 +432,9 @@
 "manual": true
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -487,7 +489,9 @@
 "manual": true
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -542,7 +546,9 @@
 "manual": true
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -597,7 +603,9 @@
 "manual": true
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -738,7 +746,9 @@
 "tipo": "fundacion"
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1214,7 +1224,9 @@
 "tipo": "fundacion"
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1269,7 +1281,9 @@
 "tipo": "fundacion"
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1324,7 +1338,9 @@
 "tipo": "fundacion"
 },
 "edificio": "n-u-casa-de-dos-plantas-mwcuy0rs562o6k0",
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1531,7 +1547,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1560,7 +1577,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1589,7 +1607,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1618,7 +1637,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",

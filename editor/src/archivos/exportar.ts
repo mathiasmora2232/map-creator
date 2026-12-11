@@ -372,7 +372,11 @@
       const conCol = props.colision;
       if (ent.tipo === 'nuevo') {
         const o = E.nuevos().get(ent.keys[0].slice(1)); if (!o) continue; const b = A.tipoBase(o.tipo);
-        if (conCol !== false && !['nota', 'luz', 'habitacion', 'calle', 'techo', 'cartel'].includes(b)) for (const m4 of A.matricesEntidad(ent.keys[0])) cuerpo(A.nombreEntidades(ent.keys), m4, 'b', `metadata/oo_key = ${cadenaGd(ent.keys[0])}\n`);
+        const v = window.OO && OO.versionDe ? OO.versionDe(o) : null;
+        if (conCol !== false && v && v.tiene >= 2) { /* modelos del catálogo v2: una caja con su medida (la misma huella que la v1), no una por pieza */
+          const d = o.datos || {}, sx = +d.sx || 1, sy = +d.sy || 1, sz = +d.sz || 1;
+          cuerpo(A.nombreEntidades(ent.keys), A.matrizObjeto(d, new T.Matrix4()).multiply(new T.Matrix4().makeTranslation(0, sy / 2, 0)).multiply(new T.Matrix4().makeScale(sx, sy, sz)), 'b', `metadata/oo_key = ${cadenaGd(ent.keys[0])}\n`);
+        } else if (conCol !== false && !['nota', 'luz', 'habitacion', 'calle', 'techo', 'cartel'].includes(b)) for (const m4 of A.matricesEntidad(ent.keys[0])) cuerpo(A.nombreEntidades(ent.keys), m4, 'b', `metadata/oo_key = ${cadenaGd(ent.keys[0])}\n`);
       } else {
         for (const k of ent.keys) { const z = A.P[+k.slice(1)]; const col = conCol == null ? (z.fl & 1) || z.cat === 'col' : conCol; if (!col || z.cat === 'luz' || z.cat === 'txt') continue; for (const m4 of A.matricesEntidad(k)) cuerpo((z.nom || 'pieza'), m4, /^cyl/.test(z.mesh) ? 'c' : 'b', `metadata/oo_ref = ${+k.slice(1)}\n`); }
       }

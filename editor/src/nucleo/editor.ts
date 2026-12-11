@@ -160,7 +160,7 @@ let grupoDe = new Map<any, any>();
 let solapeSel = false;
 let escBase = null, escUniforme = true; /* (editor v2) escala del inspector: tamaño de la selección al elegirla y candado de escala uniforme */
 const params = {
-  pared: { sy: 2.6, sz: 0.2, material: 'bloque', color: MATERIALES.bloque.c, preset: '' },
+  pared: { sy: 2.6, sz: 0.2, material: 'bloque', color: MATERIALES.bloque.c, preset: '', zocalo: 0.1, colorZocalo: '#4a4440' },   /* (catálogo mejorado) las paredes nuevas llevan zócalo de 10 cm (se cambia o se quita en el inspector) */
   habitacion: { modo: 'rect', material: 'baldosa', color: MATERIALES.baldosa.c, alto: 2.6, grosor: 0.2, matmuro: 'bloque', colormuro: MATERIALES.bloque.c, pisos: 1 },
   puerta: { estilo: 'metal_oficina', sx: 0.9, sy: 2.1, color: '#5d666b', hoja: '#4a555a' },
   ventana: { sx: 1.2, sy: 1.0, alfeizar: 1.0, color: '#3d7fbf' },
@@ -273,8 +273,18 @@ const inclinable = (k?) => k[0] === 'p' || (nuevos.get(k.slice(1)) && !SIN_INCL.
 const qDatos = (d?) => new Q4().setFromEuler(new THREE.Euler((+d.incX || 0) * DEG, (+d.giroY || 0) * DEG, (+d.incZ || 0) * DEG, 'YXZ'));
 const eulerDe = (q?) => new THREE.Euler().setFromQuaternion(q, 'YXZ');
 
+/* (catálogo mejorado) mallas con acabado PBR «<base>@<acabado>» y cajas lisas con bisel «boxB» (apariencia/acabados.ts): se crean al
+   vuelo la primera vez que una pieza las pide */
+const baseMalla = (k?: string): string => String(k).split('@')[0];
+function defMalla(nombre?) {
+  if (DEFM[nombre]) return DEFM[nombre];
+  if (nombre === 'boxB') return [geoBox, () => (window.OOAcabados ? OOAcabados.materialLiso() : mkO())];
+  const [b, a] = String(nombre).split('@'), g = b === 'sph' ? geoSph : b === 'cylO' ? geoCyl : geoBox;
+  return [g, () => (window.OOAcabados ? OOAcabados.material(a, b === 'boxO') : mkO())];
+}
+function asegurarMalla(k?) { if (!M[k]) { const cap = 4000; M[k] = { mesh: crearMalla(k, cap), base: 0, cap, used: 0, owner: new Array(cap), bb: new Float32Array(cap * 6) }; } return M[k]; }
 function crearMalla(nombre?, cap?) {
-  const [g, mf] = DEFM[nombre];
+  const [g, mf] = defMalla(nombre);
   const mesh = new THREE.InstancedMesh(g, mf(), cap);
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -469,7 +479,7 @@ function matrizPieza(i?, out?) {
 }
 function escribirInst(k?, s?, mat?, color?, key?, cortar?) {
   const m = M[k]; _m3.copy(mat);
-  ponerMat(m, s, (!cortar || k === 'sph' || k === 'luz' || cortarMatriz(_m3)) ? _m3 : CERO);
+  const kb = baseMalla(k); ponerMat(m, s, (!cortar || kb === 'sph' || kb === 'luz' || cortarMatriz(_m3)) ? _m3 : CERO);
   if (instOcultas.has(key)) { (m.ocultas || (m.ocultas = new Map<number, any>())).set(s, _m3.clone()); m.mesh.setMatrixAt(s, CERO); } /* (editor v2) la dibuja otro módulo (material propio, sombras por objeto); se sigue pudiendo elegir: pickRayo usa la matriz guardada */
   else if (m.ocultas) m.ocultas.delete(s);
   _c.copy(color); if (selSet.has(key)) _c.lerp(solapeSel ? new THREE.Color('#e53935') : RESALTE, 0.55);
@@ -485,11 +495,19 @@ function escribirPieza(i?) {
   else { matrizPieza(i, _m); escribirInst(z.mesh, z.slot, _m, z.c, key, true); }
   if (z.cortes) for (const ct of z.cortes) { if (vis) escribirInst(ct.k, ct.s, ct.m, z.c, key, true); else { ponerMat(M[ct.k], ct.s, CERO); } }
 }
-function mallaDe(pt?) { if (pt.oculta) return 'boxH'; /* (2.1) caja invisible que viste modelos_juego.js */ if (pt.f === 's') return 'sph'; if (pt.f === 'l') return 'luz'; if (pt.f === 'c') return pt.t ? 'cylT' : 'cylO'; return pt.t ? 'boxT' : 'boxO'; }
+function mallaDe(pt?) {
+  if (pt.oculta) return 'boxH'; /* (2.1) caja invisible que viste modelos_juego.js */ if (pt.f === 'l') return 'luz';
+  const b = pt.f === 's' ? 'sph' : pt.f === 'c' ? (pt.t ? 'cylT' : 'cylO') : (pt.t ? 'boxT' : 'boxO');
+  if (pt.t) return b;
+  if (pt.a && window.OOAcabados && OOAcabados.activo(pt.a)) return b + '@' + pt.a;   /* (catálogo mejorado) acabado PBR */
+  if (pt.bv && b === 'boxO' && AJ.calidad !== 'baja') return 'boxB';                  /* caja lisa con canto suave */
+  return b;
+}
 function matrizObjeto(e?, out?) { _v.set(+e.x || 0, +e.y || 0, +e.z || 0); _q.copy(qDatos(e)); _s.set(1, 1, 1); return out.compose(_v, _q, _s); }
 const _pmLocal = new M4();   /* temporal: una matriz nueva por pieza en vez de dos */
 function partesMundo(o?) {
   let parts; try { parts = construir(o); } catch (err) { console.warn(err); parts = [OO.B(0, 0.5, 0, 1, 1, 1, '#ff00ff')]; }
+  if (window.OOAcabados) for (const pt of parts) { if (pt.a || pt.t || pt.f === 't' || pt.f === 'l') continue; const ac = OOAcabados.deObra(o, pt); if (ac) pt.a = ac; } /* (catálogo mejorado) paredes de ladrillo, bloque… */
   const Mo = matrizObjeto(o.datos, new M4());
   const lq = new Q4(), lp = new V3(), lsz = new V3();
   for (const pt of parts) {
@@ -584,9 +602,10 @@ function renderTodoReal() {
   const need = { boxH: 0, boxO: 0, boxT: 0, sph: 0, cylO: 0, cylT: 0, luz: 0 };
   for (let i = 0; i < N; i++) P[i].cortes = null;
   for (const [i, info] of huecosOrig) { if (P[i].del) continue; P[i].cortes = partesCorteOriginal(i, info); need[P[i].mesh] += P[i].cortes.length; }
-  for (const o of nuevos.values()) { o.partes = visibleNuevo(o) ? partesMundo(o) : []; for (const pt of o.partes) if (!sinInst(pt)) need[mallaDe(pt)]++; }
+  for (const o of nuevos.values()) { o.partes = visibleNuevo(o) ? partesMundo(o) : []; for (const pt of o.partes) if (!sinInst(pt)) { const k = mallaDe(pt); need[k] = (need[k] || 0) + 1; } }
   const marcasN = verNotas ? notasMarcas : []; need.sph += marcasN.length;
-  for (const k in M) { const m = M[k]; const total = m.base + need[k]; if (total > m.cap) recrearMalla(k, total + 4000); m.used = m.base; }
+  for (const k in need) if (need[k]) asegurarMalla(k);
+  for (const k in M) { const m = M[k]; const total = m.base + (need[k] || 0); if (total > m.cap) recrearMalla(k, total + 4000); m.used = m.base; }
   for (let i = 0; i < N; i++) if (P[i].cortes) for (const ct of P[i].cortes) ct.s = M[ct.k].used++;
   for (let i = 0; i < N; i++) escribirPieza(i);
   for (const o of nuevos.values()) {
@@ -805,7 +824,7 @@ function recomputeParcial(lista?) {
     if (!igual) {
       for (const [k, s] of o.slots) { ponerMat(M[k], s, CERO); M[k].owner[s] = undefined; }
       const need = {}; for (const pt of inst) { const k = mallaDe(pt); need[k] = (need[k] || 0) + 1; }
-      for (const k in need) if (M[k].used + need[k] > M[k].cap) { renderTodo(); return trasParcial(), true; } /* sin sitio: renderTodo compacta */
+      for (const k in need) if (!M[k] || M[k].used + need[k] > M[k].cap) { renderTodo(); return trasParcial(), true; } /* sin sitio (o malla de acabado nueva): renderTodo compacta */
       o.slots = inst.map((pt?) => { const k = mallaDe(pt); return [k, M[k].used++]; });
     }
     inst.forEach((pt?, j?) => escribirInst(o.slots[j][0], o.slots[j][1], pt.m, new THREE.Color(pt.c || '#cccccc'), 'n' + o.id, true));
@@ -1383,10 +1402,10 @@ function pickRayo(r?, opts?) {
     if (best && t0 > best.t) break;
     const m = M[k]; const mo = m.ocultas && instOcultas.has(m.owner[s]) ? m.ocultas.get(s) : null; if (mo) _m2.copy(mo); else m.mesh.getMatrixAt(s, _m2); _ri.copy(_m2).invert();
     _ro.copy(o).applyMatrix4(_ri); _rp.copy(o).add(d).applyMatrix4(_ri); _rd.subVectors(_rp, _ro);
-    const h = (k === 'sph' || k === 'luz') ? rayoEsferaUnidad(_ro, _rd) : rayoCajaUnidad(_ro, _rd);
+    const kb = baseMalla(k), h = (kb === 'sph' || kb === 'luz') ? rayoEsferaUnidad(_ro, _rd) : rayoCajaUnidad(_ro, _rd);
     if (!h) continue;
     const py = o.y + d.y * h.t; if (py > clip.constant + 0.01) continue;
-    if (!best || h.t < best.t) best = { t: h.t, key: m.owner[s], malla: k, slot: s, nLocal: h.n, mat: _m2.clone() };
+    if (!best || h.t < best.t) best = { t: h.t, key: m.owner[s], malla: kb, slot: s, nLocal: h.n, mat: _m2.clone() };
   }
   const extra = []; grupoFormas.children.forEach((c?) => { if (c.visible) extra.push(c); }); grupoTextos.children.forEach((c?) => { if (c.visible) extra.push(c); });
   if (extra.length) {
@@ -1489,7 +1508,7 @@ function punto3D(p?, color?) { const m = new THREE.Mesh(geoSph, new THREE.MeshBa
 let etqVivas = [];
 /* pared */
 let paredEst = null;
-function datosMuro(a?, b?) { const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz); const pr = params.pared; return { x: (a.x + b.x) / 2, y: a.y, z: (a.z + b.z) / 2, giroY: Math.atan2(-dz, dx) / DEG, sx: Math.max(0.05, L), sy: pr.sy, sz: pr.sz, material: pr.material, color: pr.color, preset: pr.preset || undefined }; }
+function datosMuro(a?, b?) { const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz); const pr = params.pared; return { x: (a.x + b.x) / 2, y: a.y, z: (a.z + b.z) / 2, giroY: Math.atan2(-dz, dx) / DEG, sx: Math.max(0.05, L), sy: pr.sy, sz: pr.sz, material: pr.material, color: pr.color, preset: pr.preset || undefined, ...(!pr.preset && +pr.zocalo > 0 ? { zocalo: pr.zocalo, colorZocalo: pr.colorZocalo || '#4a4440' } : {}) }; }
 function angTxt(a?, b?) { let g = Math.atan2(-(b.z - a.z), b.x - a.x) / DEG; if (g < 0) g += 360; return fmt(g, 1) + '°'; }
 let medidaTecleada = '';
 function aplicarMedidaTecleada() {
@@ -3420,7 +3439,7 @@ Object.assign(window.OOEditor, {
     efectivos, guardar, guardarCol, guardarColPaso, docsBorrar, crearNuevo, docNuevo, docActualizado, nuevoId, limpiarDatos, plantillas, pegarPlantillas, partesSeleccion, itemPorId, itemsCategoria, miniatura, iniciarColocar,
     seleccionar, ponerHerramienta, pista, renderTodo: () => { if (D) renderTodo(); }, recompute, renderPanel, renderSecciones, renderCapas, renderCatalogo, mostrarTab, encuadrarCaja, cajaEntidades, cajaEntidad, matricesEntidad, partesMundo, estadoEnt, ponerEstado, existe, visible, seleccionable,
     confirmarEdicion, abrirModal, cerrarModal, confirmar, puntoPlano, puntoSuelo, pickEvento, inferir, ocultarInferencia, mostrarPrevia, limpiarPrevia, ponerVista, vistaRapida, todoElMapa, aplicarFondo, aplicarAjustes, guardarAjustes, ponerAjuste,
-    propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, marcarCam: () => { sucioCam = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },
+    matrizObjeto, propsDe, leerProps, guardarProps, objetivoProps, capasLista, capaDeNuevo, capaInfo, marcarActualizado, marcar: () => { sucio = true; }, marcarCam: () => { sucioCam = true; }, pintarEntidad, calcoSatelitalCon, nuevoCalcoSatelital, cargarMapa: () => cargarMapa(mapa), get mapa() { return mapa; },
     ponerSecOn: (j?, v?) => { secOn[j] = v; renderSecciones(); renderTodo(); }, ponerSecLock: (j?, v?) => { secLock[j] = v; renderSecciones(); if (v) seleccionar(sel.filter(seleccionable)); },
     ocultar: (keys?, v?) => { for (const k of keys) { if (v) ocultos.add(k); else ocultos.delete(k); } $('#bOcultos').hidden = !ocultos.size; renderTodo(); },
     ponerCapaActiva: (n?) => { capaActiva = n; ls('oo-editor-capa', n); renderCapas(); }, guardarCapa, ponerVerCol: (v?) => { verCol = v; $('#verCol').checked = v; renderTodo(); }, ponerVerLuces: (v?) => { verLuces = v; $('#verLuces').checked = v; renderTodo(); }, ponerVerNotas: (v?) => { verNotas = v; $('#verNotas').checked = v; renderTodo(); },

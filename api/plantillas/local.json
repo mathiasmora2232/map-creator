@@ -417,7 +417,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -470,7 +472,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -523,7 +527,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -576,7 +582,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -785,7 +793,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -814,7 +823,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -843,7 +853,8 @@
 "sz": 0.5,
 "color": "#9a958c",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -872,7 +883,8 @@
 "sz": 0.55,
 "color": "#3a6b45",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",

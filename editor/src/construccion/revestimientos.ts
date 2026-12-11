@@ -18,13 +18,15 @@
 
   /* ---------- paredes: zócalo y revestimiento por cara ---------- */
   function muro(e?, parts?, o?) {
-    const z = +e.zocalo || 0; if (!(z > 0) && !(e.revA && e.revA.material) && !(e.revB && e.revB.material)) return parts;
+    const z = +e.zocalo || 0; if (!(z > 0) && !e.remate && !(e.revA && e.revA.material) && !(e.revB && e.revB.material)) return parts;
     if (+e.curva) return parts;
     const L = +e.sx || 0, ext = (o && o.ext) || [0, 0], x0 = -L / 2 - ext[0], x1 = L / 2 + ext[1], H = +e.sy || 2.6, G = +e.sz || 0.2, hs = (o && o.huecos) || [];
     const out = parts.slice();
-    const cara = (lado?, alto?, col?, t?, mat?) => { for (const p of OO.tramos(x0, x1, 0, Math.min(H, alto), t, hs, col, false)) { p.p[2] = lado * (G / 2 + t / 2 + 0.001); if (mat) p.mat = mat; out.push(p); } };
+    const cara = (lado?, alto?, col?, t?, mat?, bisel?) => { for (const p of OO.tramos(x0, x1, 0, Math.min(H, alto), t, hs, col, false)) { p.p[2] = lado * (G / 2 + t / 2 + 0.001); if (mat) p.mat = mat; if (bisel) p.bv = true; out.push(p); } };
     for (const [k, lado] of [['revA', 1], ['revB', -1]]) { const r = e[k]; if (!r || !r.material) continue; cara(lado, +r.alto > 0 ? +r.alto : H, r.color || colorMat(r.material), 0.012, claveMat(r.material)); }
-    if (z > 0) { const c = e.zocaloCaras || 'ambas'; for (const lado of [1, -1]) if (c === 'ambas' || (c === 'A' && lado > 0) || (c === 'B' && lado < 0)) cara(lado, z, e.colorZocalo || '#4a4440', 0.025); }
+    if (z > 0) { const c = e.zocaloCaras || 'ambas'; for (const lado of [1, -1]) if (c === 'ambas' || (c === 'A' && lado > 0) || (c === 'B' && lado < 0)) cara(lado, z, e.colorZocalo || '#4a4440', 0.025, null, true); }
+    /* (catálogo mejorado) remate: albardilla de 4 cm que vuela 2,5 cm por cada cara, con goterón (una pared suelta o un muro de patio) */
+    if (e.remate) { const cr = e.colorRemate || (OO.oscuro ? OO.oscuro(e.color || '#cccccc', 0.82) : '#9a958c'); out.push(B((x0 + x1) / 2, H + 0.02, 0, x1 - x0 + 0.05, 0.04, G + 0.05, cr, { bv: true }), B((x0 + x1) / 2, H + 0.002, 0, x1 - x0 + 0.03, 0.004, G + 0.06, OO.oscuro ? OO.oscuro(cr, 0.8) : cr)); }
     return out;
   }
 
@@ -80,6 +82,7 @@
       const d = w.datos, ra = d.revA || {}, rb = d.revB || {};
       div.innerHTML = `<details class="sec" data-sec="revestimientos"${d.zocalo || ra.material || rb.material ? ' open' : ''}><summary>Caras y revestimientos</summary><div class="campos">
         <label class="campo"><span>Zócalo (m)</span><input type="number" step="0.05" min="0" data-rv="zocalo" value="${r3(+d.zocalo || 0)}"></label><label class="campo"><span>Color del zócalo</span><input type="color" data-rv="colorZocalo" value="${A.esc(d.colorZocalo || '#4a4440')}"></label>
+        <label class="campo"><span>Remate arriba</span><input type="checkbox" data-rv="remate"${d.remate ? ' checked' : ''} title="Albardilla de 4 cm que vuela por las dos caras (paredes sueltas, muros de patio)"></label>
         <label class="campo"><span>Zócalo en</span><select data-rv="zocaloCaras"><option value="ambas"${(d.zocaloCaras || 'ambas') === 'ambas' ? ' selected' : ''}>Las dos caras</option><option value="A"${d.zocaloCaras === 'A' ? ' selected' : ''}>Cara A</option><option value="B"${d.zocaloCaras === 'B' ? ' selected' : ''}>Cara B</option></select></label>
         ${[['revA', 'Cara A', ra], ['revB', 'Cara B', rb]].map(([k, n, r]) => `<label class="campo"><span>${n}</span>${opcMat(k, r.material)}</label><label class="campo"><span>Color ${n.toLowerCase()}</span><input type="color" data-rv="${k}.color" value="${A.esc(r.color || colorMat(r.material || 'pintura'))}"></label><label class="campo"><span>Alto ${n.toLowerCase()} (m, 0 = toda)</span><input type="number" step="0.1" min="0" data-rv="${k}.alto" value="${r3(+r.alto || 0)}"></label>`).join('')}
         <p class="ayuda">Cada cara puede llevar su propio color o textura (ladrillo, madera, piedra…). La cara A es la del lado +Z de la pared (la que mira a su izquierda yendo del inicio al final). Los revestimientos se cortan en las puertas y ventanas.</p></div></details>`;
@@ -92,15 +95,15 @@
   function revestir(id?, k?, v?) {
     return cambiar(id, (d?) => {
       const [a, b] = k.split('.');
-      if (!b) { if (a === 'zocalo') { v = Math.max(0, +v || 0); if (v > 0) d.zocalo = r3(v); else delete d.zocalo; } else d[a] = v; return; }
+      if (!b) { if (a === 'zocalo') { v = Math.max(0, +v || 0); if (v > 0) d.zocalo = r3(v); else delete d.zocalo; } else if (a === 'remate') { if (v) d.remate = true; else delete d.remate; } else d[a] = v; return; }
       const r = Object.assign({}, d[a] || {}); if (b === 'material') { if (!v) { delete d[a]; return; } r.material = v; if (!r.color || !d[a] || d[a].material !== v) r.color = colorMat(v); } else if (b === 'alto') r.alto = r3(Math.max(0, +v || 0)); else r[b] = v;
       if (r.material) d[a] = r;
-    }, k.startsWith('zocalo') || k === 'colorZocalo' ? 'Zócalo' : 'Revestir cara ' + (k[3] || ''));
+    }, k.startsWith('zocalo') || k === 'colorZocalo' ? 'Zócalo' : k === 'remate' ? 'Remate' : 'Revestir cara ' + (k[3] || ''));
   }
   document.addEventListener('change', (e?) => {
     const el = e.target; if (!el.dataset) return;
     if (el.dataset.bp) { P[el.dataset.bp] = el.value; return; }
-    if (el.dataset.rv) { const w = sel1('muro'); if (!w) return; if (/\.material$/.test(el.dataset.rv) && el.value.startsWith('preset:') && window.OOMatPro) OOMatPro.idPreset(el.value.slice(7)); revestir(w.id, el.dataset.rv, el.type === 'number' ? parseFloat(el.value) : el.value); return; }
+    if (el.dataset.rv) { const w = sel1('muro'); if (!w) return; if (/\.material$/.test(el.dataset.rv) && el.value.startsWith('preset:') && window.OOMatPro) OOMatPro.idPreset(el.value.slice(7)); revestir(w.id, el.dataset.rv, el.type === 'number' ? parseFloat(el.value) : el.type === 'checkbox' ? el.checked : el.value); return; }
     if (el.dataset.textura) { if (window.OOMatPro && el.value) OOMatPro.asignar(A.sel, el.value); return; }
     if (el.dataset.bi) { const b = sel1('baranda'); if (!b) return; const k = el.dataset.bi, v = el.value; cambiar(b.id, (d?) => { d[k] = v; if (k === 'estilo' && DEF[v]) { d.sy = DEF[v].sy; d.sz = DEF[v].sz; d.color = DEF[v].color; } }, 'Cambiar baranda'); }
   });

@@ -575,7 +575,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "bloque"
+"material": "bloque",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -628,7 +630,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "bloque"
+"material": "bloque",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -681,7 +685,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "bloque"
+"material": "bloque",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -734,7 +740,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "bloque"
+"material": "bloque",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1033,7 +1041,8 @@
 "sz": 1.1,
 "color": "#e0a800",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1062,7 +1071,8 @@
 "sz": 1,
 "color": "#b07638",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1091,7 +1101,8 @@
 "sz": 1,
 "color": "#b07638",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1120,7 +1131,8 @@
 "sz": 1,
 "color": "#b07638",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1150,7 +1162,8 @@
 "color": "#2f5f8f",
 "giroY": 0,
 "origen": "base",
-"subtipo": "camion"
+"subtipo": "camion",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
