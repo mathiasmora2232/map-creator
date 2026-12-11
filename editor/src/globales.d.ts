@@ -17,6 +17,7 @@ declare var OOAnclajes: any;
 declare var OOAsas: any;
 declare var OOAvisoRecarga: any;
 declare var OOCaminar: any;
+declare var OOTeclas: any;
 declare var OOCapasVista: any;
 declare var OOCaras: any;
 declare var OOCargar: any;

@@ -1,5 +1,5 @@
 /* Piezas reutilizables en el editor del mapa (docs/DISENO_PIEZAS.md). Construir → «Piezas»:
-   - guardar la selección como pieza (también menú contextual y Ctrl+Mayús+P): sus objetos tal cual, relativos al centro de su base, con
+   - guardar la selección como pieza (también menú contextual y Mayús+P, configurable): sus objetos tal cual, relativos al centro de su base, con
      una miniatura y partes aproximadas (cajas) para poder meterla en un asset;
    - insertar: elegir una pieza (búsqueda y categorías), vista previa que sigue al ratón, R gira 90° (Mayús: 15°), clic la pone. Una pieza
      hecha en el creador (solo partes) entra como modelo GLB del mapa;
@@ -318,7 +318,7 @@
   document.addEventListener('keydown', (e: any) => {
     const enCampo = e.target && e.target.matches && e.target.matches('input, textarea, select');
     if (enCampo) return;
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); guardarSeleccion(); return; }
+    /* guardar como pieza: Mayús+P, configurable (productividad.ts, «guardar-pieza»); Ctrl+Mayús+P abre una ventana privada en Firefox */
     if (A.herramienta === 'pieza' && actual && e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault(); e.stopPropagation(); giro = ((giro + (e.shiftKey ? 15 : 90)) + 540) % 360 - 180;
       if (fantasma) fantasma.rotation.set(0, giro * DEG, 0); if (A.renderPanel) A.renderPanel();

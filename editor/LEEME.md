@@ -617,7 +617,7 @@ compactar, servidor por diario (con `--datos-prueba carpeta` comprueba los archi
 | Mayús | correr (× 2,5) |
 | Rueda, + / − | velocidad (0,5 a 40 m/s, se recuerda) |
 | Espacio | saltar; volando, subir |
-| Ctrl o C | agacharse (ojos a 1,0 m; de pie a 1,65 m); volando, bajar. Ctrl+W lo cierra el navegador: mejor C para agacharse andando |
+| C | agacharse (ojos a 1,0 m; de pie a 1,65 m); volando, bajar. Ctrl ya no: Ctrl+W cierra la pestaña. Todas las teclas se cambian en Ajustes → Teclas y primera persona |
 | E o clic | abrir o cerrar la puerta que se mira (o la más cercana a 2 m). Empujar una puerta cerrada ¼ s la abre sola |
 | G | atravesar paredes (vuelo libre, como antes) |
 | F | linterna |
