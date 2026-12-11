@@ -190,6 +190,10 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   Z acerca la vista, P saca una foto, M silencia y B activa la «cámara viva». Prueba: `node editor/pruebas/prueba_caminar_vivo.mjs <url>`.
 - Minimapa: foto cenital con el mismo renderer (`minimapaCenital` en `editor.ts`: ortográfica, up = -Z, norte arriba, sin espejo); si no hay
   WebGL, cajas ordenadas por altura. Caminar recorta ese fondo (`A.mmFondo`). Prueba con capturas: `node editor/pruebas/prueba_minimapa.mjs <url>`.
+- Hojas y marcos de puertas (`docs/PUERTAS_MARCOS.md`): toda pieza de hoja sale de `hojaGirada` (catalogo.ts o aberturas_pro.ts), que le pone
+  `gz` = [x, z, sentido] de su eje de giro (arista de la cara de fuera); lo que no lo lleva es marco y nunca se mueve. Caminar abre con
+  `o.aperturaViva` y `juego_unity.ts` separa las hojas por `gz`: un estilo nuevo tiene que pasar su hoja por `hojaGirada`. Prueba:
+  `node editor/pruebas/prueba_puertas_marco_nav.mjs <url>` (marco fuera del vano, hoja abierta sin cortar el marco, caminar y Unity).
 - Puertas y ventanas con estilo (medieval de una o dos hojas, portón de castillo con arco, moderna; ventanas de arco, medieval y
   aspillera): `catalogo/aberturas_pro.ts` (`OOAberturasPro`), que llena el vano entero que abre `huecoDe`. La IA las pone con `construir`
   (`puertas[].hojas`, `ventanas`): las ventanas solo en muros exteriores y mirando afuera (`lado_exterior`/`datos_ventana` en
