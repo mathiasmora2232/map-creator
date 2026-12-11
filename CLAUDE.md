@@ -179,6 +179,11 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
   `node editor/pruebas/prueba_caminar_techos.mjs <url>`.
 - Altura al colocar o mover (IA): nunca por debajo del terreno salvo `en_alto`; al mover en planta sigue igual de alto sobre el terreno.
   Mismas cuentas en `colocar` de `plataforma.py` y `_ops_de_cambio` (`editar_objetos` del MCP) y en `colocar_objetos`/`editar_objetos` de `asistente.ts`. Prueba: `api/pruebas/prueba_relieve.py`.
+- Teclas configurables (`docs/PRIMERA_PERSONA.md`): `nucleo/teclas.ts` (`OOTeclas`) tiene las acciones de primera persona (teclas físicas,
+  nunca Ctrl/Alt/Cmd: Ctrl+W cierra la pestaña), la ventana «Teclas y primera persona» (también los atajos del editor de `productividad.ts`,
+  sin las combinaciones del navegador: `RESERVADAS`) y lo guarda en la cuenta (`preferencias.teclas_editor`) o en el navegador. Una tecla
+  nueva de Caminar va en `CAMINAR` y se pregunta con `OOTeclas.accion(e)`/`pulsada(id, teclas)`, nunca por `e.code` fijo. Panel compacto
+  (barra de íconos, «?» y tuerca cerrados al entrar) en `caminar_pro.ts`. Prueba: `node editor/pruebas/prueba_primera_persona_nav.mjs <url>`.
 - Caminar más vivo: `escena/caminar_vivo.ts` (`OOCaminarVivo`), aparte de `caminar_pro.ts` (movimiento y choques: no lo mezcles).
   Envuelve `OOCaminar.mover` y quita el balanceo antes de los choques. Pasos sintetizados con Web Audio según el suelo, ambiente dentro
   y fuera, puertas que suenan, E enciende o apaga luces sin guardarlo (`OOLuces.alternar` y `restablecer` en `iluminacion.ts`),

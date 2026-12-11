@@ -62,7 +62,13 @@
     sonido: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
     prefab: '<path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>',
     nube: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/>',
-    gota: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'
+    gota: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    atravesar: '<path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M3 12h6M15 12h6M18 9l3 3-3 3"/>',
+    linterna: '<path d="M7 3h10l-2 6v11a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V9z"/><path d="M7 9h8M12 13v2"/>',
+    techo: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M3 3l18 18" opacity=".9"/>',
+    foto: '<path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+    video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+    ayuda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'
   };
   const svg = (k?, c?) => `<svg class="${c || 'ic'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[k] || ICONOS.objeto}</svg>`;
   function pintarIconos(raiz?) { (raiz || document).querySelectorAll('[data-ic]:not([data-ic-ok])').forEach((el?) => { el.insertAdjacentHTML('afterbegin', svg(el.dataset.ic)); el.setAttribute('data-ic-ok', ''); }); }

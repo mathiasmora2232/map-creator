@@ -9,8 +9,8 @@
    - Versiones: instantáneas de todos los cambios del mapa en la colección `versiones` del servidor. Guardar ahora (con nombre), restaurar
      (un paso de deshacer, así que restaurar también se puede deshacer) y borrar. Guardado automático controlado: cada N minutos si hubo
      cambios, conservando las últimas M automáticas.
-   - Atajos configurables: ventana «Atajos personalizados» (desde Buscar y seleccionar o Mayús+?) con las herramientas, el gizmo y las
-     acciones nuevas; se guardan en los ajustes (AJ.atajos). Cambiar el atajo de una herramienta libera su tecla de siempre.
+   - Atajos configurables: la ventana es la de teclas.ts (pestaña Editor; desde Buscar y seleccionar, Ajustes o la hoja de atajos) con las
+     herramientas, el gizmo y las acciones nuevas; se guardan en los ajustes (AJ.atajos) y en la cuenta. Cambiar el atajo de una herramienta libera su tecla de siempre.
    - Pantalla limpia: oculta barras y paneles (Mayús+F por defecto o el botón); queda un botón para volver.
    API: OOProductividad.aislar(keys | null), ocultar(keys), mostrarTodo(), seleccionarTipo(tipo, {visibles}), tipos(), irAPaso(i),
    guardarVersion(nombre, {auto}), versiones(), restaurarVersion(id), borrarVersion(id), pantallaLimpia(v), medirArea(puntos), atajo(id), ponerAtajo(id, tecla). */
@@ -172,7 +172,7 @@
   const ACC = [
     ['aislar', 'Aislar la selección (o salir)', 'Shift+I', () => aislar()], ['ocultar-sel', 'Ocultar la selección un rato', 'Shift+H', () => ocultar()], ['mostrar-todo', 'Mostrar todo', 'Alt+H', () => mostrarTodo()],
     ['pantalla-limpia', 'Pantalla limpia', 'Shift+F', () => pantallaLimpia()], ['historial', 'Historial y versiones', 'Shift+Y', () => { const b = $('#bHistorial'); if (b) b.click(); }], ['buscar', 'Buscar y seleccionar', 'Shift+B', () => { const b = document.querySelector('[data-pop="popProd"]'); if (b) b.click(); }],
-    ['medir-area', 'Medir un área', 'Shift+T', () => A.ponerHerramienta('medir-area', { forzar: true })], ['guardar-version', 'Guardar una versión', 'Ctrl+Shift+S', () => guardarVersion('')],
+    ['medir-area', 'Medir un área', 'Shift+T', () => A.ponerHerramienta('medir-area', { forzar: true })], ['guardar-version', 'Guardar una versión', 'Alt+S', () => guardarVersion('')], ['guardar-pieza', 'Guardar la selección como pieza', 'Shift+P', () => { if (window.OOPiezas && A.sel.length) OOPiezas.guardarSeleccion(); }],
     ['reflejar-x', 'Reflejar en X', 'Shift+X', () => T5 && T5.reflejar(A.sel, 'x')], ['reflejar-z', 'Reflejar en Z', 'Shift+Z', () => T5 && T5.reflejar(A.sel, 'z')],
     ['bloquear-x', 'Bloquear el eje X', 'Alt+X', () => T5 && T5.bloquear('x')], ['bloquear-y', 'Bloquear el eje Y', 'Alt+Y', () => T5 && T5.bloquear('y')], ['bloquear-z', 'Bloquear el eje Z', 'Alt+Z', () => T5 && T5.bloquear('z')],
     ['repetir', 'Repetir a lo largo de un camino', 'Shift+R', () => { if (T5) T5.iniciarRepetir(); }],
@@ -184,24 +184,23 @@
     ['g:mover', 'Gizmo: mover', 'M', () => A.ponerGizmo('translate'), true], ['g:girar', 'Gizmo: girar', 'G', () => A.ponerGizmo('rotate'), true], ['g:escalar', 'Gizmo: escalar', 'K', () => A.ponerGizmo('scale'), true]
   ].map(([id, n, def, fn, nucleo]: any[]) => ({ id, n, def, fn, nucleo: !!nucleo }));
   AJ.atajos = Object.assign({}, AJ.atajos || {});
+  /* A.AJ siempre (Restablecer ajustes y la cuenta lo cambian); un atajo guardado que el navegador no deja usar (Ctrl+W…) vale el de fábrica */
+  const ats = () => { const a = A.AJ; if (!a.atajos || typeof a.atajos !== 'object') a.atajos = {}; return a.atajos; };
+  const vale = (v?) => v != null && !(window.OOTeclas && v && OOTeclas.reservada(v));
   function combo(e?) { let k = e.key; if (k === ' ') k = 'Space'; else if (k.length === 1) k = k.toUpperCase(); if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return ''; if (e.code && /^Key[A-Z]$/.test(e.code)) k = e.code.slice(3); if (e.code && /^Digit[0-9]$/.test(e.code)) k = e.code.slice(5); return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + k; }
-  const atajo = (id?) => { const a = ACC.find((x?) => x.id === id); if (!a) return ''; return AJ.atajos[id] != null ? AJ.atajos[id] : a.def; };
-  function ponerAtajo(id?, tecla?) { const a = ACC.find((x?) => x.id === id); if (!a) return false; if (tecla == null || tecla === a.def) delete AJ.atajos[id]; else { for (const b of ACC) if (b.id !== id && atajo(b.id) === tecla) AJ.atajos[b.id] = ''; AJ.atajos[id] = tecla; } A.guardarAjustes(); return true; }
+  const atajo = (id?) => { const a = ACC.find((x?) => x.id === id); if (!a) return ''; return vale(ats()[id]) ? ats()[id] : a.def; };
+  function ponerAtajo(id?, tecla?) { const a = ACC.find((x?) => x.id === id); if (!a) return false; if (tecla && window.OOTeclas && OOTeclas.reservada(tecla)) return false; const at = ats(); if (tecla == null || tecla === a.def) delete at[id]; else { for (const b of ACC) if (b.id !== id && atajo(b.id) === tecla) at[b.id] = ''; at[id] = tecla; } A.guardarAjustes(); return true; }
   function ejecutar(id?) { const a = ACC.find((x?) => x.id === id); if (a && a.fn) { a.fn(); return true; } return false; }
   window.addEventListener('keydown', (e?) => {
-    if (!$('#modal').hidden || capturando) return; if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
+    if (!$('#modal').hidden) return; if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
     const c = combo(e); if (!c) return; if (A.vista === 'caminar' && c !== atajo('pantalla-limpia')) return;
     if (e.key === '?' && e.shiftKey && !e.ctrlKey) { /* Mayús+? sigue abriendo la hoja de atajos */ }
     const a = ACC.find((x?) => atajo(x.id) === c);
-    if (a) { if (a.nucleo && !AJ.atajos[a.id]) return; /* tecla de siempre: la atiende editor.js */ if (!a.fn) return; e.preventDefault(); e.stopImmediatePropagation(); a.fn(); return; }
-    if (ACC.some((x?) => x.nucleo && x.def === c && AJ.atajos[x.id] != null && AJ.atajos[x.id] !== x.def)) { e.preventDefault(); e.stopImmediatePropagation(); } /* tecla liberada al cambiar el atajo */
+    if (a) { if (a.nucleo && !vale(ats()[a.id])) return; /* tecla de siempre: la atiende editor.js */ if (!a.fn) return; e.preventDefault(); e.stopImmediatePropagation(); a.fn(); return; }
+    if (ACC.some((x?) => x.nucleo && x.def === c && vale(ats()[x.id]) && ats()[x.id] !== x.def)) { e.preventDefault(); e.stopImmediatePropagation(); } /* tecla liberada al cambiar el atajo */
   }, true);
-  let capturando = null;
-  function htmlAtajos() { return `<div class="cab">Atajos personalizados</div><div class="cont"><p class="ayuda">Clic en un atajo y pulsa la tecla nueva (con Ctrl, Alt o Mayús si quieres). Supr lo deja sin tecla; Esc cancela.</p><table class="info atajos5">${ACC.map((a?) => `<tr><th>${esc(a.n)}</th><td><button data-pr-at="${esc(a.id)}" class="${AJ.atajos[a.id] != null ? 'mod' : ''}"><kbd>${esc(atajo(a.id) || '—')}</kbd></button></td></tr>`).join('')}</table></div><div class="pie"><button data-pr-at-reset>Restablecer todos</button><button class="prim" data-a="m-no">Cerrar</button></div>`; }
-  function abrirAtajos() { A.abrirModal(htmlAtajos(), 'ancho'); }
+  function abrirAtajos() { if (window.OOTeclas) OOTeclas.abrir('editor'); }
   document.addEventListener('click', (e?) => {
-    const at = e.target.closest && e.target.closest('[data-pr-at]'); if (at) { capturando = at.dataset.prAt; at.innerHTML = '<kbd>Pulsa una tecla…</kbd>'; return; }
-    if (e.target.closest && e.target.closest('[data-pr-at-reset]')) { AJ.atajos = {}; A.guardarAjustes(); const c = $('#modalCaja'); if (c) c.innerHTML = htmlAtajos(); return; }
     const b = e.target.closest && e.target.closest('[data-pr]'); if (!b) return; const a = b.dataset.pr;
     if (a === 'tipo') seleccionarTipo(b.dataset.v); if (a === 'sel-busqueda') A.seleccionar(buscarTexto(qBuscar).filter(A.seleccionable));
     if (a === 'aislar' || a === 'salir-aislar') aislar(a === 'salir-aislar' ? null : undefined); if (a === 'ocultar') ocultar(); if (a === 'mostrar') mostrarTodo();
@@ -213,12 +212,6 @@
     if (a === 'srv-deshacer') deshacerLote(b.dataset.v);
     if (!pop.hidden && pop.contains(b) && a !== 'atajos') pop.innerHTML = htmlPop();
   });
-  window.addEventListener('keydown', (e?) => {
-    if (!capturando) return; e.preventDefault(); e.stopImmediatePropagation();
-    if (e.key === 'Escape') { capturando = null; const c = $('#modalCaja'); if (c) c.innerHTML = htmlAtajos(); return; }
-    const c = e.key === 'Delete' ? '' : combo(e); if (c === null || (c === '' && e.key !== 'Delete')) return;
-    ponerAtajo(capturando, c); capturando = null; const m = $('#modalCaja'); if (m) m.innerHTML = htmlAtajos();
-  }, true);
   E.agregarHerramienta('seleccionar', { n: 'Aislar la selección', ic: 'objeto', k: 'Mayús+I', fn: () => aislar() });
   E.agregarHerramienta('seleccionar', { n: 'Buscar y seleccionar por tipo', ic: 'buscar', fn: () => { const b = document.querySelector('[data-pop="popProd"]'); if (b) b.click(); } });
   E.agregarHerramienta('seleccionar', { n: 'Pantalla limpia', ic: 'expandir', k: 'Mayús+F', fn: () => pantallaLimpia() });
