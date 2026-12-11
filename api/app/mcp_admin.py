@@ -30,10 +30,11 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.utilities.types import Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import ajustes, config, correo, db, errores, novedades, oauth, permisos
+from . import ajustes, config, correo, db, errores, fallos, novedades, oauth, permisos
 from . import mcp_servidor as MS
 from .rutas import admin as ADM
 from .rutas import invitaciones as INV
@@ -48,6 +49,7 @@ SCOPES = {
     "registros": "Registro de actividad y errores recientes",
     "novedades": "Ver las novedades y proponer borradores para el CHANGELOG",
     "mantenimiento": "Miniaturas, consumo, papelera vieja y reindexado",
+    "fallos": "Ver los fallos que reporta la gente, cambiar su estado y responder",
 }
 INICIO = datetime.now(timezone.utc)          # arranque de este proceso (≈ último despliegue)
 
@@ -150,7 +152,9 @@ class Verificador:
 
 INSTRUCCIONES = """MCP de ADMINISTRACIÓN de Map Creator. Además de todas las herramientas del MCP normal (mapas, assets, piezas, juegos…),
 tiene las de administrar el sitio: usuarios, enlaces de registro y solicitudes de acceso, tokens, registro de actividad y errores,
-configuración, estado del servidor, novedades y mantenimiento. Cada token tiene scopes: una herramienta fuera de ellos da error.
+configuración, estado del servidor, novedades, mantenimiento y los fallos que reporta la gente (listar_fallos, ver_fallo, cambiar_fallo:
+para tomar uno, en_arreglo; al terminar, arreglado con una respuesta clara para su autor). Cada token tiene scopes: una herramienta
+fuera de ellos da error.
 
 Reglas: prueba primero con dry_run=true todo lo que escribe y cuéntale a la persona qué va a pasar; no cambies nada que no te hayan pedido.
 Todo queda en el registro de actividad con el nombre del token. Nunca verás contraseñas, hashes ni tokens completos: no los pidas.
@@ -910,3 +914,53 @@ for _t in mcp._tool_manager.list_tools():
 
 app = mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
                               transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
+# ═══════════════ Fallos reportados ═══════════════
+
+@herramienta("fallos")
+async def listar_fallos(estado: str = "abiertos", gravedad: str = "", usuario: str = "", version: str = "", texto: str = "",
+                        limite: int = 50) -> dict:
+    """Fallos que reporta la gente con el botón «Reportar un fallo». estado: abiertos (nuevo, visto, en arreglo y los que tienen un
+    comentario de su autor sin responder, comentario_nuevo; por defecto), nuevo,
+    visto, en_arreglo, arreglado, no_se_reproduce, duplicado o vacío (todos). gravedad: molesto, bloquea (no puede seguir) o datos
+    (perdió datos). usuario: id, correo o parte del nombre. version: versión de la app (p. ej. 0.12). texto: busca en lo que contaron."""
+    r = await fallos.listar(estado, gravedad, usuario, version, texto, max(1, min(200, limite)))
+    for f in r["fallos"]:
+        f.pop("autor_email", None)
+        f["que_paso"] = f["que_paso"] if len(f["que_paso"]) <= 300 else f["que_paso"][:300] + "…"
+    return r
+
+
+@herramienta("fallos")
+async def ver_fallo(fallo: str, con_imagenes: bool = False):
+    """Un reporte entero (#número o id): qué pasó, qué esperaba, gravedad, estado, contexto técnico (página, mapa o asset abierto,
+    versión de la app y del motor, navegador, pantalla, últimos errores de consola y de red) y la conversación con su autor.
+    con_imagenes=true devuelve además la captura de la vista y la imagen adjunta, si las hay. Abrir un reporte «nuevo» lo deja «visto»."""
+    d = await fallos.ver_admin(fallo)
+    d.pop("autor_email", None)
+    if not con_imagenes:
+        return d
+    async with db.pool.acquire() as con:
+        f = await con.fetchrow("SELECT captura, imagen FROM fallos WHERE id = $1", parsear_uuid(d["id"]))
+    out: list = [json.dumps(MS._limpiar_numeros(d), ensure_ascii=False, default=str)]
+    for cual in ("captura", "imagen"):
+        a = fallos.archivo(f[cual]) if f else None
+        if a:
+            out += [Image(data=a[0].read_bytes(), format="png" if a[1] == "image/png" else "jpeg"), cual]
+    return out
+
+
+@herramienta("fallos", escribe=True)
+async def cambiar_fallo(fallo: str, estado: str | None = None, respuesta: str | None = None, duplicado_de: str | None = None,
+                        dry_run: bool = False) -> dict:
+    """Cambia el estado de un reporte (#número o id): nuevo, visto, en_arreglo, arreglado, no_se_reproduce o duplicado; con
+    respuesta le escribes a su autor (le llega un aviso en «Mis reportes» y por correo si hay). duplicado_de (#número o id) lo marca
+    como duplicado de otro. Para tomar uno y arreglarlo: estado=en_arreglo; al terminar, estado=arreglado y una respuesta corta y clara
+    para la persona (qué se arregló y en qué versión), sin detalles técnicos internos."""
+    d = await fallos.cambiar(fallo, _yo(), estado, respuesta, duplicado_de, via="mcp_admin", ensayo=dry_run)
+    if isinstance(d, dict):
+        d.pop("autor_email", None)
+        if d.get("usuario_id"):
+            d["_usuario_id"] = parsear_uuid(d["usuario_id"])
+    return d

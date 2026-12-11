@@ -50,6 +50,7 @@ aquí. Necesita `OO_URL_PUBLICA`, como el conector normal.
 | `registros` | `ver_registro_actividad`, `ver_errores_recientes` |
 | `novedades` | `ver_novedades`, `proponer_novedad` |
 | `mantenimiento` | `reconstruir_miniaturas`, `recalcular_consumo`, `limpiar_papelera_vieja`, `forzar_reindexado` |
+| `fallos` | `listar_fallos`, `ver_fallo`, `cambiar_fallo` |
 | (cualquiera) | `estado_servidor` y todas las del MCP normal (con los permisos de la cuenta del dueño) |
 
 ## Herramientas
@@ -99,6 +100,17 @@ una versión se publica con el flujo de [`docs/VERSIONES.md`](../VERSIONES.md).
 - `limpiar_papelera_vieja(dias ≥ 30)`: borra del todo objetos, mapas y assets propios que llevan más de N días en la papelera (los
   assets que alguien tiene en su catálogo se quedan). **Por defecto es un ensayo.**
 - `forzar_reindexado(modo, tabla)`: `ANALYZE` o `REINDEX TABLE` (solo tablas que existen).
+
+**Fallos reportados** (el botón «Reportar un fallo» del editor, el panel, el creador y Personajes; `api/app/fallos.py`):
+- `listar_fallos(estado, gravedad, usuario, version, texto, limite)`: por defecto los abiertos (nuevo, visto, en arreglo y los que
+  tienen un comentario de su autor sin responder, `comentario_nuevo`). Sin correos.
+- `ver_fallo(fallo, con_imagenes)`: `#12` o el id. Qué pasó, qué esperaba, gravedad, estado, contexto técnico (página, mapa o asset,
+  versión de la app y del motor, navegador, pantalla, últimos errores de consola y de red, ya limpios) y la conversación; con
+  `con_imagenes=true`, también la captura de la vista y la imagen adjunta. Abrir uno «nuevo» lo deja «visto».
+- `cambiar_fallo(fallo, estado, respuesta, duplicado_de, dry_run)`: estado (`nuevo`, `visto`, `en_arreglo`, `arreglado`,
+  `no_se_reproduce`, `duplicado`), una respuesta para su autor (le llega el punto en «Mis reportes» y, con correo, un aviso) y/o
+  `duplicado_de` (`#n` o id; si ese ya es duplicado, apunta a su original). Para que un agente tome uno: `en_arreglo`; al terminar,
+  `arreglado` con una respuesta clara para la persona (qué se arregló y en qué versión).
 
 ## Seguridad
 

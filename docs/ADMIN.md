@@ -56,6 +56,21 @@ Para dar de alta a alguien, pulsa **Invitar** (crea un enlace de registro con su
 *descártala*. No se guardan duplicados (si alguien la repite, se actualiza su mensaje), un campo trampa frena a los robots y la
 respuesta es siempre la misma, aunque el correo ya tenga cuenta.
 
+## Fallos reportados
+
+Cualquier persona con cuenta (también los lectores) reporta un fallo con el bicho de la barra del editor, del creador y de Personajes, o
+con «Reportar un fallo» del menú Ayuda del panel: qué pasó, qué esperaba, gravedad (molesta, no puedo seguir, perdí datos), la captura
+de la vista (se puede quitar) y una imagen. Se adjunta solo el contexto técnico (página, mapa o asset, versiones, navegador, pantalla,
+últimos errores de consola y de red), y el servidor lo vuelve a limpiar: sin tokens, correos ni la parte «?…» de las direcciones. Tope:
+5 reportes por hora y 20 por día por persona; cada imagen hasta 5 MB (se guarda reducida a 1568 px y sin metadatos).
+
+La pestaña *Fallos reportados* tiene filtros (estado, gravedad, versión, persona y texto) y una insignia con los nuevos. La ficha muestra
+la captura, el contexto y la conversación; desde ahí se cambia el estado, se responde y se marca como duplicado de otro (`#12`). Abrirla
+deja un reporte «nuevo» como «visto». Cada respuesta o cambio de estado le pone un punto a «Mis reportes» de su autor y, con correo, le
+manda un aviso; los fallos que bloquean o pierden datos avisan por correo a los administradores. Si el autor comenta después de la
+última respuesta, sale «Comentario nuevo» en la lista (y entre los abiertos, aunque estuviera arreglado). Los agentes hacen lo mismo con
+el MCP admin (scope `fallos`, ver [`docs/mcp/ADMIN.md`](mcp/ADMIN.md)).
+
 ## Registro de actividad
 
 Quién hizo qué y cuándo, con IP y navegador. Filtra por **tipo** (Sesiones, Administración, Plataforma), **qué** (p. ej. «Inicio de

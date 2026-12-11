@@ -264,6 +264,19 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
 - Modelos de sistema de la Biblioteca (`api/biblioteca/*.glb`): `sincronizar_sistema` guarda una versión fija (`asset_versiones`) cada vez
   que cambia el archivo; prueba `api/pruebas/prueba_sistema_versiones.py` (dentro del contenedor).
 
+## Reportar fallos
+
+- Botón y formulario: `sitio/src/fallos.ts` (registro de los últimos errores de consola y de red al importarlo, captura reducida, contexto
+  técnico, «Qué se envía»). Panel: menú Ayuda («Reportar un fallo» y «Mis reportes», `panel/vistas/fallos.ts`, punto `#puntoFallos`);
+  creador y Personajes: bicho en `.cr-acciones`; editor: `editor/lib/fallos.ts` (→ `editor/js/lib/fallos.js`, primer script de
+  `index.html`) y `nucleo/fallos_editor.ts` (bicho `#bFallos`, captura con `OOEditor.api.capturaVista`).
+- Servidor: `api/app/fallos.py` (limpia otra vez el contexto, imágenes con `adjuntos.procesar_imagen`, topes por persona, avisos) y
+  `rutas/fallos.py` (`/api/fallos` para cualquiera con cuenta; `/api/admin/fallos` solo admin). Tablas `fallos` y `fallo_comentarios`
+  (migración 028). Administración → Fallos reportados: `panel/vistas/admin_fallos.ts`. MCP admin: scope `fallos` (`listar_fallos`,
+  `ver_fallo`, `cambiar_fallo`).
+- Nunca guardes en el contexto tokens, correos ni consultas de URL: `limpiar_contexto` lo filtra, pero no lo mandes desde el navegador.
+- Pruebas: `api/pruebas/prueba_fallos.py <url>` (en el contenedor, con OO_ADMINS) y `node sitio/pruebas/prueba_fallos_nav.mjs <url> [capturas]`.
+
 ## Rendimiento del editor
 
 - Medición y decisiones en `docs/RENDIMIENTO.md`; prueba `node editor/pruebas/prueba_rendimiento.mjs <url> [carpeta] [salida.json]` (escena grande

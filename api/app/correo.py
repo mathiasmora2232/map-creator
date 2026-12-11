@@ -189,3 +189,22 @@ def aviso_solicitud_acceso(nombre, email, mensaje, url):
     return "Solicitud de acceso: " + nombre, *_plantilla(
         "Nueva solicitud de acceso", p, boton=("Ver solicitudes", url),
         pie="Te llega porque eres administrador de Map Creator. Para invitarla, crea un enlace de registro en Administración.")
+
+
+def aviso_fallo_nuevo(numero, autor, gravedad, que_paso, url):
+    """A los administradores: alguien reportó un fallo grave (no puedo seguir o perdí datos)."""
+    corto = que_paso if len(que_paso) <= 400 else que_paso[:400] + "…"
+    return "Fallo #%s (%s): %s" % (numero, gravedad.lower(), autor), *_plantilla(
+        "Fallo reportado #%s" % numero, ["<b>%s</b> reportó un fallo: <b>%s</b>." % (_e(autor), _e(gravedad.lower())), "«%s»" % _e(corto)],
+        boton=("Ver el reporte", url),
+        pie="Te llega porque eres administrador de Map Creator. Solo avisamos por correo de los fallos que bloquean o pierden datos.")
+
+
+def aviso_fallo_respuesta(nombre, numero, estado, respuesta, url):
+    """Al autor de un reporte: el equipo le respondió o cambió el estado."""
+    p = ["Hola %s, hay novedades sobre tu reporte de fallo <b>#%s</b>. Ahora está: <b>%s</b>." % (_e(nombre), numero, _e(estado))]
+    if respuesta:
+        p.append("«%s»" % _e(respuesta))
+    return "Tu reporte #%s: %s" % (numero, estado.lower()), *_plantilla(
+        "Novedades de tu reporte #%s" % numero, p, boton=("Ver mis reportes", url),
+        pie="Te llega porque reportaste un fallo en Map Creator. Puedes contestar desde «Mis reportes».")
