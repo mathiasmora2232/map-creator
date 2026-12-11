@@ -364,7 +364,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "chapa"
+"material": "chapa",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -417,7 +419,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "chapa"
+"material": "chapa",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -470,7 +474,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "chapa"
+"material": "chapa",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -523,7 +529,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "chapa"
+"material": "chapa",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1071,7 +1079,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1124,7 +1134,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1177,7 +1189,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1230,7 +1244,9 @@
 "auto": true,
 "tipo": "fundacion"
 },
-"material": "pintura"
+"material": "pintura",
+"zocalo": 0.1,
+"colorZocalo": "#4a4440"
 },
 "fotos": [],
 "props": {
@@ -1438,7 +1454,8 @@
 "color": "#1d1f23",
 "giroY": 90,
 "origen": "base",
-"subtipo": "sedan"
+"subtipo": "sedan",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1468,7 +1485,8 @@
 "color": "#1d1f23",
 "giroY": 90,
 "origen": "base",
-"subtipo": "sedan"
+"subtipo": "sedan",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1498,7 +1516,8 @@
 "color": "#1d1f23",
 "giroY": 90,
 "origen": "base",
-"subtipo": "sedan"
+"subtipo": "sedan",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1528,7 +1547,8 @@
 "color": "#4d535a",
 "giroY": 90,
 "origen": "base",
-"subtipo": "pickup"
+"subtipo": "pickup",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1557,7 +1577,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1586,7 +1607,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -1615,7 +1637,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",

@@ -76,7 +76,7 @@
 
   /* Material de suelo (motor/src/textura.rs, `generar_material`): color con el tono `colorHex`, rugosidad en el alfa y normales.
      Solo existe en el motor: sin él, null (materiales_pro y terreno usan entonces texturas_proc.ts, a menos resolución). */
-  const MATERIALES_MOTOR: Record<string, number> = { tierra: 2, cesped: 3, roca: 4, adoquin: 5, madera: 6, arena: 7, grava: 8, nieve: 9, losas: 10 };
+  const MATERIALES_MOTOR: Record<string, number> = { tierra: 2, cesped: 3, roca: 4, adoquin: 5, madera: 6, arena: 7, grava: 8, nieve: 9, losas: 10, ladrillo: 11, bloque: 12, enlucido: 13, hormigon: 14, tejas: 15, chapa: 16, metal: 17, tela: 18, veta: 19 };
   function texturaMaterial(tam: number, semilla: number, material: string, colorHex: string): { lado: number; color: Uint8ClampedArray; normal: Uint8ClampedArray } | null {
     const tipo = MATERIALES_MOTOR[material]; if (!ex || !ex.textura_material || !tipo) return null;
     try {

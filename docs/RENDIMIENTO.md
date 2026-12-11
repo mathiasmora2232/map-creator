@@ -167,3 +167,23 @@ sedanes (135 copias, 710 piezas). Mediana de 3 pasadas alternas:
 Los triángulos suben un poco porque las instancias no se recortan por el encuadre (igual que las copias GLB). Las capturas de antes y
 después son iguales (menos del 0,01 % de píxeles cambia más de un poco). Comprobado: color de cada copia, resaltado al seleccionar,
 elegir con el rayo, mover y quitar todas las copias de un modelo.
+
+## Catálogo mejorado (2026-12-10)
+
+Misma escena de la prueba más 60 objetos del catálogo con el modelo v2 (`CATALOGO=1`), comparada con los mismos objetos dibujados como
+antes (`CATALOGO=1 CATALOGO_V1=1`), dos pasadas cada una en la misma máquina (Firefox sin GPU, tope de 24 FPS):
+
+| | antes | después |
+|---|---|---|
+| 3D: FPS | 19,2 / 19,4 | 19,2 / 19,0 |
+| 3D: cuadro aislado | 10–12 ms | 12 ms |
+| Caminar: FPS | 11,9 / 12,2 | 9,8 / 12,3 |
+| Draw calls | 17 | 33 (una malla instanciada por acabado) |
+| Triángulos | 211 430 | 255 150 (+21 %) |
+| Memoria de texturas | 2,7 MB | 66,5 MB (texturas del motor de 1024 px, compartidas) |
+| `renderTodo` al cargar | 81–86 ms | 114–117 ms |
+| Texturas en segundo plano | — | 3,6–4,1 s (sin trabar la carga) |
+
+Sin LOD: la GPU sigue sin ser el límite y los modelos v2 son cajas, cilindros y esferas instanciados. Al principio las texturas se generaban
+de golpe al primer dibujo (2,3 s de `renderTodo`); ahora cada acabado usa un material liso hasta que su textura está lista
+(`acabados.ts`, una por turno libre). La calidad «baja» de Ajustes apaga los acabados.

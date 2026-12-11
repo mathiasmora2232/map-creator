@@ -172,10 +172,21 @@ pub enum Material {
     Grava,
     Nieve,
     Losas,
+    /// paredes, cubiertas y acabados de muebles (catálogo mejorado)
+    Ladrillo,
+    Bloque,
+    Enlucido,
+    Hormigon,
+    Tejas,
+    Chapa,
+    Metal,
+    Tela,
+    Veta,
 }
 
 impl Material {
-    /// Número de la interfaz del editor (`motor.ts`): 2 tierra, 3 césped, 4 roca, 5 adoquín, 6 madera, 7 arena, 8 grava, 9 nieve, 10 losas.
+    /// Número de la interfaz del editor (`motor.ts`): 2 tierra, 3 césped, 4 roca, 5 adoquín, 6 madera, 7 arena, 8 grava, 9 nieve, 10 losas,
+    /// 11 ladrillo, 12 bloque, 13 enlucido, 14 hormigón, 15 tejas, 16 chapa, 17 metal cepillado, 18 tela, 19 veta de mueble.
     pub fn de(n: u32) -> Option<Material> {
         Some(match n {
             2 => Material::Tierra,
@@ -187,6 +198,15 @@ impl Material {
             8 => Material::Grava,
             9 => Material::Nieve,
             10 => Material::Losas,
+            11 => Material::Ladrillo,
+            12 => Material::Bloque,
+            13 => Material::Enlucido,
+            14 => Material::Hormigon,
+            15 => Material::Tejas,
+            16 => Material::Chapa,
+            17 => Material::Metal,
+            18 => Material::Tela,
+            19 => Material::Veta,
             _ => return None,
         })
     }
@@ -200,6 +220,14 @@ impl Material {
             Material::Cesped => 5.0,
             Material::Arena => 3.5,
             Material::Nieve => 2.5,
+            Material::Ladrillo | Material::Bloque => 8.0,
+            Material::Tejas => 10.0,
+            Material::Chapa => 7.0,
+            Material::Hormigon => 4.0,
+            Material::Enlucido => 3.0,
+            Material::Metal => 1.5,
+            Material::Tela => 3.5,
+            Material::Veta => 2.0,
         }
     }
 }
@@ -547,6 +575,254 @@ fn pixel(m: Material, u: f64, v: f64, base: [f64; 3], r: &Periodico, r2: &Period
                 r: 0.72 + 0.2 * (1.0 - lomo),
             }
         }
+        Material::Ladrillo => {
+            // 4 ladrillos de 24 cm a lo largo y 14 hiladas de 7 cm por metro, a media pieza, con llaga de mortero hundida
+            let (cols, filas) = (4.0, 14.0);
+            let fy = v * filas;
+            let fila = fy.floor();
+            let fx = u * cols
+                + if (fila as i64).rem_euclid(2) == 1 {
+                    0.5
+                } else {
+                    0.0
+                };
+            let col = fx.floor();
+            let (px, py) = (fx - col, fy - fila);
+            let (jx, jy) = (0.045, 0.14); // junta en fracción de pieza (≈1 cm)
+            let borde = (px.min(1.0 - px) / jx).min(py.min(1.0 - py) / jy);
+            let idp = (
+                (col as i64).rem_euclid(cols as i64),
+                (fila as i64).rem_euclid(filas as i64),
+            );
+            let tono = azar(idp.0, idp.1, s);
+            let detalle = f(r2.fbm(u, v, 48, 3, 0.5));
+            if borde < 1.0 {
+                let m = f(r.fbm(u, v, 80, 2, 0.5));
+                return Px {
+                    h: 0.12 * m,
+                    c: por(mezcla(base, [0.78, 0.76, 0.72], 0.82), 0.82 + 0.12 * m),
+                    r: 1.0,
+                };
+            }
+            let lomo = suave(1.0, 2.4, borde);
+            let quemado = if azar(idp.0, idp.1, s + 5) > 0.82 {
+                0.72
+            } else {
+                1.0
+            };
+            let c = por(
+                mezcla(base, [gris(base); 3], 0.12 * azar(idp.0, idp.1, s + 2)),
+                (0.78 + 0.3 * tono) * quemado * (0.9 + 0.1 * lomo) + 0.1 * (detalle - 0.5),
+            );
+            Px {
+                h: 0.45 + 0.4 * lomo + 0.15 * detalle,
+                c,
+                r: 0.82 + 0.12 * detalle,
+            }
+        }
+        Material::Bloque => {
+            // bloque de 40 × 20 cm (3 × 6 por 1,2 m), junta fina y poros
+            let (cols, filas) = (3.0, 6.0);
+            let fy = v * filas;
+            let fila = fy.floor();
+            let fx = u * cols
+                + if (fila as i64).rem_euclid(2) == 1 {
+                    0.5
+                } else {
+                    0.0
+                };
+            let col = fx.floor();
+            let (px, py) = (fx - col, fy - fila);
+            let borde = (px.min(1.0 - px) / 0.025).min(py.min(1.0 - py) / 0.05);
+            let idp = (
+                (col as i64).rem_euclid(cols as i64),
+                (fila as i64).rem_euclid(filas as i64),
+            );
+            let poro = f(r.en(u * 220.0, v * 220.0, 220));
+            let grano = f(r2.fbm(u, v, 64, 3, 0.5));
+            if borde < 1.0 {
+                return Px {
+                    h: 0.1,
+                    c: por(base, 0.72 + 0.08 * grano),
+                    r: 1.0,
+                };
+            }
+            let tono = 0.9 + 0.14 * azar(idp.0, idp.1, s);
+            let hueco = if poro > 0.86 { 0.25 } else { 0.0 };
+            Px {
+                h: 0.7 + 0.12 * grano - hueco,
+                c: por(base, tono * (0.94 + 0.1 * grano) - 0.18 * hueco),
+                r: 0.92,
+            }
+        }
+        Material::Enlucido => {
+            // revoque fino pintado: ondas suaves de la llana y grano
+            let llana = f(r.fbm(u, v, 3, 4, 0.55));
+            let grano = f(r2.fbm(u, v, 96, 2, 0.5));
+            let mancha = suave(0.55, 0.85, f(r.fbm(u + 0.4, v + 0.1, 2, 3, 0.5)));
+            Px {
+                h: 0.5 * llana + 0.35 * grano,
+                c: por(
+                    base,
+                    0.95 + 0.06 * llana + 0.04 * (grano - 0.5) - 0.05 * mancha,
+                ),
+                r: 0.86 + 0.1 * grano,
+            }
+        }
+        Material::Hormigon => {
+            // hormigón visto: placas de encofrado de 1 × 0,5 m (2 por repetición de 2 m), poros y manchas
+            let (px, py) = ((u * 2.0).fract(), (v * 4.0).fract());
+            let junta = px.min(1.0 - px) < 0.004 || py.min(1.0 - py) < 0.008;
+            let poro = f(r.en(u * 300.0, v * 300.0, 300));
+            let nube = f(r.fbm(u, v, 4, 5, 0.55));
+            let grano = f(r2.fbm(u, v, 80, 2, 0.5));
+            let placa = azar((u * 2.0).floor() as i64, (v * 4.0).floor() as i64, s);
+            let mut c = por(
+                base,
+                0.86 + 0.16 * nube + 0.05 * (grano - 0.5) + 0.06 * (placa - 0.5),
+            );
+            let mut h = 0.55 + 0.25 * nube + 0.15 * grano;
+            if poro > 0.9 {
+                c = por(c, 0.7);
+                h -= 0.3;
+            }
+            if junta {
+                c = por(c, 0.85);
+                h -= 0.15;
+            }
+            Px { h, c, r: 0.9 }
+        }
+        Material::Tejas => {
+            // teja curva: 5 canales a lo ancho y 4 hiladas por repetición, cada hilada monta sobre la de abajo
+            let (cols, filas) = (5.0, 4.0);
+            let fy = v * filas;
+            let fila = fy.floor();
+            let fx = u * cols
+                + if (fila as i64).rem_euclid(2) == 1 {
+                    0.5
+                } else {
+                    0.0
+                };
+            let col = fx.floor();
+            let (px, py) = (fx - col, fy - fila);
+            let idp = (
+                (col as i64).rem_euclid(cols as i64),
+                (fila as i64).rem_euclid(filas as i64),
+            );
+            let curva = (px * std::f64::consts::PI).sin(); // lomo de la teja
+            let solape = suave(0.0, 0.18, py); // la de arriba tapa el borde: sombra al empezar la hilada
+            let tono = azar(idp.0, idp.1, s);
+            let detalle = f(r2.fbm(u, v, 40, 3, 0.5));
+            let musgo = suave(0.62, 0.8, f(r.fbm(u, v, 6, 3, 0.5))) * (1.0 - curva) * 0.6;
+            let c = mezcla(
+                por(
+                    base,
+                    (0.72 + 0.34 * tono) * (0.55 + 0.45 * solape) * (0.82 + 0.22 * curva)
+                        + 0.08 * (detalle - 0.5),
+                ),
+                [0.33, 0.36, 0.22],
+                musgo,
+            );
+            Px {
+                h: (0.25 + 0.6 * curva) * (0.35 + 0.65 * solape) + 0.08 * detalle,
+                c,
+                r: 0.72 + 0.2 * (1.0 - curva),
+            }
+        }
+        Material::Chapa => {
+            // chapa ondulada: 12 ondas por repetición (7,6 cm), regueros de óxido y tornillos cada 4 ondas
+            let onda = ((u * 12.0) * std::f64::consts::PI * 2.0).sin() * 0.5 + 0.5;
+            let reguero = suave(
+                0.6,
+                0.95,
+                f(r.fbm(u * 1.0, v, 8, 3, 0.5)) * f(r2.en2(u * 24.0, v * 2.0, 24, 2)),
+            );
+            let rayas = f(r2.en2(u * 64.0, v * 2.0, 64, 2));
+            let (tx, ty) = ((u * 3.0).fract(), (v * 2.0).fract());
+            let tornillo = (tx - 0.5).powi(2) * 9.0 + (ty - 0.08).powi(2) * 4.0 < 0.0008;
+            if tornillo {
+                return Px {
+                    h: 1.0,
+                    c: [0.55, 0.56, 0.57],
+                    r: 0.4,
+                };
+            }
+            let c = mezcla(
+                por(base, 0.84 + 0.22 * onda + 0.05 * (rayas - 0.5)),
+                [0.45, 0.27, 0.15],
+                0.35 * reguero,
+            );
+            Px {
+                h: onda,
+                c,
+                r: 0.35 + 0.25 * reguero + 0.1 * (1.0 - onda),
+            }
+        }
+        Material::Metal => {
+            // metal cepillado: rayas finas en una dirección, rayones sueltos y leve nube
+            let cepillo = f(r2.en2(u * 3.0, v * 512.0, 3, 512));
+            let nube = f(r.fbm(u, v, 3, 3, 0.5));
+            let q = voronoi(u, v, 9, s + 4, 1.0);
+            let rayon = if azar(q.id as i64, 2, s) > 0.88
+                && (q.dx * 0.7 + q.dy * 0.3).abs() < 0.006
+                && q.d1 < 0.3
+            {
+                1.0
+            } else {
+                0.0
+            };
+            Px {
+                h: 0.5 + 0.2 * cepillo - 0.3 * rayon,
+                c: por(base, 0.9 + 0.12 * cepillo + 0.05 * nube + 0.1 * rayon),
+                r: 0.3 + 0.2 * cepillo + 0.1 * nube,
+            }
+        }
+        Material::Veta => {
+            // madera de mueble: veta continua a lo largo de v (sin juntas de tablas), anillos deformados, poros finos y algún nudo
+            let dist = r.fbm(u, v * 0.3, 3, 2, 0.5);
+            let anillos = ((u * 9.0 + dist * 3.5 + 0.8 * r2.en2(u * 12.0, v * 2.0, 12, 2))
+                * std::f64::consts::TAU)
+                .sin()
+                * 0.5
+                + 0.5;
+            let veta = anillos.powf(2.2);
+            let poro = f(r2.en2(u * 160.0, v * 12.0, 160, 12));
+            let q = voronoi(u, v * 0.5, 3, s + 9, 1.0);
+            let nudo = if azar(q.id as i64, 5, s) > 0.9 && q.d1 < 0.1 {
+                1.0 - q.d1 / 0.1
+            } else {
+                0.0
+            };
+            Px {
+                h: 0.55 + 0.12 * veta + 0.08 * (poro - 0.5) - 0.15 * nudo,
+                c: por(
+                    base,
+                    0.86 + 0.14 * (1.0 - veta) + 0.05 * (poro - 0.5) - 0.25 * nudo,
+                ),
+                r: 0.55 + 0.15 * veta,
+            }
+        }
+        Material::Tela => {
+            // tejido: trama y urdimbre de 64 hilos por repetición, pelusa
+            let (x, y) = (u * 64.0, v * 64.0);
+            let (px, py) = (x.fract(), y.fract());
+            let arriba = ((x.floor() as i64 + y.floor() as i64).rem_euclid(2)) == 0;
+            let hilo = if arriba {
+                (px * std::f64::consts::PI).sin()
+            } else {
+                (py * std::f64::consts::PI).sin()
+            };
+            let pelusa = f(r2.fbm(u, v, 48, 3, 0.5));
+            let nube = f(r.fbm(u, v, 4, 3, 0.5));
+            Px {
+                h: 0.4 + 0.45 * hilo + 0.15 * pelusa,
+                c: por(
+                    base,
+                    0.8 + 0.2 * hilo + 0.06 * (pelusa - 0.5) + 0.05 * (nube - 0.5),
+                ),
+                r: 0.92,
+            }
+        }
         Material::Nieve => {
             let ond = f(r.fbm(u, v, 3, 4, 0.5));
             let fino = f(r2.fbm(u, v, 40, 2, 0.5));
@@ -644,9 +920,9 @@ mod pruebas {
 
     #[test]
     fn materiales_sin_costura_con_rugosidad_y_distintos() {
-        let todos = (2..=10).filter_map(Material::de).collect::<Vec<_>>();
-        assert_eq!(todos.len(), 9);
-        assert!(Material::de(1).is_none() && Material::de(11).is_none());
+        let todos = (2..=19).filter_map(Material::de).collect::<Vec<_>>();
+        assert_eq!(todos.len(), 18);
+        assert!(Material::de(1).is_none() && Material::de(20).is_none());
         let mut medias = Vec::new();
         for m in todos {
             let t = generar_material(64, 5, m, 0x8a6e50);
@@ -686,6 +962,6 @@ mod pruebas {
         // y los materiales no son la misma textura con otro nombre
         medias.sort_unstable();
         medias.dedup();
-        assert!(medias.len() >= 5, "medias {medias:?}");
+        assert!(medias.len() >= 9, "medias {medias:?}");
     }
 }

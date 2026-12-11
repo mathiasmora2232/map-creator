@@ -3,7 +3,9 @@
    (CPU + GPU, sincronizado con readPixels), draw calls, triángulos, memoria de la GPU (búferes y texturas), tiempo de carga y
    tiempo de cálculo en CPU (rehacer la escena entera y un cambio pequeño).
    Uso: node editor/pruebas/prueba_rendimiento.mjs <url> [carpeta] [salida.json]
-   Contra un servidor de PRUEBA (crea una cuenta nueva). Las cifras dependen de la máquina: compara antes y después en la misma. */
+   Contra un servidor de PRUEBA (crea una cuenta nueva). Las cifras dependen de la máquina: compara antes y después en la misma.
+   Catálogo mejorado: CATALOGO=1 añade 60 objetos del catálogo con el modelo v2 (barriles, mesas, sofás, estanterías, árboles y coches);
+   CATALOGO_V1=1 los dibuja con los modelos y materiales de antes (localStorage['oo-catalogo-v1']) para comparar en la misma escena. */
 import { abrir } from './navegador.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +59,8 @@ const escena = await N.js(`const A=OOEditor.api, H=OOAsistente.herramientas;
   for (let i=0;i<40;i++) nuevo('copia',{x:-50+(i%8)*9.5,y:0,z:-10+Math.floor(i/8)*11,giroY:0,sx:8.6,sy:3.35,sz:6.6,d0:[8.6,3.35,6.6],partes:casa,etiqueta:'Casa'});
   /* 30 luces (antorchas y faroles) */
   /* 25 barriles del catálogo */
-  for (let i=0;i<25;i++) nuevo('objeto:barril',{x:-55+(i%5)*1.2,y:0,z:-45+Math.floor(i/5)*1.2,giroY:0});
+  for (let i=0;i<25;i++) nuevo('objeto:barril',{x:-55+(i%5)*1.2,y:0,z:-45+Math.floor(i/5)*1.2,giroY:0,${process.env.CATALOGO ? 'mv:2' : ''}});
+  ${process.env.CATALOGO ? `for (let i=0;i<60;i++){ const k=['objeto:mesa','objeto:sofa','objeto:estanteria','arbol','coche','objeto:escritorio'][i%6]; const it=A.ITEMS.find(x=>x.tipo===k||x.tipo===k+':'||x.id===k.split(':').pop()); nuevo(k,Object.assign({},it?it.datos:{},{x:-40+(i%10)*8,y:0,z:30+Math.floor(i/10)*3,giroY:0,mv:2})); }` : ''}
   for (let i=0;i<30;i++){ const a=i/30*Math.PI*2; nuevo('luz',{x:Math.cos(a)*45,y:0,z:Math.sin(a)*38,altura:3,color:'#ffb060',intensidad:1.4,alcance:12,sombras:i<4}); }
   A.guardar(docs, {sinAnclajes:true});
   /* terreno con relieve fuera de la muralla y colinas suaves dentro */
@@ -76,11 +79,14 @@ await N.hasta(`return !(OOEditor.api.pendientes>0)`, 60000);
 
 /* ---------- tiempo de carga: volver a abrir el mapa ---------- */
 const t0 = Date.now();
+if (process.env.CATALOGO_V1) await N.js(`localStorage.setItem('oo-catalogo-v1','1'); return 1`);
+else await N.js(`localStorage.removeItem('oo-catalogo-v1'); return 1`);
 await N.abrirEditor(pid);
 const carga = await N.js(`const A=OOEditor.api; const t=performance.now(); while(OOEditor.nuevos().size<${escena.objetos - 5} && performance.now()-t<60000) await new Promise(r=>setTimeout(r,50));
   const nav=performance.getEntriesByType('navigation')[0]; return {listo_ms: Math.round(performance.now()), dom_ms: Math.round(nav.domContentLoadedEventEnd)}`);
 carga.render_todo_veces = await N.js(`return OOEditor.api.perf ? OOEditor.api.perf.renderTodo||0 : null`); carga.render_todo_ms = await N.js(`return OOEditor.api.perf ? Math.round(OOEditor.api.perf.renderTodoMs||0) : null`);
 console.log('carga', JSON.stringify(carga), 'total desde la orden', Date.now() - t0, 'ms');
+carga.texturas_fondo_ms = await N.js(`const t=performance.now(); while(window.OOAcabados && OOAcabados.pendientes() && performance.now()-t<60000) await new Promise(r=>setTimeout(r,100)); return Math.round(performance.now()-t)`);   /* texturas de los acabados (en segundo plano) */
 await N.dormir(3000);
 
 /* ---------- medir una vista ---------- */

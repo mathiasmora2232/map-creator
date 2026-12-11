@@ -64,7 +64,8 @@
   /* patrones que el motor de Rust dibuja con más detalle (1024 px, relieve y rugosidad en el alfa): motor/src/textura.rs.
      Se generan una vez por patrón en gris neutro y el material los tiñe con su color (`k` compensa lo que oscurece la textura, en
      lineal); así cien suelos de colores distintos comparten la misma textura. Con suciedad o desgaste, o sin motor, texturas_proc.ts. */
-  const PATRON_MOTOR = { tierra: 'tierra', cesped: 'cesped', piedra: 'losas', adoquin: 'adoquin', madera: 'madera', arena: 'arena', grava: 'grava', roca: 'roca', nieve: 'nieve' };
+  const PATRON_MOTOR = { tierra: 'tierra', cesped: 'cesped', piedra: 'losas', adoquin: 'adoquin', madera: 'madera', arena: 'arena', grava: 'grava', roca: 'roca', nieve: 'nieve',
+    ladrillo: 'ladrillo', bloque: 'bloque', enlucido: 'enlucido', hormigon: 'hormigon', tejas: 'tejas', chapa: 'chapa', metal: 'metal', galvanizado: 'metal', tela: 'tela', veta: 'veta' };   /* (catálogo mejorado) obra y acabados */
   const texSuelos = new Map<string, any>();
   function texturaSuelo(patron?: string, tam?: number, semilla?: number) {
     const mat = PATRON_MOTOR[patron]; if (!mat || !window.OOMotor || !OOMotor.activo() || !OOMotor.texturaMaterial) return null;
