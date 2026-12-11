@@ -343,6 +343,12 @@ Diseño y estado en `docs/DISENO_UTILIZABLES_EFECTOS.md`.
   [tamaño]` recorre el panel (todas las vistas y diálogos) y el editor (barra, cada menú, Ajustes, Atajos, asistente, menú contextual)
   y avisa de textos cortados, montados o fuera de la pantalla. Las barras flotantes de la vista 3D usan container queries sobre `#vista`
   (lo que cuenta es el espacio de la vista, no la ventana). `prueba_pantallas.mjs` es la rápida del menú Exportar y la barra lateral.
+- Cabecera del editor (`#barra`): la compacta `editor/src/nucleo/cabecera.ts` (`OOCabecera`). Nada se encoge salvo el nombre del mapa
+  (recortado con «…», entero en el tooltip); si no cabe, aplica `PASOS` en orden: textos a íconos y después los botones menos usados al
+  menú «⋯» (`#menuMas`, se mueven con sus ids). Guardado, 3D/Planta/Caminar, deshacer/rehacer y Exportar no se van nunca. Un botón nuevo
+  en la barra: decide si va en `PASOS` (y su texto en `TEXTO_MENU` si es solo un ícono). El Asistente del editor es solo la burbuja
+  (`#asisBurbuja`) y Ctrl+I (atajo configurable en `productividad.ts`): no vuelvas a poner un botón arriba. La barra del catálogo cambia
+  las fichas de filtro por una lista con el panel estrecho (`@container catder`). Prueba: `node editor/pruebas/prueba_cabecera_nav.mjs <url> [capturas]`.
 
 ## Juegos y carpetas
 

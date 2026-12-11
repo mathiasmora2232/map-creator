@@ -13,7 +13,7 @@ const { js, hasta, ok, dormir } = N;
 const J = `const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t);return t?JSON.parse(t):null};`;
 await N.ir('/entrar');
 const pid = await js(J + `await pe('/api/cuenta/registro','POST',{nombre:'Unity',email:'u'+Date.now()+'@prueba.test',clave:'clave-segura-1'});
-  await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}).catch(()=>0);
+  await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}).catch(()=>0);
   return (await pe('/api/proyectos','POST',{nombre:'Castillo de prueba'})).id`);
 /* dos modelos con piezas: un arco con textura de piedra y un zombi con su barra de vida dibujada */
 const arco = await js(J + `return (await pe('/api/biblioteca/modelos','POST',{nombre:'Arco de piedra',proyecto:'${pid}',piezas:[

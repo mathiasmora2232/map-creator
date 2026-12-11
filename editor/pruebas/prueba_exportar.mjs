@@ -33,7 +33,7 @@ async function fin() { console.log('archivos en ' + S); console.log('fallos=' + 
 
 await ir('/entrar');
 const pid = await js(J + `await pe('/api/cuenta/registro','POST',{nombre:'Exporta',email:'e'+Date.now()+'@prueba.test',clave:'clave-segura-1'});
-  await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}).catch(()=>0);
+  await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}).catch(()=>0);
   return (await pe('/api/proyectos','POST',{nombre:'Parqueo',plantilla:'parqueadero'})).id`);
 const mapa = await js(J + `return (await pe('/api/proyectos/${pid}')).mapa_inicial`);
 await ir('/editor/?p=' + pid + '&m=' + encodeURIComponent(mapa));

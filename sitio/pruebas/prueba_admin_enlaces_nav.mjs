@@ -17,7 +17,7 @@ try {
   await N.ir('/entrar');
   const st = await js(`const r=await fetch('/api/cuenta/entrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:${JSON.stringify(ADMIN)},clave:'clave-segura-1'})}); return r.status`);
   ok(st === 200, 'entra el admin', st);
-  await js(`await fetch('/api/cuenta/preferencias',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({sin_recorridos:true})}); localStorage.setItem('mc-admin-tab','roles'); return 1`);
+  await js(`await fetch('/api/cuenta/yo',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({preferencias:{sin_recorridos:true}})}); localStorage.setItem('mc-admin-tab','roles'); return 1`);
   await N.ir('/app#admin');
 
   // ── roles ──

@@ -1,5 +1,5 @@
 /* Revisión responsive completa en pantallas de laptop (1366×768, 1536×864, 1920×1080 y 16" 1920×1200, a 100 % y 125 %).
-   Editor: barra superior, barra de herramientas y cada uno de sus menús, paneles acoplados (con algo seleccionado), menús Paneles y
+   Editor: barra superior (con su menú «⋯»), barra de herramientas y cada uno de sus menús, paneles acoplados (con algo seleccionado), menús Paneles y
    Exportar, Ajustes, Atajos, lista de cambios, Asistente y menú contextual. Panel: todas las vistas de la barra lateral (también
    Administración), el diálogo «Nuevo mapa» y el de compartir.
    En cada una mira, de forma genérica: textos cortados sin «…», textos que se salen de su caja (se montan sobre lo de al lado),
@@ -65,7 +65,7 @@ await N.ir('/entrar');
 await N.js(`const pe=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return r};
   let r=await pe('/api/cuenta/registro','POST',{nombre:'Admin de prueba',email:'admin-prueba@prueba.test',clave:'clave-segura-1'});
   if(!r.ok) r=await pe('/api/cuenta/entrar','POST',{email:'admin-prueba@prueba.test',clave:'clave-segura-1'});
-  await pe('/api/cuenta/preferencias','PATCH',{sin_recorridos:true}); return r.status`);
+  await pe('/api/cuenta/yo','PATCH',{preferencias:{sin_recorridos:true}}); return r.status`);
 const pid = await N.js(`const ps=await (await fetch('/api/proyectos')).json(); let c=ps.find(p=>p.nombre==='Responsive casa');
   for(const [n,pl] of [['Responsive casa','casa'],['Responsive oficina con un nombre bastante largo para ver si se corta','oficina'],['Responsive vacío','vacio']])
     if(!ps.find(p=>p.nombre===n)){const x=await (await fetch('/api/proyectos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nombre:n,plantilla:pl,ancho:60,largo:40})})).json(); if(pl==='casa')c=x;}
@@ -101,6 +101,9 @@ for (const [nom, w, h, z] of PANTALLAS) {
     await mirar(nom, 'editor-menu-' + n, 'document.getElementById("menuHerr")', true, ['construir', 'objetos', 'terreno'].includes(n));
     await cerrar(); await N.dormir(150);
   }
+  if (await N.js(`const b=document.getElementById('bMas'); if(!b||b.hidden) return false; b.click(); return true`)) {
+    await N.dormir(300); await mirar(nom, 'editor-menu-mas', `document.getElementById('menuMas')`, true); await cerrar(); await N.dormir(150);
+  }
   for (const [id, esc] of [['bPanel', 'menu-paneles'], ['bExportar', 'menu-exportar']]) {
     await N.js(`document.getElementById('${id}').click(); return 1`); await N.dormir(350);
     await mirar(nom, 'editor-' + esc, `document.querySelector('.menu-flot:not([hidden])')`, true);
@@ -111,7 +114,7 @@ for (const [nom, w, h, z] of PANTALLAS) {
     await mirar(nom, 'editor-' + esc, `document.querySelector('#modal:not([hidden]) .modal-caja,#modal:not([hidden])>*,.modal:not([hidden])>*,dialog[open]')`, true);
     await cerrar(); await N.dormir(200);
   }
-  if (await clicTexto('#app button', '/Asistente$/')) {
+  if (await N.js(`const b=document.getElementById('asisBurbuja'); if(!b||b.hidden) return false; b.click(); return true`)) {   /* el Asistente es solo la burbuja */
     await N.dormir(800);
     await mirar(nom, 'editor-asistente', `document.querySelector('#asistente,.asistente-panel,[data-pnl=asistente],.chat-ia')`, true);
     await cerrar();
