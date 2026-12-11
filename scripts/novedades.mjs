@@ -4,9 +4,10 @@
      node scripts/novedades.mjs borrador [--version X.Y.Z] [--escribir]
          Junta los PRs fusionados en main que todavía no están en production y arma el borrador de la versión nueva
          (secciones Agregado, Cambiado, Arreglado, Eliminado, Seguridad). Con --escribir lo pone arriba en CHANGELOG.md con la marca
-         «borrador»: revísalo, reescribe los textos para usuarios y quita la marca antes de publicar.
+         «borrador» y pone la misma versión en package.json: revísalo, reescribe los textos para usuarios y quita la marca antes de publicar.
      node scripts/novedades.mjs comprobar [--base origin/production]
-         Formato correcto, sin borrador y versión mayor que la de la base (la usa el flujo de GitHub en los PR a production).
+         Formato correcto, sin borrador, package.json con la misma versión y versión mayor que la de la base (la usa el flujo de
+         GitHub en los PR a production). El paso único de 1.x a 0.x se acepta (ver versionBase).
      node scripts/novedades.mjs json        Versión actual en JSON ({version, fecha, commit, notas}).
      node scripts/novedades.mjs reportar    Manda la versión a StellarCode si hay STELLARCODE_VERSIONES_URL y STELLARCODE_TOKEN;
                                             si faltan, avisa y sale bien (su API de versiones todavía no existe).
@@ -48,6 +49,33 @@ export function leer(texto) {
 }
 
 export const comparar = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+
+/* Paso de 1.x a 0.x (roadmap oficial, 2026-12-11): la 1.N.p de antes es ahora la 0.N.p. Vale una sola vez: solo si la base no tiene
+   ninguna 0.x y el CHANGELOG nuevo trae la última de la base renumerada, con la misma fecha. Así la 1.0 de verdad no lo dispara.
+   Devuelve la versión con la que hay que comparar (la renumerada, o la de la base tal cual). */
+export function versionBase(viejas, nuevas) {
+  const ultima = viejas[0];
+  if (!ultima) return null;
+  const [ma, mi, pa] = ultima.version.split('.').map(Number);
+  if (ma !== 1 || viejas.some(v => v.version.startsWith('0.'))) return ultima.version;
+  const renumerada = `0.${mi}.${pa}`;
+  return nuevas.some(v => v.version === renumerada && v.fecha === ultima.fecha) ? renumerada : ultima.version;
+}
+
+/* package.json lleva el mismo número que el CHANGELOG (un solo número de versión; el motor tiene el suyo en motor/src/lib.rs). */
+export const ARCHIVO_PAQUETE = join(raiz, 'package.json');
+const versionPaquete = () => JSON.parse(readFileSync(ARCHIVO_PAQUETE, 'utf8')).version;
+function escribirVersionPaquete(version) {
+  for (const f of ['package.json', 'package-lock.json']) {
+    const ruta = join(raiz, f);
+    let t;
+    try { t = readFileSync(ruta, 'utf8'); } catch { continue; }
+    const js = JSON.parse(t);
+    js.version = version;
+    if (js.packages?.['']) js.packages[''].version = version;
+    writeFileSync(ruta, JSON.stringify(js, null, 2) + '\n');
+  }
+}
 
 /** Errores de formato (lista vacía = bien). */
 export function errores(texto) {
@@ -133,6 +161,7 @@ function borrador() {
   if (process.argv.includes('--escribir')) {
     const i = texto.search(/^## \[/m);
     writeFileSync(ARCHIVO, i < 0 ? texto.trimEnd() + '\n\n' + salida : texto.slice(0, i) + salida + '\n' + texto.slice(i));
+    escribirVersionPaquete(version);
     console.log(`Borrador de la versión ${version} escrito en CHANGELOG.md (${nums.length} PR). Revísalo, quita la marca «borrador» y haz commit.`);
   } else console.log(salida);
 }
@@ -143,9 +172,11 @@ function comprobar() {
   if (base) {
     let viejo = '';
     try { viejo = git('show', `${base}:CHANGELOG.md`); } catch { /* la base todavía no tiene CHANGELOG */ }
-    const antes = viejo ? leer(viejo)[0]?.version : null, ahora = leer(texto)[0]?.version;
+    const antes = viejo ? versionBase(leer(viejo), leer(texto)) : null, ahora = leer(texto)[0]?.version;
     if (antes && ahora && comparar(ahora, antes) <= 0) e.push(`La versión no subió: ${base} ya tiene la ${antes}. Genera el borrador con «npm run novedades».`);
   }
+  const actual = leer(texto)[0]?.version, paquete = versionPaquete();
+  if (actual && paquete !== actual) e.push(`package.json dice ${paquete} y el CHANGELOG ${actual}: tienen que coincidir.`);
   if (e.length) { console.error('CHANGELOG.md:\n- ' + e.join('\n- ')); process.exit(1); }
   console.log(`CHANGELOG.md bien: versión ${leer(texto)[0].version}.`);
 }

@@ -1,0 +1,111 @@
+id,titulo,area_anexo,prioridad_anexo,esfuerzo,area_oficial,version_oficial,relacion,referencia_oficial,nota
+MC-001,Registrar en Novedades lo publicado con los PR 86–89,versiones,P1,S,RND,0.13,Hecha,0.13 «un solo número de versión»,"Entrada 0.12.1 con los PR 86–93, preparada en el PR 92 (sin fusionar)."
+MC-002,Adaptar novedades.mjs y version.yml al paso a 0.x,versiones,P0,S,RND,0.13,Hecha,0.13 «un solo número de versión»,novedades.mjs acepta una sola vez el paso de 1.x a 0.x; package.json va con el mismo número.
+MC-003,Renumerar el historial del CHANGELOG a 0.x y anunciarlo,versiones,P1,S,RND,0.13,Hecha,0.13 «un solo número de versión»,"Historia renumerada 1.N.p → 0.N.p, preparada en el PR 92."
+MC-004,Crear tags de git por versión publicada,versiones,P0,S,RND,0.13,Cubierta,0.13 «un solo número de versión»,Tags v0.12.1 en adelante cuando se publique; no se crean tags viejos.
+MC-005,Alinear las 16 versiones importadas en StellarCode con la numeración nueva,versiones,P2,S,RND,0.13,Se suma,,"Si StellarCode tiene importadas las versiones 1.x, renombrarlas a 0.x."
+MC-006,Arreglar el arnés de pruebas que no apaga el recorrido guiado,pruebas,P1,S,RND,0.14,Cubierta,RND-04,Sin esto la auditoría visual con Playwright da fallos falsos (recorrido guiado).
+MC-007,Corregir CLAUDE.md donde ya no coincide con el código,documentación,P2,S,RND,0.14,Se suma,,Riesgo «dependencia de una sola persona»: documentar antes de la beta.
+MC-010,Dejar que un lector salga de un mapa compartido,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,"Recomiendo 0.14, junto con la revisión de roles."
+MC-011,Mostrar al lector solo las acciones que puede hacer,permisos,P0,S,UI,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
+MC-012,Exigir mapas:editar al importar un mapa,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.13: hoy un lector puede crear mapas importando.
+MC-013,Preguntar el permiso de exportar en todas las descargas,permisos,P0,S,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
+MC-014,Hacer coherente lo que el asistente y el MCP permiten a un lector,permisos,P0,M,MCP,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
+MC-015,Poner regla de sección a las lecturas del asistente,permisos,P3,S,RND,0.13 o 0.14,Propuesta,,Bajo; puede esperar a después de la 0.14.
+MC-016,Ampliar el modelo de permisos con los accesos que hoy no se pueden dar,permisos,P0,L,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14 si los 5 de la alfa van a compartir mapas.
+MC-016.1,Añadir el nivel «ninguno» a la sección Mapas,permisos,P0,M,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14.
+MC-016.2,Separar «publicar plantilla» de Biblioteca:publicar,permisos,P2,S,RND,0.13 o 0.14,Propuesta,,Puede esperar.
+MC-016.3,Separar exportar de importar,permisos,P2,M,RND,0.13 o 0.14,Propuesta,,Puede esperar.
+MC-017,Dar al admin acceso de soporte a mapas ajenos y transferir el dueño,permisos,P0,M,RND,0.13 o 0.14,Propuesta,0.14 «roles revisados»,Recomiendo 0.14: soporte a los testers sin tocar la base.
+MC-018,Evitar que borrar un usuario borre los mapas compartidos con otros,permisos,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13: borrar una cuenta borra mapas que otros usan.
+MC-019,Permitir tokens personales con alcance limitado,permisos,P2,M,RND,0.13 o 0.14,Propuesta,,Puede esperar a la 0.25 (MCP 2.0).
+MC-020,"Probar la matriz de permisos por rol, acción por acción",permisos,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,"Recomiendo 0.14, junto con RND-05."
+MC-021,"Correr las pruebas de OAuth, clientes MCP y sesiones en CI",permisos,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
+MC-022,Terminar y publicar el MCP de administración,MCP,P1,L,MCP,—,Hecha,,Fusionado en el PR 91 y en producción (PR 94).
+MC-022.1,Cerrar el PR del MCP de administración con sus pruebas,MCP,P1,M,MCP,—,Hecha,,PR 91.
+MC-022.2,Escribir docs/mcp/ADMIN.md con la lista de herramientas,MCP,P1,S,MCP,—,Hecha,,docs/mcp/ADMIN.md existe.
+MC-022.3,Mostrar los ajustes en caliente en el panel de Administración,permisos,P2,M,UI,0.16,Se suma,,Ajustes en caliente en el panel de Administración.
+MC-022.4,Incluir despliegues y respaldos en estado_servidor,MCP,P2,S,MCP,0.13 o 0.14,Propuesta,,Va con los respaldos (MC-031).
+MC-023,Rellenar el correo al invitar desde una solicitud de acceso,permisos,P3,S,UI,0.14,Se suma,0.14 «invitaciones revisadas»,
+MC-040,"Correr tipos, build y pruebas en cada PR",pruebas,P0,L,RND,0.13 o 0.14,Propuesta,RND-05,"El oficial pide motor y MCP en cada PR; falta tipos, build y Python. Recomiendo 0.13 para lo sin servidor."
+MC-040.1,"Añadir tipos, build y pruebas sin servidor al CI",pruebas,P0,S,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.13 (S).
+MC-040.2,Correr las pruebas de servidor con Postgres en CI,pruebas,P0,M,RND,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
+MC-040.3,Correr las pruebas de navegador clave en CI,pruebas,P1,M,RND,0.13 o 0.14,Propuesta,RND-04,"Recomiendo 0.14, con la auditoría visual."
+MC-030,Avisar al cerrar el editor con cambios sin guardar y no perderlos,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13.
+MC-031,Respaldar base y archivos a diario y fuera del VPS,guardado,P0,L,RND,0.13,Cubierta,0.13 «respaldo diario»,El oficial pide respaldo diario; las subtareas .2–.4 lo completan.
+MC-031.1,Programar el pg_dump diario con retención,guardado,P0,S,RND,0.13,Cubierta,0.13 «respaldo diario»,
+MC-031.2,Respaldar el volumen de archivos,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,"Recomiendo 0.13: los archivos (modelos, adjuntos) no tienen respaldo."
+MC-031.3,Copiar los respaldos fuera del VPS,guardado,P0,M,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,Recomiendo 0.13: hoy el respaldo queda en el mismo VPS.
+MC-031.4,Probar la restauración y documentarla,guardado,P0,S,RND,0.13 o 0.14,Propuesta,0.13 «respaldo diario»,Recomiendo 0.13.
+MC-032,Detectar conflictos al guardar en lugar de que gane la última escritura,guardado,P0,L,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.14 (L); en la 0.13 basta MC-030 y MC-033.
+MC-032.1,Aceptar If-Match por documento en /api/db y responder 409,guardado,P0,M,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-032.2,Manejar el 409 en el editor,guardado,P0,M,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-032.3,Decidir y aplicar X-OO-Mapas en la nube,guardado,P2,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-032.4,Probar dos pestañas y MCP + editor sobre el mismo objeto,guardado,P0,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-033,Que un error 400 no corte todo el guardado de la sesión,guardado,P0,S,RND,0.13 o 0.14,Propuesta,0.13 «datos que no se rompen»,Recomiendo 0.13: un error deja de guardar toda la sesión sin avisar.
+MC-034,Podar el historial del servidor con una retención definida,guardado,P1,S,RND,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-035,Purgar la papelera de objetos de forma programada,guardado,P3,S,RND,0.13 o 0.14,Propuesta,,Puede esperar.
+MC-036,Validar colecciones y forma de los documentos en /api/db,guardado,P1,M,RND,0.13 o 0.14,Propuesta,MCP-02,Recomiendo 0.13 junto con MCP-02 (validar entradas).
+MC-037,Fijar un tope de gasto de la IA por defecto,asistente,P0,S,MCP,0.13 o 0.14,Propuesta,,"Recomiendo 0.14, antes de la alfa: hoy el tope de gasto por defecto es 0 (sin límite)."
+MC-050,Comprobar que los importadores de C# compilan en Unity 6,exportación,P0,S,INT,0.13 o 0.14,Propuesta,INT-01,"Recomiendo 0.13 (S, lo hace Mathias en Unity 6)."
+MC-051,Verificar la cuarta exportación del castillo en Unity,exportación,P0,S,INT,0.13 o 0.14,Propuesta,0.22 «escenas grandes probadas»,"Recomiendo 0.14, junto con MC-050."
+MC-052,"Exportar personajes colocados en un mapa con esqueleto, animaciones y color",exportación,P0,M,PER,0.22,Se suma,PER-09,Personajes colocados en un mapa salen sin esqueleto ni color (por confirmar).
+MC-053,Usar colorDeVertices en el importador de mapas,exportación,P0,S,INT,0.13 o 0.14,Propuesta,TEX-09,Recomiendo 0.14.
+MC-054,Exportar el juego entero a Unity como .unitypackage,exportación,P1,M,INT,0.22,Cubierta,INT-01,
+MC-055,Dar rampa de colisión a las escaleras viejas al exportar,exportación,P0,S,INT,0.13 o 0.14,Propuesta,,Recomiendo 0.14.
+MC-056,Unificar los textos de ejes de la exportación,exportación,P2,S,INT,0.22,Se suma,,
+MC-057,Comprobar que cada objeto de juego se alcanza desde el inicio,exportación,P2,L,POI,0.23,Cubierta,POI-07,
+MC-057.1,Calcular la malla caminable del mapa,exportación,P2,M,POI,0.23,Cubierta,POI-07,
+MC-057.2,Avisar lo inalcanzable en el revisor y en el manifiesto,exportación,P2,M,POI,0.23,Cubierta,POI-06,
+MC-058,Revisar los problemas de escaleras que siguen del informe 3,exportación,P2,M,INT,0.22,Se suma,,
+MC-059,Compilar los importadores de C# en CI,exportación,P2,L,INT,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
+MC-059.1,Compilar con stubs de UnityEngine y dotnet,exportación,P2,M,INT,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
+MC-059.2,Añadir el workflow de compilación de C#,exportación,P2,S,INT,0.13 o 0.14,Propuesta,RND-05,Recomiendo 0.14.
+MC-060,Abrir la exportación de Godot en Godot en una prueba,exportación,P2,M,INT,0.22,Cubierta,INT-02,
+MC-061,Investigar el fallo intermitente de Caminar en la escalera v2,editor,P2,S,CAM,0.23,Se suma,PER-11,Caminar (primera persona).
+MC-062,Quitar la carrera de la prueba de historial,pruebas,P3,S,RND,0.14,Se suma,RND-05,
+MC-063,Dejar que los chats del editor y del creador cambien un asset existente,asistente,P1,M,MCP,0.25,Cubierta,0.25 «asistente con las mismas capacidades»,
+MC-064,Probar el terreno en el navegador,terreno,P0,L,RND,0.14,Se suma,RND-04,Pruebas del terreno en el navegador.
+MC-064.1,Probar relieve y pinceles,terreno,P0,M,RND,0.14,Se suma,RND-04,
+MC-064.2,"Probar terreno procedural, zonas y vegetación",terreno,P0,M,RND,0.14,Se suma,RND-04,
+MC-064.3,Probar agua y caminos,terreno,P2,M,RND,0.14,Se suma,RND-04,
+MC-065,"Probar techos, puertas automáticas y trampillas",editor,P0,M,RND,0.14,Se suma,RND-04,
+MC-066,"Probar capas, ordenar, menú contextual, atajos y plano 2D",editor,P2,M,RND,0.14,Se suma,RND-04,
+MC-067,Servir three.js desde el propio servidor,editor,P1,M,RND,0.27,Cubierta,RND-01,También quita la dependencia de un CDN externo.
+MC-068,Acelerar la primera textura de suelo del motor,rendimiento,P3,S,RND,0.27,Se suma,,
+MC-069,Silenciar el ruido de setPointerCapture en la consola,editor,P3,S,RND,0.14,Se suma,,
+MC-070,Terminar y publicar el catálogo v2 y los acabados PBR,editor,P2,L,CAT,—,Hecha,,Fusionado en el PR 93 y en producción (PR 95).
+MC-070.1,Cerrar el PR del catálogo v2 con su prueba,editor,P2,M,CAT,—,Hecha,,PR 93.
+MC-070.2,Actualizar los modelos de mapas existentes sin cambiar su huella,editor,P2,M,CAT,—,Hecha,,«Actualizar al modelo nuevo» del PR 93.
+MC-080,Actualizar en los mapas un modelo cambiado en la biblioteca,assets,P1,L,BIB,0.13,Cubierta,"BIB-07, MCP-03",
+MC-080.1,Registrar en qué mapas se usa cada asset,assets,P1,M,BIB,0.13,Cubierta,BIB-07,
+MC-080.2,Ofrecer «actualizar desde la biblioteca» en el editor y el MCP,assets,P1,M,BIB,0.13,Cubierta,"BIB-07, MCP-03",
+MC-081,Generar el GLB de los personajes que crea la IA,personajes,P2,M,PER,0.14,Se suma,,Encaja con «varias cosas fallan fuera del mapa».
+MC-082,Revisar un juego entero antes de exportarlo,juegos,P1,M,POI,0.22,Se suma,,
+MC-083,Medir el rendimiento con un mapa real grande de producción,rendimiento,P1,S,RND,0.27,Cubierta,RND-02,
+MC-090,Hacer una ronda de prueba con los usuarios de la beta,calidad,P0,M,UI,0.14,Cubierta,0.14 «alfa de 5»,
+MC-091,Registrar los errores del servidor y del navegador en un solo sitio,calidad,P0,M,RND,0.14,Cubierta,0.14 «feedback y telemetría»,
+MC-092,Escribir la guía de primeros pasos y poner al día los docs,documentación,P0,M,UI,0.20,Cubierta,"UI-10, 0.20 «tutorial de 5 pasos»",
+MC-093,Poner al día PLAN_RUST con lo hecho y lo que queda,migración a Rust,P2,S,RND,0.14,Se suma,,
+MC-094,Publicar la versión candidata 1.0.0-rc.1,versiones,P0,S,RND,1.0 RC,Cubierta,1.0 RC,
+MC-100,Continuar el plan de Rust (fases 2–6),migración a Rust,P2,XL,RND,1.x,Después de la 1.0,,Plan de Rust: no está en el oficial.
+MC-100.1,Poner la puerta delante del tráfico en modo sombra,migración a Rust,P2,M,RND,1.x,Después de la 1.0,,
+MC-100.2,Llevar las gemelas de cálculo a nucleo,migración a Rust,P2,L,RND,1.x,Después de la 1.0,,
+MC-100.3,Pasar /api/db y el historial a Rust,migración a Rust,P2,L,RND,1.x,Después de la 1.0,,
+MC-100.4,Retirar de Python lo que ya pasó a Rust,migración a Rust,P3,M,RND,1.x,Después de la 1.0,,
+MC-101,Mandar los cambios en vivo en lugar de sondear cada 2 s,rendimiento,P2,L,RND,0.27,Cubierta,RND-01,Hoy unas 110 peticiones a /api/db al abrir.
+MC-101.1,Enviar deltas por versión en /api/db,rendimiento,P2,M,RND,0.27,Cubierta,RND-01,
+MC-101.2,Avisar los cambios por SSE con LISTEN/NOTIFY,rendimiento,P2,M,RND,0.27,Cubierta,RND-01,
+MC-101.3,Hacer que el MCP lea solo lo necesario,rendimiento,P3,M,MCP,0.27,Se suma,,
+MC-102,"Completar los juegos: recursos comunes, versiones y publicar",juegos,P3,L,POI,1.3,Después de la 1.0,,
+MC-102.1,Mostrar «Del juego» en el catálogo y no duplicar recursos comunes,juegos,P3,M,BIB,1.3,Después de la 1.0,,
+MC-102.2,Guardar versiones y publicar un juego,juegos,P3,M,POI,1.3,Después de la 1.0,,
+MC-103,Compartir juegos y carpetas con personas,permisos,P3,M,UI,0.26,Se suma,,Encaja con el tema Compartir.
+MC-104,"Ampliar los personajes: tercera persona, VRM y caras",personajes,P3,XL,PER,0.23 / 1.x,Se suma,PER-11,
+MC-104.1,Probar un personaje en tercera persona en el editor,personajes,P3,M,PER,0.23,Cubierta,PER-11,
+MC-104.2,Exportar personajes a VRM,personajes,P3,L,PER,1.x,Después de la 1.0,,
+MC-104.3,Añadir mezclas de forma de la cara,personajes,P3,L,PER,1.2,Después de la 1.0,PER-12,
+MC-105,Pasar three.js a módulos y subir de versión,editor,P3,XL,RND,1.x,Después de la 1.0,,
+MC-105.1,Empaquetar three con npm en el editor,editor,P3,M,RND,0.27,Se suma,RND-01,Va con MC-067.
+MC-105.2,Migrar a la versión actual de three,editor,P3,L,RND,1.x,Después de la 1.0,,
+MC-106,Pulir el dibujo de las escaleras,editor,P3,M,CON,0.17,Se suma,,

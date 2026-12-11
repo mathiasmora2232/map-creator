@@ -2,7 +2,8 @@
 Con un servidor (cuenta admin de prueba):          python api/pruebas/prueba_novedades.py http://127.0.0.1:8000
 
 - El lector de Python (api/app/novedades.py) y el de Node (scripts/novedades.mjs) dan lo mismo con el CHANGELOG real y con casos raros.
-- `comprobar` acepta el CHANGELOG real y rechaza borradores, secciones inventadas, orden al revés y versiones que no suben.
+- `comprobar` acepta el CHANGELOG real y rechaza borradores, secciones inventadas, orden al revés y versiones que no suben
+  (salvo el paso único de 1.x a 0.x), y package.json tiene la misma versión.
 - `borrador` clasifica los PRs por su título.
 - Con servidor: /api/salud trae versión y commit, /api/novedades pide sesión y la marca «vista» se guarda en las preferencias.
 """
@@ -85,6 +86,21 @@ ok(any("ningún punto" in e for e in comprobar_texto("# N\n## [1.0.0] - 2026-01-
 r = node("comprobar", "--base", "HEAD")
 ok(r.returncode != 0 and "no subió" in r.stderr if subprocess.run(["git", "-C", str(RAIZ), "cat-file", "-e", "HEAD:CHANGELOG.md"], capture_output=True).returncode == 0 else True,
    "si la versión no sube respecto a la base, comprobar falla")
+
+r = subprocess.run(["node", "-e", f"""import('{(RAIZ / 'scripts/novedades.mjs').as_uri()}').then(m => {{
+  const v = (version, fecha) => ({{version, fecha}});
+  const base = [v('1.12.0', '2026-12-10'), v('1.11.0', '2026-12-10')];
+  console.log(JSON.stringify([
+    m.versionBase(base, [v('0.12.1', '2026-12-11'), v('0.12.0', '2026-12-10')]),
+    m.versionBase(base, [v('0.13.0', '2026-12-21')]),
+    m.versionBase(base, [v('0.12.1', '2026-12-11'), v('0.12.0', '2026-12-09')]),
+    m.versionBase([v('1.0.0', '2027-08-30'), v('0.29.0', '2027-08-02')], [v('0.30.0', '2027-09-01'), v('0.0.0', '2027-08-30')]),
+    m.versionBase([], [v('0.1.0', '2026-01-01')])]));
+}})"""], capture_output=True, text=True)
+ok(json.loads(r.stdout or "null") == ["0.12.0", "1.12.0", "1.12.0", "1.0.0", None],
+   "el paso de 1.x a 0.x se acepta una sola vez (historia renumerada con la misma fecha), nunca después de la 1.0")
+paquete = json.loads((RAIZ / "package.json").read_text(encoding="utf-8"))["version"]
+ok(paquete == py[0]["version"], f"package.json lleva la misma versión que el CHANGELOG ({paquete})")
 
 r = subprocess.run(["node", "-e", f"""import('{(RAIZ / 'scripts/novedades.mjs').as_uri()}').then(m => console.log(JSON.stringify([
   'Hotfix: el asistente se corta', 'Arreglo de Personajes', 'Administración y seguridad de sesiones', 'Escalar y rendimiento',

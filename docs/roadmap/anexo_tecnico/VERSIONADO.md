@@ -1,5 +1,7 @@
 # Versionado propuesto y Definition of 1.0
 
+> **Anexo técnico (2026-12-10).** La referencia es [ROADMAP_OFICIAL.md](../ROADMAP_OFICIAL.md). Este documento queda como material de la auditoría técnica: sus versiones, fechas y su propuesta de numeración (1.12 → 0.13) están reemplazadas por las del oficial (1.12 → 0.12, lanzamientos quincenales). Dónde va cada tarea MC-* en el oficial: [CRUCE.md](../CRUCE.md).
+
 Es una propuesta para que Mathias la apruebe: todavía no se cambió nada (ni el CHANGELOG, ni scripts, ni tags).
 
 ## 1. Problema de hoy

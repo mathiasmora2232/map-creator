@@ -1,5 +1,7 @@
 # Estado de Map Creator (2026-12-10)
 
+> **Anexo técnico (2026-12-10).** La referencia es [ROADMAP_OFICIAL.md](../ROADMAP_OFICIAL.md). Este documento queda como material de la auditoría técnica: sus versiones, fechas y su propuesta de numeración (1.12 → 0.13) están reemplazadas por las del oficial (1.12 → 0.12, lanzamientos quincenales). Dónde va cada tarea MC-* en el oficial: [CRUCE.md](../CRUCE.md).
+
 **Versión:** 1.12.0 según el CHANGELOG, beta cerrada.
 - Producción (`bc1f36e`) es igual a `main` (`9c05bd2`) y ya lleva los PR 86–89, pero no tienen entrada en Novedades (MC-001).
 - No hay tags de git.

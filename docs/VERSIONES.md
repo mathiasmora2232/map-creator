@@ -2,12 +2,12 @@
 
 La versión de Map Creator sale de `CHANGELOG.md` (formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) en español).
 Es la que se ve en el pie del menú del panel (enlace a Novedades), en el pie de la portada y en `/api/salud`
-(`{"ok": true, "version": "1.12.0", "fecha": "2026-12-10", "commit": "abc1234"}`). El commit corto lo pone el despliegue (`OO_COMMIT`).
+(`{"ok": true, "version": "0.12.1", "fecha": "2026-12-11", "commit": "abc1234"}`). El commit corto lo pone el despliegue (`OO_COMMIT`).
 
 ## Formato
 
 ```
-## [1.13.0] - 2026-12-11
+## [0.13.0] - 2026-12-21
 <!-- production: #90 · main: #86 #88 -->
 ### Agregado
 - **Título corto.** Qué puede hacer ahora la persona, en una o dos frases.
@@ -19,7 +19,11 @@ Es la que se ve en el pie del menú del panel (enlace a Novedades), en el pie de
 - Lenguaje para usuarios: qué notan y qué pueden hacer. Nada de archivos, funciones, tablas ni nombres técnicos.
 - Una línea por punto (sin saltos dentro), con `**negrita**` al principio. Los comentarios `<!-- -->` no se ven en la app.
 - La línea `main: #…` lista los PRs de `main` de esa versión: el borrador la usa para no repetirlos.
-- Semver: menor (1.x.0) si hay algo nuevo, parche (1.x.y) si solo se arregla, mayor si cambia algo que obliga a la gente a hacer otra cosa.
+- Números 0.x hasta la 1.0 (roadmap oficial, `docs/roadmap/ROADMAP_OFICIAL.md`): cada lanzamiento quincenal sube el menor (0.13.0,
+  0.14.0…) y tiene un tema; entre lanzamientos solo salen parches (0.13.1, 0.13.2…) con arreglos. La 1.0.0 es la apertura pública.
+- `package.json` lleva el mismo número (el borrador lo pone y `comprobar` lo exige). El motor tiene el suyo (`VERSION` en `motor/src/lib.rs`).
+- El paso de 1.12 a 0.12 se hizo una sola vez renumerando la historia (la 1.N.p pasó a ser la 0.N.p, con la misma fecha).
+  `comprobar --base` lo acepta solo en ese caso (`versionBase` en `scripts/novedades.mjs`); después de la 1.0 no vuelve a valer.
 - `## [Sin publicar]` se puede usar para ir apuntando: no cuenta como versión ni se muestra.
 
 ## Al publicar (antes del PR a production)

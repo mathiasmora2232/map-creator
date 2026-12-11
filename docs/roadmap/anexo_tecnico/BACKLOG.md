@@ -1,6 +1,8 @@
 # Backlog hacia Map Creator 1.0
 
-110 tareas (67 principales y 43 subtareas). Generado desde una sola fuente con `backlog.csv` y `backlog.json` (mismos datos) y `stellarcode_tareas.json` (listo para `create_roadmap_task`, **sin cargar**).
+> **Anexo técnico (2026-12-10).** La referencia es [ROADMAP_OFICIAL.md](../ROADMAP_OFICIAL.md). Este documento queda como material de la auditoría técnica: sus versiones, fechas y su propuesta de numeración (1.12 → 0.13) están reemplazadas por las del oficial (1.12 → 0.12, lanzamientos quincenales). Dónde va cada tarea MC-* en el oficial: [CRUCE.md](../CRUCE.md).
+
+110 tareas (67 principales y 43 subtareas). Generado desde una sola fuente con `backlog.csv` y `backlog.json` (mismos datos) (el JSON para StellarCode de este backlog se retiró: ahora va el del oficial, `../stellarcode_oficial.json`).
 Nadie tiene responsable todavía. Estado «En progreso» = un agente ya trabaja en eso (sin commit); «Por confirmar» = depende de una respuesta de Mathias (PREGUNTAS.md) o de verificarlo en producción o en Unity.
 
 Prioridad: **P0** bloquea el 1.0 · P1 debería estar en el 1.0 · P2 conviene · P3 cuando se pueda. Esfuerzo: S (≤ 1 día) · M (2–4 días) · L (1–2 semanas, dividida) · XL (más, dividida).
