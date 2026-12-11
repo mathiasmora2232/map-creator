@@ -404,7 +404,7 @@ details.sec > summary small{font-weight:400;color:var(--fg2);margin-left:auto}
 
 /* ---------- pantallas estrechas ---------- */
 @media (max-width:1100px){
-  .marca span:last-child,.estado span,#bAtajos .lbl,#bAjustes .lbl{display:none}
+  .marca .logo + span{display:none}   /* los textos de la cabecera los compacta nucleo/cabecera.ts según el espacio */
   .selmapa select{min-width:100px}
   #cuerpo{--izqv:220px!important;--derv:280px!important}
 }
@@ -525,7 +525,7 @@ details.zona input[type=color]{width:30px;height:26px}
 .modo-nube .marca{gap:8px;min-width:0}
 .nube-volver{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;color:var(--fg);text-decoration:none;font-size:16px;border:1px solid var(--line);flex:none}
 .nube-volver:hover{background:var(--hover)}
-.nube-nombre{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:26ch}
+.nube-nombre{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40ch}
 .nube-rol{font:500 11px/1 var(--mono);padding:4px 6px;border-radius:5px;background:var(--panel3);color:var(--fg2);white-space:nowrap}
 .nube-rol.rol-lector{background:var(--acc-suave);color:var(--acc)}
 .nube-guia{font:500 12px/1 var(--sans);padding:6px 9px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg2);cursor:pointer;white-space:nowrap}
@@ -602,3 +602,55 @@ details.zona input[type=color]{width:30px;height:26px}
 .nube-nivel-ir:hover{background:var(--hover)}.nube-nivel-ir.off{opacity:.25}
 /* Modo nube: «Exportar» solo con el permiso de la cuenta (html.puede-exportar, local.ts); mientras no se sabe, oculto */
 html.modo-nube:not(.puede-exportar) #bExportar{display:none!important}
+
+/* ---------- cabecera que siempre entra (nucleo/cabecera.ts) ----------
+   Nada de la barra se encoge salvo el proyecto (el nombre se recorta con «…»); lo que no cabe se compacta o se va al menú «⋯». */
+#barra > *{flex-shrink:0}
+#barra > .marca{flex:0 1 auto;min-width:0}
+#barra > .esp{flex:1 1 0;min-width:0}
+.modo-nube .marca > *{flex-shrink:0}
+.modo-nube .marca .nube-nombre{flex:0 1 auto;min-width:5ch}
+#barra.cab-midiendo > .marca{flex-shrink:0}
+#barra.cab-midiendo .nube-nombre{max-width:16ch}
+#barra.cab-midiendo #estado > span{min-width:11ch}
+.cab-sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+#barra .lbl-mas,#bExportar .ic-corto{display:none}
+#bMas{width:38px;padding:0;font-size:18px;line-height:1}
+#barra.cab-sin-textos #bAtajos .lbl,#barra.cab-sin-textos #bAjustes .lbl,#barra.cab-estado-punto #estado > span{display:none}
+#barra.cab-sin-textos #bAtajos,#barra.cab-sin-textos #bAjustes{width:38px;padding:0}
+#barra.cab-vista-corta .seg-vista button{padding:4px 10px}
+#barra.cab-vista-corta .seg-vista .lbl{display:none}
+#barra.cab-exportar-corto #bExportar .lbl{display:none}
+#barra.cab-exportar-corto #bExportar .ic-corto{display:inline-flex}
+#barra.cab-exportar-corto #bExportar{padding:0 8px}
+#barra.cab-no-cabe > .marca .nube-rol{display:none}
+/* lo que pasó al menú «⋯» se ve como una opción más del menú, con su texto */
+#menuMas .en-mas{display:flex;align-items:center;gap:10px;width:100%;height:auto;min-height:0;border:0;background:transparent;padding:7px 10px;border-radius:6px;justify-content:flex-start;text-align:left;font:inherit;color:var(--fg)}
+#menuMas button.en-mas:hover,#menuMas button.en-mas:focus-visible{background:var(--hover)}
+#menuMas .en-mas .lbl,#menuMas .en-mas .lbl-mas,#menuMas .selmapa .sr{display:inline;position:static;width:auto;height:auto;clip:auto;margin:0;overflow:visible;white-space:nowrap}
+#menuMas .selmapa{background:transparent}
+#menuMas .selmapa select{flex:1;min-width:0;border:1px solid var(--line);border-radius:6px;height:30px;background:var(--panel2)}
+#menuMas .nube-juego{flex-wrap:wrap}
+/* barra del catálogo: con el panel estrecho los filtros pasan a una lista y el tamaño de las tarjetas se esconde (nada cortado) */
+.cat-der{container:catder/inline-size}
+.cat-filtro-sel{display:none;height:30px;min-width:0;flex:0 1 auto}
+@container catder (max-width:700px){
+  .cat-barra .chips{display:none}
+  .cat-barra .buscador-ic{flex:1 1 140px}
+  .cat-filtro-sel{display:block}
+}
+@container catder (max-width:520px){
+  .cat-barra input[type=range]{display:none}
+  .cat-barra .buscador-ic{flex:1 1 120px}
+}
+.centro-barra label{white-space:nowrap}
+.cat-barra > *{flex-shrink:0}
+.cat-barra > .buscador-ic{flex-shrink:1}
+@container catder (max-width:460px){
+  .cat-barra{flex-wrap:wrap;row-gap:6px}
+  .cat-barra > .buscador-ic{flex:1 1 100%}
+}
+#barra .ic-mas{display:none}
+#menuMas .ic-mas{display:inline-flex}
+/* la caja de coordenadas solo cuando cabe junto a la barra de la rejilla (si no, quedaba cortada en el borde de la vista) */
+@container vista (max-width:900px){ #coords{display:none} }

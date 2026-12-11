@@ -114,6 +114,7 @@ declare var OOMotor: { listo: Promise<boolean>; activo(): boolean; crc32(u8: Uin
 declare var OOProcedural: any;
 declare var OOGlbMotor: { exportar(raiz: any): ArrayBuffer | null; motivo(): string } | undefined;
 declare var OOAsistente: any;
+declare var OOCabecera: { recalcular(): void; visible(sel: string): string; enMenu(): string[] } | undefined;
 declare var OOAsistenteVivo: any;
 declare var OOPuertasAuto: any;
 declare var OOAdjuntos: any;

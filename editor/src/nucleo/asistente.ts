@@ -902,23 +902,20 @@
     recolocar();
   }
   const burbuja = document.createElement('button'); burbuja.id = 'asisBurbuja'; burbuja.type = 'button'; burbuja.hidden = true; burbuja.textContent = '✦';
-  burbuja.title = 'Asistente (se puede arrastrar)'; burbuja.setAttribute('aria-label', 'Abrir el asistente');
+  burbuja.title = 'Asistente (Ctrl+I) · se puede arrastrar'; burbuja.setAttribute('aria-label', 'Abrir el asistente (Ctrl+I)');
   document.body.appendChild(burbuja);
   flotante(burbuja, caja, caja.querySelector('.asis-cab') as HTMLElement, 'mc-burbuja-editor');
   burbuja.addEventListener('click', () => (caja.hidden ? abrir() : cerrar()));
 
-  /* botón en la barra de arriba, solo si el servidor tiene el asistente configurado */
+  /* Una sola entrada al asistente: la burbuja flotante (se arrastra, late mientras trabaja y enseña los pasos con el chat cerrado) y
+     un solo atajo, Ctrl+I (configurable en Ajustes → Atajos, productividad.ts). Solo si el servidor tiene el asistente configurado. */
+  let disponible = false;
   fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
     if (!c || !c.asistente) return;
-    burbuja.hidden = false;
+    disponible = true; burbuja.hidden = false;
     if (new URLSearchParams(location.search).get('chat')) abrir(); else retomar();
-    const ref = document.getElementById('bAtajos'); if (!ref || !ref.parentNode) return;
-    const b = document.createElement('button'); b.id = 'bAsistente'; b.title = 'Asistente: pídele que genere terreno o coloque objetos';
-    b.innerHTML = '<span aria-hidden="true">✦</span><span class="lbl">Asistente</span>';
-    b.addEventListener('click', () => (caja.hidden ? abrir() : cerrar()));
-    ref.parentNode.insertBefore(b, ref);
-    
   }).catch(() => { /* sin asistente */ });
+  function alternar(): boolean { if (!disponible) return false; if (caja.hidden) abrir(); else cerrar(); return true; }
 
-  window.OOAsistente = { abrir, enviar, detener, herramientas, historial: () => historial, encargo: () => encargo, pasos: () => pasosEncargo };
+  window.OOAsistente = { abrir, alternar, enviar, detener, herramientas, historial: () => historial, encargo: () => encargo, pasos: () => pasosEncargo };
 })();
