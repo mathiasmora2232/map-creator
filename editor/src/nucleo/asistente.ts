@@ -307,7 +307,7 @@
       cada(e.pisos, 'piso', (t) => { const g = n(t.grosor, 0.03); const l = losa(t); nuevo('habitacion', { ...l, area: A.r3(A.areaPol(l.puntos)), y: n(t.y, 0), grosor: g, sy: g, alto: 2.6, color: col(t, '#cfc7b8') }, t.nombre || 'Piso'); });
       cada(e.techos, 'techo', (t) => {
         const g = n(t.grosor, 0.15), d: any = { ...losa(t), y: n(t.y, 2.6), grosor: g, sy: g, color: col(t, '#b9b4aa') };
-        if (t.forma && window.OOTechos && OOTechos.DEF[t.forma]) { d.forma = t.forma; if (num(t.inclinacion)) d.inclinacion = n(t.inclinacion); }
+        if (t.forma && window.OOTechos && OOTechos.DEF[t.forma]) { d.forma = t.forma; if (!t.color) delete d.color; if (num(t.inclinacion)) d.inclinacion = n(t.inclinacion); } /* sin color, el de su cubierta (gemela: datos_losa de plataforma.py) */
         nuevo('techo', d, t.nombre || 'Techo');
       });
       /* escalera nueva (escalera_nueva.ts): mismas cuentas que datos_escalera de plataforma.py; con `llegada`, el solucionador del editor

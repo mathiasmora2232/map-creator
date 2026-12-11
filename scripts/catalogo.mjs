@@ -15,7 +15,7 @@ const ctx = { console: { log() {}, warn() {}, error() {}, info() {} }, Math, JSO
   Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int16Array, Int32Array };
 Object.assign(ctx, { window: ctx, self: ctx, THREE: TRES, document: hueco, navigator: {}, location: { search: '', href: '', origin: '' }, localStorage: { getItem: () => null, setItem() {} }, fetch: () => new Promise(() => {}) });
 vm.createContext(ctx);
-const ARCHIVOS = ['lib/componentes.js', 'catalogo/catalogo.js', 'catalogo/catalogo_extra.js', 'catalogo/catalogo_juego.js', 'catalogo/presets_muro.js', 'catalogo/prefabs_proc.js', 'catalogo/kits_edificios.js', 'catalogo/vegetacion.js'];
+const ARCHIVOS = ['lib/componentes.js', 'catalogo/catalogo.js', 'catalogo/catalogo_extra.js', 'catalogo/catalogo_juego.js', 'catalogo/presets_muro.js', 'catalogo/prefabs_proc.js', 'catalogo/kits_edificios.js', 'catalogo/vegetacion.js', 'catalogo/catalogo_v2.js'];
 const fallos = [];
 for (const f of ARCHIVOS) {
   try { vm.runInContext(fs.readFileSync(join(raiz, 'editor/js', f), 'utf8'), ctx, { filename: f, timeout: 5000 }); }

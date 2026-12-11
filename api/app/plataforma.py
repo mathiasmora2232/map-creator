@@ -438,6 +438,8 @@ def datos_losa(t: dict, techo: bool) -> dict:
     if techo and t.get("forma") in FORMAS_TECHO:
         # sin el resto de campos: el editor usa los normales de cada forma
         d["forma"] = t["forma"]
+        if not t.get("color"):
+            del d["color"]   # sin color pedido, el de su cubierta (tejas, chapa…): como el editor (asistente.ts)
         if t.get("inclinacion") is not None:
             d["inclinacion"] = min(60.0, max(3.0, float(t["inclinacion"])))
     elif not techo:

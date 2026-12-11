@@ -23,7 +23,8 @@
 "sz": 0.5,
 "color": "#9a958c",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -52,7 +53,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -81,7 +83,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -110,7 +113,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -139,7 +143,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -168,7 +173,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -197,7 +203,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -226,7 +233,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -255,7 +263,8 @@
 "sz": 3.5,
 "color": "#4f7a3a",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -284,7 +293,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": -45,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -313,7 +323,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": -135,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -342,7 +353,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": -225,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -371,7 +383,8 @@
 "sz": 0.6,
 "color": "#8a6440",
 "giroY": -315,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -458,7 +471,8 @@
 "sz": 0.55,
 "color": "#3a6b45",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",
@@ -487,7 +501,8 @@
 "sz": 0.55,
 "color": "#3a6b45",
 "giroY": 0,
-"origen": "base"
+"origen": "base",
+"mv": 2
 },
 "fotos": [],
 "texto": "",

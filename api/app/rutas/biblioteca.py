@@ -192,7 +192,9 @@ async def separar_barras_guardadas() -> int:
 
 
 async def sincronizar_sistema() -> int:
-    """Carga los .glb de la carpeta de la biblioteca (autor del sistema). Devuelve cuántos hay."""
+    """Carga los .glb de la carpeta de la biblioteca (autor del sistema). Devuelve cuántos hay.
+    Cada vez que cambia el archivo de un modelo de sistema queda una versión fija nueva (asset_versiones, archivo propio que no se
+    pisa): el catálogo de cada persona y las copias que ya están en los mapas siguen apuntando a la suya hasta que decidan actualizar."""
     origen = Path(config.DIR_BIBLIOTECA)
     if not origen.is_dir():
         return 0
@@ -221,7 +223,31 @@ async def sincronizar_sistema() -> int:
                 clave, str(meta.get("nombre") or glb.stem.replace("_", " "))[:80], str(meta.get("descripcion") or "")[:500],
                 str(meta.get("categoria") or "general")[:40], _etiquetas(meta.get("etiquetas")), json.dumps(tam) if tam else None,
                 float(meta.get("escala") or 1), rel, len(bruto))
+            await _version_sistema(con, clave, bruto)
             n += 1
+    return n
+
+
+async def _version_sistema(con, clave: str, bruto: bytes) -> int:
+    """Versión fija de un modelo de sistema si su archivo cambió desde la última (o si nunca tuvo). Devuelve la versión vigente."""
+    fila = await con.fetchrow("SELECT id, version FROM biblioteca_assets WHERE clave = $1", clave)
+    if not fila:
+        return 0
+    ultima = await con.fetchval("SELECT archivo FROM asset_versiones WHERE asset_id = $1 AND version = $2", fila["id"], fila["version"])
+    if ultima:
+        try:
+            if (config.DIR_ARCHIVOS / ultima).read_bytes() == bruto:
+                return int(fila["version"])
+        except OSError:
+            pass
+    n = int(fila["version"] or 0) + 1
+    rel = "%s/versiones/%s-v%d.glb" % (CARPETA, fila["id"], n)
+    (config.DIR_ARCHIVOS / CARPETA / "versiones").mkdir(parents=True, exist_ok=True)
+    (config.DIR_ARCHIVOS / rel).write_bytes(bruto)
+    async with con.transaction():
+        await con.execute("INSERT INTO asset_versiones (asset_id, version, nombre, archivo, piezas, mini, tamano_m, bytes) "
+                          "SELECT id, $2, nombre, $3, piezas, mini, tamano_m, bytes FROM biblioteca_assets WHERE id = $1", fila["id"], n, rel)
+        await con.execute("UPDATE biblioteca_assets SET version = $2 WHERE id = $1", fila["id"], n)
     return n
 
 
