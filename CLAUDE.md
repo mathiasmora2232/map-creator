@@ -68,6 +68,12 @@ Vienen del grupo `map-creator-app` de la bóveda, que las toma por referencia de
 - ChatGPT, Codex y Gemini CLI (docs/MCP.md → «Otros clientes»): `iss` anunciado, vueltas loopback con cualquier puerto, `resource`
   opcional, cupo de registros aparte para chatgpt.com/claude.ai/Google y esquemas sin `anyOf`/`null` (`esquema_compatible` en
   `mcp_servidor.py`: una herramienta nueva sale así sola). Prueba: `api/pruebas/prueba_mcp_clientes.py` (como `prueba_oauth.py`).
+- MCP de administración en `/mcp/admin` (`api/app/mcp_admin.py`, `docs/mcp/ADMIN.md`): todas las del normal + las de administrar, con
+  scopes por herramienta (`@herramienta("<scope>", escribe=…)`; las que escriben llevan `dry_run`). Entra con tokens `mcadm_` (tabla
+  `tokens_admin`, migración 027; Administración → Tokens de desarrollo, `rutas/tokens_admin.py`, `admin_tokens.ts`; ≤ 30 días, IP, revocables)
+  u OAuth con el scope `admin` (solo rol admin; esas conexiones no valen en `/mcp`). El dueño tiene que seguir siendo admin en cada petición.
+  Registro: evento `mcp_admin` con `via: "mcp_admin"` y el nombre del token. Ajustes en caliente: `api/app/ajustes.py` (tabla `ajustes`);
+  errores recientes: `api/app/errores.py`. Pruebas: `prueba_mcp_admin.py` (como `prueba_oauth.py`) y `prueba_tokens_desarrollo_nav.mjs <url>`.
 - Una herramienta nueva: función en `plataforma.py` (o en la ruta que toque) + `@mcp.tool` en `mcp_servidor.py` + comprobación en
   `api/pruebas/prueba_mcp.py`. Lo que necesite el motor del navegador (terreno, exportar 3D) se deja pedido para el editor.
 - Catálogo y publicar: «publicar» es compartir solo con quien tiene cuenta (assets y mapas). Nada se publica solo. La IA solo publica con

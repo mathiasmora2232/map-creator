@@ -98,6 +98,8 @@ class Verificador:
     async def verify_token(self, token: str) -> AccessToken | None:
         if token.startswith("mco_"):
             f = await oauth.usuario_de_acceso(token)
+            if f and f["conexion_admin"]:
+                return None          # las conexiones con el scope «admin» son solo para /mcp/admin (mcp_admin.py)
             return AccessToken(token=token, client_id="oauth", scopes=[oauth.SCOPE], subject=str(f["id"]),
                                claims={"app": f["app"], "publicar": bool(f["token_publicar"])}) if f else None
         if not token.startswith("mc_"):
@@ -247,6 +249,9 @@ def herramienta(**opciones):
                 t = None if usuario_sesion.get() else get_access_token()
                 if t is not None and t.claims and t.claims.get("app"):
                     detalle["app"] = str(t.claims["app"])[:80]      # escrituras del conector: con el nombre de la app
+                if t is not None and t.claims and t.claims.get("admin"):
+                    detalle["via"] = "mcp_admin"                    # vía MCP admin (mcp_admin.py), con el nombre del token
+                    detalle["token"] = str(t.claims.get("token") or "")[:60]
                 for clave in ("mapa", "proyecto", "asset", "pieza", "personaje", "juego"):
                     if isinstance(vals.get(clave), str) and vals[clave]:
                         detalle[clave] = vals[clave][:80]
@@ -2135,6 +2140,8 @@ def esquema_compatible(s):
         if len(sin_null) == 1 and len(sin_null) < len(variantes) and isinstance(sin_null[0], dict):
             resto = {k: v for k, v in s.items() if k != "anyOf" and not (k == "default" and v is None)}
             s = {**sin_null[0], **resto}
+        elif len(sin_null) > 1:      # varios tipos (p. ej. objeto o texto): sin «type», vale cualquiera; pydantic lo valida igual
+            s = {k: v for k, v in s.items() if k != "anyOf" and not (k == "default" and v is None)}
     elif "default" in s and s["default"] is None:
         del s["default"]
     return s

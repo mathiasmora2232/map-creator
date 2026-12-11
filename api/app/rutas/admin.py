@@ -98,9 +98,28 @@ class CambioUsuario(BaseModel):
     ia_tokens_mes: int | None = Field(None, ge=0, le=10**12)
 
 
+class _Ensayo(Exception):
+    """Para ensayar un cambio (dry_run del MCP de administración): se hace todo dentro de la transacción y se deshace al final."""
+    def __init__(self, resultado):
+        self.resultado = resultado
+
+
 @router.patch("/usuarios/{uid}")
 async def cambiar_usuario(uid: str, datos: CambioUsuario, request: Request, admin=Depends(usuario_admin)):
     """Cambia rol, permisos, suspensión y límites de IA. Un campo que llega con null en los límites vuelve al valor del servidor."""
+    return await aplicar_cambio_usuario(uid, datos, request, admin)
+
+
+async def aplicar_cambio_usuario(uid: str, datos: CambioUsuario, request: Request | None, admin, ensayo: bool = False,
+                                 detalle_extra: dict | None = None) -> dict:
+    """Lo de cambiar_usuario, también para el MCP de administración. Con `ensayo` comprueba todo (último admin, OO_ADMINS…) y no guarda."""
+    try:
+        return await _cambio_usuario(uid, datos, request, admin, ensayo, detalle_extra)
+    except _Ensayo as e:
+        return e.resultado
+
+
+async def _cambio_usuario(uid, datos, request, admin, ensayo, detalle_extra):
     dados = datos.model_fields_set
     async with db.pool.acquire() as con, con.transaction():
         u = await _objetivo(con, uid)
@@ -150,9 +169,12 @@ async def cambiar_usuario(uid: str, datos: CambioUsuario, request: Request, admi
                 if v != antes:
                     await con.execute(f"UPDATE usuarios SET {k} = $2 WHERE id = $1", u["id"], v)
                     cambios[k] = [antes, v]
-        if cambios:
-            await auditar(con, "admin", "usuario_cambiar", request, usuario_id=u["id"], actor_id=admin["id"], detalle=cambios)
+        if cambios and not ensayo:
+            await auditar(con, "admin", "usuario_cambiar", request, usuario_id=u["id"], actor_id=admin["id"],
+                          detalle=cambios | (detalle_extra or {}))
         u = await _objetivo(con, uid)
+        if ensayo:
+            raise _Ensayo(_ficha(u) | {"cambios": list(cambios), "detalle": json.loads(json.dumps(cambios, default=str))})
     return _ficha(u) | {"cambios": list(cambios)}
 
 

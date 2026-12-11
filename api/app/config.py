@@ -77,3 +77,8 @@ PRECIOS_MODELO = {"claude-opus-5-5": (4, 20, 0.2), "claude-sonnet-5-5": (2, 10, 
 # Carpeta con los assets del sistema (.glb + .json opcional): se cargan al arrancar como públicos. Añade archivos y reinicia.
 DIR_BIBLIOTECA = Path(os.environ.get("OO_DIR_BIBLIOTECA", RAIZ / "api" / "biblioteca"))
 MAX_TOKENS_USUARIO = int(os.environ.get("OO_MAX_TOKENS", "20"))
+# ── MCP de administración (/mcp/admin, docs/mcp/ADMIN.md) ──
+MCP_ADMIN_LIMITE_MIN = int(os.environ.get("OO_MCP_ADMIN_LIMITE_MIN", "120"))    # peticiones por minuto y token (editable en caliente)
+TOKEN_ADMIN_DIAS_MAX = 30                                                       # vencimiento obligatorio de los tokens de desarrollo
+# Carpeta con los respaldos de la base (pg_dump del despliegue), si está montada en el contenedor: estado_servidor los lista.
+DIR_RESPALDOS = os.environ.get("OO_DIR_RESPALDOS", "").strip()

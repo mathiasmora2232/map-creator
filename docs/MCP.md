@@ -93,6 +93,11 @@ Lo que se ajustó para ellos (`oauth.py`, `mcp_servidor.py`):
 
 No existe enlace para precargar el conector en ChatGPT, Codex ni Gemini: por eso el panel copia la dirección o el comando.
 
+### MCP de administración
+
+Para administrar el sitio desde un agente hay un MCP aparte en `/mcp/admin`, con tokens de desarrollo (Administración → Tokens de
+desarrollo) u OAuth con una cuenta admin. Ver [`docs/mcp/ADMIN.md`](mcp/ADMIN.md).
+
 ## Herramientas
 
 Catálogo aprobado en `docs/mcp/catalogo.md`; **cada herramienta con un ejemplo en [docs/mcp/herramientas.md](mcp/herramientas.md)** (lo
